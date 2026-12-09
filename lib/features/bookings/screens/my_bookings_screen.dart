@@ -1,0 +1,732 @@
+import 'package:flutter/material.dart';
+
+import '../../../core/theme/nexride_ui.dart';
+import '../../../core/widgets/nx_icons.dart';
+import '../../../core/widgets/nx_snackbar.dart';
+import '../../chat/screens/chat_screen.dart';
+import '../../navigation/widgets/activity_widgets.dart';
+import '../../payments/screens/pay_driver_screen.dart';
+import '../../ratings/screens/rate_driver_screen.dart';
+import '../../ratings/services/rating_service.dart';
+import '../../rides/screens/find_ride_screen.dart';
+import '../../rides/screens/my_ride_requests_screen.dart';
+import '../../safety/emergency_contact.dart';
+import '../../tracking/screens/track_ride_screen.dart';
+import '../services/booking_service.dart';
+
+/// Activity → As rider. Shows bookings grouped as Now / Upcoming / Past.
+class MyBookingsScreen extends StatefulWidget {
+  const MyBookingsScreen({super.key});
+
+  @override
+  State<MyBookingsScreen> createState() => _MyBookingsScreenState();
+}
+
+class _MyBookingsScreenState extends State<MyBookingsScreen> {
+  final BookingService _bookingService = BookingService();
+
+  List<Map<String, dynamic>> _bookings = [];
+  bool _isLoading = true;
+  String? _errorMessage;
+  final Set<String> _processing = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBookings();
+  }
+
+  Future<void> _loadBookings() async {
+    if (mounted) {
+      setState(() {
+        _isLoading = _bookings.isEmpty;
+        _errorMessage = null;
+      });
+    }
+    try {
+      final bookings = await _bookingService.getMyBookings();
+      if (!mounted) return;
+      setState(() {
+        _bookings = bookings;
+        _isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = error.toString();
+        _isLoading = false;
+      });
+    }
+  }
+
+  // ------------------------------------------------------------ helpers
+
+  Map<String, dynamic> _ride(Map<String, dynamic> b) => b['ride_details'] is Map
+      ? Map<String, dynamic>.from(b['ride_details'] as Map)
+      : <String, dynamic>{};
+
+  String _status(Map<String, dynamic> b) =>
+      (b['status']?.toString() ?? 'pending').toLowerCase();
+
+  DateTime? _departure(Map<String, dynamic> b) => DateTime.tryParse(
+    _ride(b)['departure_time']?.toString() ?? '',
+  )?.toLocal();
+
+  bool _isNow(Map<String, dynamic> b) {
+    final ride = _ride(b);
+    return _status(b) == 'accepted' &&
+        ride['started_at'] != null &&
+        ride['completed_at'] == null;
+  }
+
+  bool _isUpcoming(Map<String, dynamic> b) {
+    if (_isNow(b)) return false;
+    final status = _status(b);
+    final rideStatus = _ride(b)['status']?.toString().toLowerCase() ?? '';
+    final time = _departure(b);
+    if (status != 'pending' && status != 'accepted') return false;
+    if (rideStatus == 'cancelled' || rideStatus == 'completed') return false;
+    return time == null ||
+        time.isAfter(DateTime.now().subtract(const Duration(hours: 1)));
+  }
+
+  // ------------------------------------------------------------ actions
+
+  Future<void> _cancelBooking(Map<String, dynamic> booking) async {
+    final bookingId = booking['id']?.toString();
+    final status = _status(booking);
+    if (bookingId == null ||
+        bookingId.isEmpty ||
+        (status != 'pending' && status != 'accepted')) {
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Cancel booking?'),
+        content: Text(
+          status == 'accepted'
+              ? 'The driver has already accepted you. Cancel only if you really can\'t make it — your seat will be given to someone else.'
+              : 'Cancel this booking request?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Keep booking'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: TextButton.styleFrom(foregroundColor: Nx.red),
+            child: const Text('Cancel booking'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _processing.add(bookingId));
+    try {
+      if (status == 'accepted') {
+        await _bookingService.cancelAcceptedBooking(bookingId);
+      } else {
+        await _bookingService.cancelPendingBooking(bookingId);
+      }
+      if (!mounted) return;
+      nxSuccess(
+        context,
+        status == 'accepted'
+            ? 'Booking cancelled. The seat is free again.'
+            : 'Booking request cancelled.',
+      );
+      await _loadBookings();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Unable to cancel booking: $error'),
+          backgroundColor: Nx.red,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _processing.remove(bookingId));
+    }
+  }
+
+  void _openChat(Map<String, dynamic> booking) {
+    final id = booking['id']?.toString();
+    if (id == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ChatScreen(
+          bookingId: id,
+          otherUserName: booking['driver_name']?.toString() ?? 'Driver',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openPay(Map<String, dynamic> booking) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (payContext) => PayDriverScreen(
+          booking: booking,
+          onRate: () => Navigator.of(payContext).pushReplacement(
+            MaterialPageRoute(
+              builder: (_) => RateDriverScreen(booking: booking),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (mounted) await _loadBookings();
+  }
+
+  Future<void> _openRate(Map<String, dynamic> booking) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => RateDriverScreen(booking: booking)),
+    );
+    if (mounted) await _loadBookings();
+  }
+  // --------------------------------------------------------------- build
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Nx.page,
+      body: RefreshIndicator(
+        color: Nx.purple,
+        onRefresh: _loadBookings,
+        child: _buildBody(),
+      ),
+    );
+  }
+
+  Widget _buildBody() {
+    if (_isLoading) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: const [
+          SizedBox(height: 160),
+          Center(child: CircularProgressIndicator(color: Nx.purple)),
+        ],
+      );
+    }
+
+    if (_errorMessage != null) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          ActivityEmpty(
+            icon: Icons.wifi_off_rounded,
+            title: 'Could not load your bookings',
+            message: _errorMessage!,
+            action: ActivityButton(
+              label: 'Try again',
+              icon: Icons.refresh_rounded,
+              primary: true,
+              onPressed: _loadBookings,
+            ),
+          ),
+        ],
+      );
+    }
+
+    final now = _bookings.where(_isNow).toList();
+    final upcoming = _bookings.where(_isUpcoming).toList()
+      ..sort(
+        (a, b) => (_departure(a) ?? DateTime(2100)).compareTo(
+          _departure(b) ?? DateTime(2100),
+        ),
+      );
+    final past = _bookings.where((b) => !_isNow(b) && !_isUpcoming(b)).toList()
+      ..sort(
+        (a, b) => (_departure(b) ?? DateTime(1970)).compareTo(
+          _departure(a) ?? DateTime(1970),
+        ),
+      );
+
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      children: [
+        _RequestsLink(
+          onTap: () async {
+            await Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const MyRideRequestsScreen()),
+            );
+          },
+        ),
+        const SizedBox(height: 12),
+        if (_bookings.isEmpty)
+          ActivityEmpty(
+            icon: Icons.directions_car_outlined,
+            title: 'No bookings yet',
+            message: 'Rides you book will appear here.',
+            action: ActivityButton(
+              label: 'Find a ride',
+              icon: Icons.search_rounded,
+              primary: true,
+              onPressed: () => Navigator.of(
+                context,
+              ).push(MaterialPageRoute(builder: (_) => const FindRideScreen())),
+            ),
+          ),
+        ...now.map(_buildNowCard),
+        if (upcoming.isNotEmpty) ...[
+          const ActivitySection('Upcoming'),
+          ...upcoming.map(_buildCard),
+        ],
+        if (past.isNotEmpty) ...[
+          const ActivitySection('Past'),
+          ...past.take(20).map(_buildCard),
+        ],
+      ],
+    );
+  }
+
+  /// The ride happening now: Trip / Driver / Payment in one clear card.
+  Widget _buildNowCard(Map<String, dynamic> booking) {
+    final ride = _ride(booking);
+    final time = _departure(booking);
+    final fare = (ride['fare'] as num?)?.toDouble();
+    final pay = booking['payment_status']?.toString() ?? 'unpaid';
+
+    return ActivityNowCard(
+      status: 'On the way',
+      time: time == null ? '' : nxFriendlyDateTime(time),
+      sections: [
+        ActivityNowSection(
+          label: 'Trip',
+          trailing: ride['women_only'] == true
+              ? const NxPill(
+                  'Women only',
+                  color: Colors.white,
+                  background: Nx.pink,
+                )
+              : null,
+          children: [
+            ActivityRoute(
+              pickup: ride['pickup_location']?.toString() ?? '-',
+              destination: ride['destination']?.toString() ?? '-',
+            ),
+          ],
+        ),
+        ActivityNowSection(
+          label: 'Driver',
+          children: [
+            _DriverRow(booking: booking, onChat: () => _openChat(booking)),
+            const SizedBox(height: 10),
+            ActivityButton(
+              label: 'Track driver',
+              icon: Icons.location_on_outlined,
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) =>
+                      TrackRideScreen(bookingId: booking['id'].toString()),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            SosButton(rideId: ride['id']?.toString()),
+          ],
+        ),
+        ActivityNowSection(
+          label: 'Payment',
+          trailing: fare == null
+              ? null
+              : Text(
+                  'RM ${fare.toStringAsFixed(2)}',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: Nx.teal,
+                  ),
+                ),
+          children: [
+            _PaymentStatus(paymentStatus: pay),
+            if (pay == 'unpaid' || pay == 'disputed') ...[
+              const SizedBox(height: 10),
+              ActivityButton(
+                label: 'Pay driver',
+                icon: Icons.payments_outlined,
+                primary: true,
+                onPressed: () => _openPay(booking),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCard(Map<String, dynamic> booking) {
+    final ride = _ride(booking);
+    final status = _status(booking);
+    final rideStatus = ride['status']?.toString().toLowerCase() ?? '';
+    final isNow = _isNow(booking);
+    final isUpcoming = _isUpcoming(booking);
+    final bookingId = booking['id']?.toString() ?? '';
+    final busy = _processing.contains(bookingId);
+    final time = _departure(booking);
+    final fare = (ride['fare'] as num?)?.toDouble();
+    final completed = rideStatus == 'completed' || ride['completed_at'] != null;
+
+    // Status pill
+    NxPill pill;
+    if (isNow) {
+      pill = const NxPill(
+        'On the way',
+        color: Nx.blue,
+        background: Nx.blueSoft,
+      );
+    } else if (status == 'accepted' && completed) {
+      pill = const NxPill(
+        'Completed',
+        color: Nx.green,
+        background: Nx.greenSoft,
+      );
+    } else if (status == 'accepted' && isUpcoming) {
+      pill = const NxPill(
+        'Confirmed',
+        color: Nx.green,
+        background: Nx.greenSoft,
+      );
+    } else if (status == 'pending' && isUpcoming) {
+      pill = const NxPill(
+        'Waiting for driver',
+        color: Nx.amber,
+        background: Nx.amberSoft,
+      );
+    } else if (status == 'rejected') {
+      pill = const NxPill(
+        'Not accepted',
+        color: Nx.red,
+        background: Nx.redSoft,
+      );
+    } else if (status == 'cancelled' || rideStatus == 'cancelled') {
+      pill = const NxPill(
+        'Cancelled',
+        color: Nx.subtle,
+        background: Color(0xFFF4F4F5),
+      );
+    } else {
+      pill = const NxPill(
+        'Ended',
+        color: Nx.subtle,
+        background: Color(0xFFF4F4F5),
+      );
+    }
+
+    final showPayment = status == 'accepted' && (isNow || completed);
+    final canCancel =
+        isUpcoming && (status == 'pending' || status == 'accepted');
+    final canChat = status == 'accepted' && (isNow || isUpcoming);
+
+    return ActivityCard(
+      faded: !isNow && !isUpcoming,
+      children: [
+        Row(
+          children: [
+            pill,
+            if (ride['women_only'] == true) ...[
+              const SizedBox(width: 6),
+              const NxPill(
+                'Women only',
+                color: Colors.white,
+                background: Nx.pink,
+              ),
+            ],
+            const Spacer(),
+            if (time != null)
+              Text(
+                nxFriendlyDateTime(time),
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: Nx.subtle,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        ActivityRoute(
+          pickup: ride['pickup_location']?.toString() ?? '-',
+          destination: ride['destination']?.toString() ?? '-',
+          fare: fare,
+          fareLabel: 'Trip fare',
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 12),
+          child: Divider(height: 1, color: Nx.line),
+        ),
+        _DriverRow(
+          booking: booking,
+          onChat: canChat ? () => _openChat(booking) : null,
+        ),
+        if (_isNow(booking)) ...[
+          const SizedBox(height: 10),
+          ActivityButton(
+            label: 'Track driver',
+            icon: Icons.location_on_outlined,
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) =>
+                    TrackRideScreen(bookingId: booking['id'].toString()),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SosButton(rideId: ride['id']?.toString()),
+        ],
+        if (showPayment) ...[
+          const SizedBox(height: 10),
+          _PaymentStatus(
+            paymentStatus: booking['payment_status']?.toString() ?? 'unpaid',
+          ),
+          if ((booking['payment_status'] ?? 'unpaid') == 'unpaid' ||
+              booking['payment_status'] == 'disputed') ...[
+            const SizedBox(height: 10),
+            ActivityButton(
+              label: 'Pay driver',
+              icon: Icons.payments_outlined,
+              primary: true,
+              onPressed: () => _openPay(booking),
+            ),
+          ],
+        ],
+        if (status == 'accepted' &&
+            completed &&
+            RatingService.withinRatingWindow(ride)) ...[
+          const SizedBox(height: 10),
+          ActivityButton(
+            label: 'Rate driver',
+            icon: Icons.star_outline_rounded,
+            onPressed: () => _openRate(booking),
+          ),
+        ],
+        if (canCancel) ...[
+          const SizedBox(height: 12),
+          ActivityButton(
+            label: busy ? 'Cancelling…' : 'Cancel booking',
+            icon: Icons.close_rounded,
+            danger: true,
+            busy: busy,
+            onPressed: () => _cancelBooking(booking),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------------ pieces
+
+class _DriverRow extends StatelessWidget {
+  const _DriverRow({required this.booking, this.onChat});
+
+  final Map<String, dynamic> booking;
+  final VoidCallback? onChat;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = booking['driver_name']?.toString() ?? 'Driver';
+    final initials = name
+        .split(' ')
+        .where((p) => p.isNotEmpty)
+        .take(2)
+        .map((p) => p[0].toUpperCase())
+        .join();
+
+    final rating = booking['driver_rating'] is Map
+        ? booking['driver_rating'] as Map
+        : null;
+    final count = (rating?['rating_count'] as num?)?.toInt() ?? 0;
+    final avg = (rating?['avg_stars'] as num?)?.toDouble();
+
+    final vehicle = booking['vehicle'] is Map
+        ? booking['vehicle'] as Map
+        : null;
+    final car = [
+      vehicle?['vehicle_model']?.toString(),
+      vehicle?['registration_number']?.toString(),
+    ].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
+
+    return Row(
+      children: [
+        CircleAvatar(
+          radius: 17,
+          backgroundColor: Nx.purpleSoft,
+          child: Text(
+            initials.isEmpty ? 'D' : initials,
+            style: const TextStyle(
+              color: Nx.purple,
+              fontWeight: FontWeight.w700,
+              fontSize: 12,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name,
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: Nx.ink,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Row(
+                children: [
+                  if (count >= 3 && avg != null) ...[
+                    const Icon(
+                      Icons.star_rounded,
+                      size: 14,
+                      color: Color(0xFFF59E0B),
+                    ),
+                    const SizedBox(width: 2),
+                    Text(
+                      avg.toStringAsFixed(1),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Nx.ink,
+                      ),
+                    ),
+                  ] else
+                    const Text(
+                      'New driver',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Nx.blue,
+                      ),
+                    ),
+                  if (car.isNotEmpty)
+                    Flexible(
+                      child: Text(
+                        '  ·  $car',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, color: Nx.muted),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        if (onChat != null)
+          Material(
+            color: Nx.pinkSoft,
+            shape: const CircleBorder(),
+            child: IconButton(
+              tooltip: 'Message $name',
+              onPressed: onChat,
+              icon: const Nx3d(NxIcons.chat, size: 22),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _PaymentStatus extends StatelessWidget {
+  const _PaymentStatus({required this.paymentStatus});
+
+  final String paymentStatus;
+
+  @override
+  Widget build(BuildContext context) {
+    switch (paymentStatus) {
+      case 'confirmed':
+        return const ActivityBanner(
+          icon: Icons.check_circle_outline_rounded,
+          svg: NxIcons.check,
+          text: 'Paid · confirmed by driver',
+          color: Nx.green,
+          background: Nx.greenSoft,
+        );
+      case 'rider_marked_paid':
+        return const ActivityBanner(
+          icon: Icons.schedule_rounded,
+          svg: NxIcons.clockAmber,
+          text: 'Marked as paid · waiting for driver to confirm',
+          color: Nx.amber,
+          background: Nx.amberSoft,
+        );
+      case 'disputed':
+        return const ActivityBanner(
+          icon: Icons.error_outline_rounded,
+          svg: NxIcons.cross,
+          text: 'Driver has not received your payment yet',
+          color: Nx.red,
+          background: Nx.redSoft,
+        );
+      default:
+        return const ActivityBanner(
+          icon: Icons.payments_outlined,
+          svg: NxIcons.cash,
+          text: 'Not paid yet · DuitNow QR or Cash',
+          color: Nx.amber,
+          background: Nx.amberSoft,
+        );
+    }
+  }
+}
+
+class _RequestsLink extends StatelessWidget {
+  const _RequestsLink({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: Nx.shadow,
+          ),
+          child: const Row(
+            children: [
+              NxIconTile(NxIcons.request, background: Nx.blueSoft),
+              SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'My ride requests',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: Nx.ink,
+                      ),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      'Requests you posted for drivers to see',
+                      style: TextStyle(fontSize: 12.5, color: Nx.muted),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right, color: Nx.faint),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

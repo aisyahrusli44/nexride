@@ -1,0 +1,843 @@
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../features/admin/services/admin_service.dart';
+import '../services/admin_session.dart';
+import '../theme/admin_theme.dart';
+import '../widgets/admin_layout.dart';
+import '../widgets/common.dart';
+
+const _statuses = ['pending', 'approved', 'rejected'];
+const _pageSize = 10;
+
+class DriversPage extends StatefulWidget {
+  const DriversPage({super.key, this.query});
+
+  /// Search text passed from the top bar search.
+  final String? query;
+
+  @override
+  State<DriversPage> createState() => _DriversPageState();
+}
+
+class _DriversPageState extends State<DriversPage> {
+  final _session = AdminSession.instance;
+  late final _search = TextEditingController(text: widget.query ?? '');
+  final Map<String, List<Map<String, dynamic>>> _data = {};
+  bool _loading = true;
+  int _tab = 0;
+  int _page = 0;
+  bool _oldestFirst = false;
+  Map<String, dynamic>? _selected;
+
+  String get _status => _statuses[_tab];
+
+  @override
+  void initState() {
+    super.initState();
+    _load(selectFirst: true);
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({bool selectFirst = false}) async {
+    try {
+      final r = await Future.wait(
+        _statuses.map(_session.service.verifications),
+      );
+      for (var i = 0; i < _statuses.length; i++) {
+        _data[_statuses[i]] = r[i];
+      }
+      // With a search from the top bar, open the tab that has a match.
+      if (selectFirst && _search.text.isNotEmpty && _rows().isEmpty) {
+        for (var i = 0; i < _statuses.length; i++) {
+          if (_filter(_data[_statuses[i]]!).isNotEmpty) {
+            _tab = i;
+            break;
+          }
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        wError(context, 'Could not load verifications. ${wErrorText(e)}');
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      if (selectFirst) _selected = _rows().firstOrNull;
+    });
+  }
+
+  List<Map<String, dynamic>> _filter(List<Map<String, dynamic>> rows) {
+    final q = _search.text.trim().toLowerCase();
+    var list = rows;
+    if (q.isNotEmpty) {
+      list = rows.where((v) {
+        final hay = [
+          v['full_name'],
+          v['email'],
+          matricFromEmail(v['email']?.toString()),
+          v['registration_number'],
+          v['vehicle_model'],
+        ].map((x) => x?.toString().toLowerCase() ?? '').join(' ');
+        final plate = (v['registration_number']?.toString() ?? '')
+            .replaceAll(' ', '')
+            .toLowerCase();
+        return hay.contains(q) || plate.contains(q.replaceAll(' ', ''));
+      }).toList();
+    }
+    int t(Map<String, dynamic> v) =>
+        wParse(v['created_at'])?.millisecondsSinceEpoch ?? 0;
+    list = [...list]..sort((a, b) => _oldestFirst ? t(a) - t(b) : t(b) - t(a));
+    return list;
+  }
+
+  List<Map<String, dynamic>> _rows() => _filter(_data[_status] ?? const []);
+
+  void _reselect() {
+    final list = _rows();
+    if (_selected == null || !list.any((v) => v['id'] == _selected!['id'])) {
+      _selected = list.firstOrNull;
+    }
+  }
+
+  Future<void> _decided() async {
+    await _load();
+    await _session.refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _rows();
+    final pageRows = wPage(rows, _page, _pageSize);
+    return AdminPage(
+      route: AdminRoutes.drivers,
+      crumbs: const [Crumb('Manage'), Crumb('Driver verifications')],
+      onSearch: (q) => setState(() {
+        _search.text = q;
+        _page = 0;
+        _reselect();
+      }),
+      children: [
+        WPageHeader(
+          title: 'Driver verifications',
+          description:
+              "Check each student's licence and vehicle before they can offer rides.",
+          actions: [
+            PopupMenuButton<bool>(
+              tooltip: 'Sort',
+              position: PopupMenuPosition.under,
+              onSelected: (v) => setState(() {
+                _oldestFirst = v;
+                _page = 0;
+              }),
+              itemBuilder: (_) => [
+                CheckedPopupMenuItem(
+                  value: false,
+                  checked: !_oldestFirst,
+                  child: const Text('Newest first'),
+                ),
+                CheckedPopupMenuItem(
+                  value: true,
+                  checked: _oldestFirst,
+                  child: const Text('Oldest first'),
+                ),
+              ],
+              child: IgnorePointer(
+                child: WButton(
+                  'Filter',
+                  icon: Icons.filter_list_rounded,
+                  kind: WButtonKind.secondary,
+                  onPressed: () {},
+                ),
+              ),
+            ),
+          ],
+        ),
+        WSplit(
+          minSide: 330,
+          main: WCard(
+            padding: EdgeInsets.zero,
+            footer: _loading
+                ? null
+                : WPager(
+                    total: rows.length,
+                    page: _page,
+                    pageSize: _pageSize,
+                    onPage: (p) => setState(() => _page = p),
+                    text:
+                        'Showing ${pageRows.length} of ${rows.length} application${rows.length == 1 ? '' : 's'}',
+                  ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                WTabs(
+                  labels: const ['Pending', 'Approved', 'Rejected'],
+                  counts: [for (final s in _statuses) _data[s]?.length],
+                  index: _tab,
+                  onChanged: (i) => setState(() {
+                    _tab = i;
+                    _page = 0;
+                    _selected = _rows().firstOrNull;
+                  }),
+                ),
+                WTableSearch(
+                  hint: 'Search name, matric or plate',
+                  controller: _search,
+                  onChanged: (_) => setState(() {
+                    _page = 0;
+                    _reselect();
+                  }),
+                ),
+                if (_loading)
+                  const WLoading()
+                else
+                  WTable(
+                    minWidth: 640,
+                    empty: _search.text.isEmpty
+                        ? 'No $_status applications.'
+                        : 'No match for "${_search.text}".',
+                    columns: const [
+                      WColumn('Student', flex: 9),
+                      WColumn('Class', flex: 3),
+                      WColumn('Vehicle', flex: 8),
+                      WColumn('Submitted', flex: 4),
+                      WColumn('Status', flex: 4),
+                    ],
+                    rows: [
+                      for (var i = 0; i < pageRows.length; i++)
+                        _row(pageRows[i], _page * _pageSize + i),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+          side: _selected == null
+              ? const WCard(
+                  child: WEmpty(
+                    'Select an application to review.',
+                    icon: Icons.touch_app_outlined,
+                  ),
+                )
+              : _ReviewPanel(
+                  key: ValueKey(_selected!['id']),
+                  v: _selected!,
+                  index: rows.indexWhere((v) => v['id'] == _selected!['id']),
+                  onDecided: _decided,
+                ),
+        ),
+      ],
+    );
+  }
+
+  WTableRow _row(Map<String, dynamic> v, int index) {
+    final name = v['full_name']?.toString() ?? 'Student';
+    return WTableRow(
+      selected: _selected?['id'] == v['id'],
+      onTap: () => setState(() => _selected = v),
+      cells: [
+        Row(
+          children: [
+            WAvatar(name, index: index),
+            const SizedBox(width: 10),
+            Expanded(
+              child: WTwoLine(name, matricFromEmail(v['email']?.toString())),
+            ),
+          ],
+        ),
+        WCell(v['licence_class'] == null ? '-' : 'Class ${v['licence_class']}'),
+        WCell(
+          [
+            v['vehicle_model'],
+            v['registration_number'],
+          ].where((x) => x != null && '$x'.isNotEmpty).join(' · '),
+        ),
+        WCell(wAgoShort(v['created_at'])),
+        WBadge.status(v['status']?.toString()),
+      ],
+    );
+  }
+}
+
+// ===========================================================================
+// Review card
+// ===========================================================================
+
+class _ReviewPanel extends StatefulWidget {
+  const _ReviewPanel({
+    super.key,
+    required this.v,
+    required this.index,
+    required this.onDecided,
+  });
+
+  final Map<String, dynamic> v;
+  final int index;
+  final Future<void> Function() onDecided;
+
+  @override
+  State<_ReviewPanel> createState() => _ReviewPanelState();
+}
+
+class _ReviewPanelState extends State<_ReviewPanel> {
+  /// Same reasons and messages as the mobile admin.
+  static const _reasons = {
+    'Photo is blurry':
+        'Your licence number is hard to read. Retake the photo in good lighting, or use a screenshot from the MyJPJ app.',
+    'Licence expired':
+        'Your driving licence has expired. Renew it, then submit again with the new expiry date.',
+    'Name does not match':
+        'The name on your licence does not match your UPSI profile. Check your profile name or upload the correct licence.',
+    'Vehicle details wrong':
+        'The plate number or model does not match the vehicle document. Check the details and upload the grant again.',
+    'Ownership proof missing':
+        'We could not confirm who owns the car. Upload a clear photo of the geran or a MyJPJ screenshot showing the plate and owner name.',
+    'Could not confirm with car owner':
+        'We could not confirm with the car owner that you may use the car. Check the owner\'s phone number and let them know the admin may contact them, then submit again.',
+  };
+
+  final _service = AdminSession.instance.service;
+  final Set<String> _checked = {};
+  final Map<String, String?> _urls = {};
+  Map<String, dynamic>? _own;
+  bool _docsLoading = true;
+  bool _rejecting = false;
+  String? _reason;
+  bool _busy = false;
+  String? _decided; // approved | rejected
+
+  Map<String, dynamic> get v => widget.v;
+  bool get _pending => v['status'] == 'pending' && _decided == null;
+  String get _name => v['full_name']?.toString() ?? 'Student';
+  String get _first => _name.split(' ').first;
+  String get _relation => _field('owner_relation') ?? 'self';
+
+  String? _field(String k) {
+    final s = (v[k] ?? _own?[k])?.toString().trim();
+    return s == null || s.isEmpty ? null : s;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDocs();
+  }
+
+  Future<void> _loadDocs() async {
+    _own = await _service.vehicleOwnership(v['id'].toString());
+    final keys = [
+      'licence_front_path',
+      'licence_back_path',
+      'vehicle_doc_path',
+      'vehicle_photo_path',
+    ];
+    final urls = await Future.wait(keys.map((k) => _service.docUrl(_field(k))));
+    for (var i = 0; i < keys.length; i++) {
+      _urls[keys[i]] = urls[i];
+    }
+    if (mounted) setState(() => _docsLoading = false);
+  }
+
+  String _expiry() {
+    final t = DateTime.tryParse(v['licence_expiry']?.toString() ?? '');
+    if (t == null) return '-';
+    return '${wDayMonth(t)} ${t.year}';
+  }
+
+  bool get _expired {
+    final t = DateTime.tryParse(v['licence_expiry']?.toString() ?? '');
+    return t != null && t.isBefore(DateTime.now());
+  }
+
+  /// "Aisyah binti Ahmad" + owner "Ahmad bin Ismail" -> true.
+  bool _fatherNameMatches(String student, String owner) {
+    final given = owner
+        .split(RegExp(r'\s+(bin|binti|a/l|a/p)\s+', caseSensitive: false))
+        .first
+        .trim()
+        .toLowerCase();
+    if (given.isEmpty) return false;
+    return RegExp(
+      r'\b(bin|binti|a/l|a/p)\s+' + RegExp.escape(given) + r'\b',
+      caseSensitive: false,
+    ).hasMatch(student);
+  }
+
+  Future<void> _approve() async {
+    setState(() => _busy = true);
+    try {
+      await _service.reviewVerification(v['id'].toString(), approve: true);
+      if (!mounted) return;
+      setState(() => _decided = 'approved');
+      wSuccess(context, '$_name is now a verified driver.');
+      await widget.onDecided();
+    } catch (e) {
+      if (mounted) wError(context, 'Could not approve. ${wErrorText(e)}');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _reject() async {
+    if (!_rejecting) {
+      setState(() => _rejecting = true);
+      return;
+    }
+    if (_reason == null) {
+      wError(context, 'Choose a reason first.');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await _service.reviewVerification(
+        v['id'].toString(),
+        approve: false,
+        title: _reason,
+        reason: _reasons[_reason],
+      );
+      if (!mounted) return;
+      setState(() => _decided = 'rejected');
+      wSuccess(context, 'Rejected. $_first has been notified.');
+      await widget.onDecided();
+    } catch (e) {
+      if (mounted) wError(context, 'Could not reject. ${wErrorText(e)}');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _zoom(String title, String url) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(40),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1000, maxHeight: 800),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text(title, style: W.cardTitle)),
+                    WIconButton(
+                      icon: Icons.close_rounded,
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Flexible(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: InteractiveViewer(
+                      maxScale: 5,
+                      child: Image.network(
+                        url,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) => const WEmpty(
+                          'Could not load the image.',
+                          icon: Icons.broken_image_outlined,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Scroll to zoom. Drag to move.',
+                  textAlign: TextAlign.center,
+                  style: W.tiny,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = _decided ?? v['status']?.toString();
+    final email = v['email']?.toString() ?? '';
+    final matric = matricFromEmail(email);
+    final ownerLabel = switch (_relation) {
+      'father' => 'Father',
+      'mother' => 'Mother',
+      'family' => 'Other family',
+      _ => 'Applicant',
+    };
+    final ownerName = _field('owner_name');
+    final checks = [
+      ('name', 'Name matches UPSI profile', '$_name on licence and profile'),
+      (
+        'valid',
+        'Licence is valid',
+        'Class ${v['licence_class'] ?? '-'} · expires ${_expiry()}${_expired ? ' (expired)' : ''}',
+      ),
+      ('photo', 'Photos are clear', 'All text and face readable'),
+      (
+        'car',
+        'Vehicle matches grant',
+        '${v['registration_number'] ?? '-'} · ${v['vehicle_model'] ?? '-'}',
+      ),
+      (
+        'owner',
+        'Vehicle ownership confirmed',
+        _field('vehicle_doc_path') == null
+            ? 'No geran uploaded'
+            : _relation == 'self'
+            ? 'Owner on geran is $_name'
+            : 'Owner on geran is ${ownerName ?? '-'} (${ownerLabel.toLowerCase()})',
+      ),
+    ];
+    final allChecked = _checked.length == checks.length;
+    final docs = [
+      ('licence_front_path', 'Licence front', Icons.badge_outlined),
+      ('licence_back_path', 'Licence back', Icons.credit_card_outlined),
+      ('vehicle_doc_path', 'Vehicle grant', Icons.description_outlined),
+      if (_field('vehicle_photo_path') != null)
+        ('vehicle_photo_path', 'Car photo', Icons.directions_car_outlined),
+    ];
+    final note = v['driver_note']?.toString().trim() ?? '';
+
+    return WCard(
+      header: Row(
+        children: [
+          WAvatar(_name, size: 40, index: widget.index < 0 ? 0 : widget.index),
+          const SizedBox(width: 12),
+          Expanded(
+            child: WTwoLine(
+              _name,
+              [matric, email].where((x) => x.isNotEmpty).join(' · '),
+              titleSize: 15,
+              weight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(width: 8),
+          WBadge.status(status),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const WCaption('Documents'),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              for (var i = 0; i < docs.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(child: _docTile(docs[i].$1, docs[i].$2, docs[i].$3)),
+              ],
+            ],
+          ),
+          if (note.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            WInfoBox(
+              icon: Icons.chat_bubble_outline_rounded,
+              child: Text('Note from $_first: "$note"'),
+            ),
+          ],
+          if (_relation != 'self') ...[
+            const SizedBox(height: 12),
+            _ownerBox(ownerLabel, ownerName),
+          ],
+          const SizedBox(height: 18),
+          const WCaption('Checklist'),
+          const SizedBox(height: 4),
+          for (final c in checks) _checkRow(c.$1, c.$2, c.$3),
+          if (_pending && _rejecting) ...[
+            const SizedBox(height: 12),
+            _rejectBox(),
+          ],
+          const SizedBox(height: 14),
+          if (status == 'approved')
+            WResultBox(
+              _decided != null
+                  ? 'Driver approved. $_first can now offer rides.'
+                  : 'Approved${v['reviewed_at'] == null ? '' : ' on ${wDateTime(v['reviewed_at'])}'}. $_first can offer rides.',
+            )
+          else if (status == 'rejected')
+            WResultBox(
+              'Rejected: ${_reason ?? v['reject_title'] ?? '-'}. $_first has been notified.',
+              success: false,
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  flex: 10,
+                  child: WButton(
+                    _rejecting ? 'Confirm reject' : 'Reject',
+                    kind: WButtonKind.danger,
+                    expand: true,
+                    onPressed: _busy ? null : _reject,
+                    busy: _busy && _rejecting,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 13,
+                  child: Tooltip(
+                    message: allChecked
+                        ? ''
+                        : 'Tick every checklist item first',
+                    child: WButton(
+                      'Approve driver',
+                      icon: Icons.check_rounded,
+                      kind: WButtonKind.success,
+                      expand: true,
+                      onPressed: allChecked && !_busy ? _approve : null,
+                      busy: _busy && !_rejecting,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _docTile(String key, String label, IconData icon) {
+    final url = _urls[key];
+    final has = _field(key) != null;
+    return Semantics(
+      button: url != null,
+      label: '$label${url != null ? ', click to enlarge' : ''}',
+      child: Material(
+        color: W.tableHead,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(W.rControl),
+          side: const BorderSide(color: W.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: url == null ? null : () => _zoom(label, url),
+          child: SizedBox(
+            height: 84,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (_docsLoading && has)
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: W.plum,
+                    ),
+                  )
+                else
+                  Icon(icon, size: 22, color: url != null ? W.plum : W.subtle),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: url != null ? W.text2 : W.subtle,
+                  ),
+                ),
+                if (!has && !_docsLoading)
+                  const Text(
+                    'Not uploaded',
+                    style: TextStyle(fontSize: 11, color: W.subtle),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _ownerBox(String ownerLabel, String? ownerName) {
+    final phone = _field('owner_phone');
+    final matches =
+        ownerName != null &&
+        _relation == 'father' &&
+        _fatherNameMatches(_name, ownerName);
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: W.tableHead,
+        borderRadius: BorderRadius.circular(W.rControl),
+        border: Border.all(color: W.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 6,
+        children: [
+          Text(
+            'Car owner: ${ownerName ?? '-'} ($ownerLabel)',
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: W.ink,
+            ),
+          ),
+          if (_relation == 'father' && ownerName != null)
+            Text(
+              matches
+                  ? 'Student\'s name has "bin/binti ${ownerName.split(RegExp(r'\s+(bin|binti|a/l|a/p)\s+', caseSensitive: false)).first}".'
+                  : 'Father\'s name is not in the student\'s name. Check the geran carefully.',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: matches ? W.success : W.warn,
+              ),
+            ),
+          if (phone != null)
+            Row(
+              children: [
+                Expanded(child: Text(phone, style: W.small)),
+                WButton(
+                  'Call',
+                  icon: Icons.phone_outlined,
+                  kind: WButtonKind.secondary,
+                  height: 28,
+                  onPressed: () => launchUrl(
+                    Uri(
+                      scheme: 'tel',
+                      path: phone.replaceAll(RegExp(r'[^\d+]'), ''),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                WButton(
+                  'WhatsApp',
+                  icon: Icons.chat_outlined,
+                  kind: WButtonKind.secondary,
+                  height: 28,
+                  onPressed: () => launchUrl(
+                    Uri.parse('https://wa.me/${_waNumber(phone)}'),
+                    mode: LaunchMode.externalApplication,
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// "012-345 6789" -> "60123456789" for a wa.me link.
+  String _waNumber(String phone) {
+    final digits = phone.replaceAll(RegExp(r'\D'), '');
+    return digits.startsWith('0') ? '6$digits' : digits;
+  }
+
+  Widget _checkRow(String key, String title, String sub) {
+    final on = _checked.contains(key) || v['status'] == 'approved';
+    return Semantics(
+      checked: on,
+      label: title,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(W.rControl),
+        onTap: !_pending
+            ? null
+            : () =>
+                  setState(() => on ? _checked.remove(key) : _checked.add(key)),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: Row(
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                width: 20,
+                height: 20,
+                decoration: BoxDecoration(
+                  color: on ? W.plum : Colors.white,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: on ? W.plum : const Color(0xFFD4D4D8),
+                  ),
+                ),
+                child: on
+                    ? const Icon(
+                        Icons.check_rounded,
+                        size: 14,
+                        color: Colors.white,
+                      )
+                    : null,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w500,
+                        color: W.ink,
+                      ),
+                    ),
+                    Text(sub, style: W.tiny),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _rejectBox() => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: W.dangerBg,
+      borderRadius: BorderRadius.circular(W.rControl),
+      border: Border.all(color: W.dangerBorder),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        const Text(
+          'Reason for rejection',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: W.danger,
+          ),
+        ),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final r in _reasons.keys)
+              WChip(
+                r,
+                solidRed: true,
+                selected: _reason == r,
+                onTap: () => setState(() => _reason = r),
+              ),
+          ],
+        ),
+        Text(
+          _reason == null
+              ? 'The student sees this reason and can fix and resubmit.'
+              : '"${_reasons[_reason]}"',
+          style: const TextStyle(fontSize: 12, color: W.text2, height: 1.45),
+        ),
+      ],
+    ),
+  );
+}

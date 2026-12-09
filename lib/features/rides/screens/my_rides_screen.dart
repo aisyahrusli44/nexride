@@ -1,0 +1,945 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../../core/theme/nexride_ui.dart';
+import '../../../core/widgets/nx_icons.dart';
+import '../../../core/widgets/nx_snackbar.dart';
+import '../../navigation/ride_actions.dart';
+import '../../navigation/widgets/activity_widgets.dart';
+import '../../payments/screens/confirm_payments_screen.dart';
+import '../../ratings/screens/rate_riders_screen.dart';
+import '../../ratings/services/rating_service.dart';
+import '../../safety/emergency_contact.dart';
+import '../../tracking/services/tracking_service.dart';
+import '../services/ride_service.dart';
+import 'booking_requests_screen.dart';
+import 'edit_ride_screen.dart';
+
+/// Activity → As driver. Rides you offered, grouped as Now / Upcoming / Past.
+class MyRidesScreen extends StatefulWidget {
+  const MyRidesScreen({super.key});
+
+  @override
+  State<MyRidesScreen> createState() => _MyRidesScreenState();
+}
+
+class _MyRidesScreenState extends State<MyRidesScreen> {
+  final SupabaseClient _supabase = Supabase.instance.client;
+
+  bool _isLoading = true;
+  String? _error;
+  bool _isVerified = false;
+  List<Map<String, dynamic>> _rides = [];
+
+  /// ride_id -> counts {accepted, pending, paidMarked, paidConfirmed}
+  final Map<String, Map<String, int>> _counts = {};
+  final Set<String> _processing = {};
+
+  RealtimeChannel? _channel;
+  Timer? _poll;
+  Timer? _debounce;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMyRides();
+    // Update by itself when a rider books, pays or cancels.
+    _channel = _supabase
+        .channel('my-rides-bookings')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'bookings',
+          callback: (_) => _reloadSoon(),
+        )
+        .subscribe();
+    // Backup in case live updates are off.
+    _poll = Timer.periodic(const Duration(seconds: 30), (_) => _reloadSoon());
+  }
+
+  void _reloadSoon() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 600), () {
+      if (mounted) _loadMyRides();
+    });
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _poll?.cancel();
+    final c = _channel;
+    if (c != null) _supabase.removeChannel(c);
+    super.dispose();
+  }
+
+  Future<void> _loadMyRides() async {
+    if (!mounted) return;
+    setState(() {
+      _isLoading = _rides.isEmpty;
+      _error = null;
+    });
+
+    try {
+      final userId = _supabase.auth.currentUser?.id;
+      final rides = await RideService().getMyRides();
+
+      var verified = false;
+      if (userId != null) {
+        final profile = await _supabase
+            .from('profiles')
+            .select('is_verified_driver')
+            .eq('id', userId)
+            .maybeSingle();
+        verified = profile?['is_verified_driver'] == true;
+      }
+
+      final counts = <String, Map<String, int>>{};
+      final ids = rides
+          .map((r) => r['id']?.toString())
+          .whereType<String>()
+          .toList();
+      if (ids.isNotEmpty) {
+        try {
+          final rows = await _supabase
+              .from('bookings')
+              .select('ride_id, status, payment_status')
+              .inFilter('ride_id', ids);
+          for (final row in rows) {
+            final c = counts.putIfAbsent(
+              row['ride_id'].toString(),
+              () => {
+                'accepted': 0,
+                'pending': 0,
+                'paidMarked': 0,
+                'paidConfirmed': 0,
+              },
+            );
+            final status = row['status']?.toString();
+            final pay = row['payment_status']?.toString();
+            if (status == 'pending') c['pending'] = c['pending']! + 1;
+            if (status == 'accepted') {
+              c['accepted'] = c['accepted']! + 1;
+              if (pay == 'rider_marked_paid') {
+                c['paidMarked'] = c['paidMarked']! + 1;
+              }
+              if (pay == 'confirmed') {
+                c['paidConfirmed'] = c['paidConfirmed']! + 1;
+              }
+            }
+          }
+        } on PostgrestException {
+          // Counts are optional.
+        }
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _rides = rides;
+        _isVerified = verified;
+        _counts
+          ..clear()
+          ..addAll(counts);
+        _isLoading = false;
+      });
+      _syncLocationSharing(rides);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _error = 'Failed to load your rides. Please try again.';
+      });
+    }
+  }
+
+  // ------------------------------------------------------------ helpers
+
+  String _status(Map<String, dynamic> r) =>
+      (r['status']?.toString() ?? '').toLowerCase();
+
+  DateTime? _departure(Map<String, dynamic> r) =>
+      DateTime.tryParse(r['departure_time']?.toString() ?? '')?.toLocal();
+
+  bool _isNow(Map<String, dynamic> r) =>
+      r['started_at'] != null &&
+      r['completed_at'] == null &&
+      _status(r) != 'cancelled';
+
+  bool _isUpcoming(Map<String, dynamic> r) {
+    if (_isNow(r)) return false;
+    final s = _status(r);
+    if (s != 'available' && s != 'full') return false;
+    final t = _departure(r);
+    return t == null ||
+        t.isAfter(DateTime.now().subtract(const Duration(hours: 3)));
+  }
+
+  Map<String, int> _c(Map<String, dynamic> r) =>
+      _counts[r['id']?.toString()] ??
+      const {'accepted': 0, 'pending': 0, 'paidMarked': 0, 'paidConfirmed': 0};
+
+  // ------------------------------------------------------------ actions
+
+  Future<void> _runRpc(String rideId, String fn, String doneMessage) async {
+    setState(() => _processing.add(rideId));
+    try {
+      await _supabase.rpc(fn, params: {'p_ride_id': rideId});
+      await _loadMyRides();
+      if (mounted) nxSuccess(context, doneMessage);
+    } on PostgrestException catch (e) {
+      _showMessage(e.message, error: true);
+    } catch (e) {
+      _showMessage('Something went wrong: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _processing.remove(rideId));
+    }
+  }
+
+  Future<void> _startRide(Map<String, dynamic> ride) async {
+    final id = ride['id']?.toString();
+    if (id == null) return;
+    await _runRpc(
+      id,
+      'start_ride',
+      'You are on your way. Your riders have been told.',
+    );
+    final started = _rides.any((r) => r['id']?.toString() == id && _isNow(r));
+    if (started) await _shareLocation(id);
+  }
+
+  Future<void> _shareLocation(String id) async {
+    final ok = await DriverLocationSharer.instance.start(id);
+    if (!ok) {
+      _showMessage(
+        'Turn on location so your riders can see where you are.',
+        error: true,
+      );
+    }
+  }
+
+  /// Keep sharing for a ride in progress (e.g. after the app was closed), stop when none.
+  void _syncLocationSharing(List<Map<String, dynamic>> rides) {
+    final sharer = DriverLocationSharer.instance;
+    final live = rides
+        .where(_isNow)
+        .map((r) => r['id']?.toString())
+        .whereType<String>()
+        .toList();
+    if (live.isEmpty) {
+      if (sharer.isSharing) sharer.stop();
+    } else if (!live.contains(sharer.sharingRide.value)) {
+      sharer.start(live.first);
+    }
+  }
+
+  Future<void> _completeRide(Map<String, dynamic> ride) async {
+    final id = ride['id']?.toString();
+    if (id == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Mark ride completed?'),
+        content: const Text(
+          'Do this after you have dropped off all riders. Location sharing will stop and riders can rate the ride.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Not yet'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Completed'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _runRpc(id, 'complete_ride', 'Ride completed. Thanks for driving!');
+  }
+
+  Future<void> _cancelRide(Map<String, dynamic> ride) async {
+    final id = ride['id']?.toString();
+    if (id == null || _processing.contains(id)) return;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Cancel ride?'),
+        content: const Text(
+          'Pending and accepted bookings for this ride will also be cancelled.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Keep ride'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: TextButton.styleFrom(foregroundColor: Nx.red),
+            child: const Text('Cancel ride'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _runRpc(
+      id,
+      'cancel_driver_ride',
+      'Ride cancelled. Your riders have been told.',
+    );
+  }
+
+  Future<void> _editRide(Map<String, dynamic> ride) async {
+    final updated = await Navigator.of(
+      context,
+    ).push<bool>(MaterialPageRoute(builder: (_) => EditRideScreen(ride: ride)));
+    if (updated == true && mounted) await _loadMyRides();
+  }
+
+  Future<void> _openRateRiders(Map<String, dynamic> ride) async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => RateRidersScreen(ride: ride)));
+  }
+
+  Future<void> _openRequests() async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const BookingRequestsScreen()));
+    if (mounted) await _loadMyRides();
+  }
+
+  Future<void> _openPayments(Map<String, dynamic> ride) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => ConfirmPaymentsScreen(ride: ride)),
+    );
+    if (mounted) await _loadMyRides();
+  }
+
+  void _showMessage(String message, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: error ? Nx.red : null),
+    );
+  }
+
+  // --------------------------------------------------------------- build
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Nx.page,
+      body: RefreshIndicator(
+        color: Nx.purple,
+        onRefresh: _loadMyRides,
+        child: _buildBody(),
+      ),
+    );
+  }
+
+  Widget _buildBody() {
+    if (_isLoading) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: const [
+          SizedBox(height: 160),
+          Center(child: CircularProgressIndicator(color: Nx.purple)),
+        ],
+      );
+    }
+
+    if (_error != null) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          ActivityEmpty(
+            icon: Icons.wifi_off_rounded,
+            title: 'Could not load your rides',
+            message: _error!,
+            action: ActivityButton(
+              label: 'Try again',
+              icon: Icons.refresh_rounded,
+              primary: true,
+              onPressed: _loadMyRides,
+            ),
+          ),
+        ],
+      );
+    }
+
+    final now = _rides.where(_isNow).toList();
+    final upcoming = _rides.where(_isUpcoming).toList()
+      ..sort(
+        (a, b) => (_departure(a) ?? DateTime(2100)).compareTo(
+          _departure(b) ?? DateTime(2100),
+        ),
+      );
+    final past = _rides.where((r) => !_isNow(r) && !_isUpcoming(r)).toList()
+      ..sort(
+        (a, b) => (_departure(b) ?? DateTime(1970)).compareTo(
+          _departure(a) ?? DateTime(1970),
+        ),
+      );
+
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      children: [
+        _DriverStatusCard(verified: _isVerified),
+        const SizedBox(height: 10),
+        _OfferCard(
+          onTap: () async {
+            await openOfferRide(context);
+            if (mounted) await _loadMyRides();
+          },
+        ),
+        const SizedBox(height: 12),
+        if (_rides.isEmpty)
+          const ActivityEmpty(
+            icon: Icons.directions_car_outlined,
+            title: 'No rides offered yet',
+            message: 'Rides you offer will appear here.',
+          ),
+        ...now.map(_buildNowCard),
+        if (upcoming.isNotEmpty) ...[
+          const ActivitySection('Upcoming'),
+          ...upcoming.map(_buildCard),
+        ],
+        if (past.isNotEmpty) ...[
+          const ActivitySection('Past'),
+          ...past.take(20).map(_buildCard),
+        ],
+      ],
+    );
+  }
+
+  /// The ride you are driving now: Trip / Riders / Payment / Actions.
+  Widget _buildNowCard(Map<String, dynamic> ride) {
+    final id = ride['id']?.toString() ?? '';
+    final busy = _processing.contains(id);
+    final time = _departure(ride);
+    final fare = (ride['fare'] as num?)?.toDouble();
+    final c = _c(ride);
+    final accepted = c['accepted']!;
+    final free = (ride['available_seats'] as num?)?.toInt() ?? 0;
+    final total = accepted + free;
+    final allPaid = c['paidConfirmed'] == accepted;
+
+    return ActivityNowCard(
+      status: 'On the way',
+      time: time == null ? '' : nxFriendlyDateTime(time),
+      sections: [
+        ActivityNowSection(
+          label: 'Trip',
+          trailing: ride['women_only'] == true
+              ? const NxPill(
+                  'Women riders only',
+                  color: Colors.white,
+                  background: Nx.pink,
+                )
+              : null,
+          children: [
+            ActivityRoute(
+              pickup: ride['pickup_location']?.toString() ?? '-',
+              destination: ride['destination']?.toString() ?? '-',
+            ),
+            if (total > 0) ...[
+              const SizedBox(height: 12),
+              _SeatBar(booked: accepted, total: total),
+            ],
+          ],
+        ),
+        ActivityNowSection(
+          label: 'Riders',
+          children: [
+            ActivityBanner(
+              icon: Icons.near_me_outlined,
+              svg: NxIcons.car,
+              text:
+                  'On the way with $accepted rider${accepted == 1 ? '' : 's'}',
+              color: Nx.green,
+              background: Nx.greenSoft,
+            ),
+            if (c['pending']! > 0) ...[
+              const SizedBox(height: 10),
+              ActivityBanner(
+                icon: Icons.person_add_alt_1_outlined,
+                svg: NxIcons.personPlus,
+                text:
+                    '${c['pending']} new booking request${c['pending'] == 1 ? '' : 's'}',
+                color: Nx.purple,
+                background: Nx.purpleSoft,
+                trailing: const Icon(
+                  Icons.chevron_right,
+                  size: 18,
+                  color: Nx.purple,
+                ),
+                onTap: _openRequests,
+              ),
+            ],
+          ],
+        ),
+        if (accepted > 0)
+          ActivityNowSection(
+            label: 'Payment',
+            trailing: fare == null
+                ? null
+                : Text(
+                    'RM ${fare.toStringAsFixed(2)}',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: Nx.teal,
+                    ),
+                  ),
+            children: [
+              ActivityBanner(
+                icon: Icons.payments_outlined,
+                svg: allPaid ? NxIcons.check : NxIcons.cash,
+                text: allPaid
+                    ? 'All paid · RM ${((fare ?? 0) * accepted).toStringAsFixed(2)} received'
+                    : 'Payments · ${c['paidMarked']! + c['paidConfirmed']!} of $accepted marked paid',
+                color: allPaid ? Nx.green : Nx.amber,
+                background: allPaid ? Nx.greenSoft : Nx.amberSoft,
+                trailing: Icon(
+                  Icons.chevron_right,
+                  size: 18,
+                  color: allPaid ? Nx.green : Nx.amber,
+                ),
+                onTap: () => _openPayments(ride),
+              ),
+            ],
+          ),
+        ActivityNowSection(
+          label: 'Actions',
+          children: [
+            ActivityButton(
+              label: 'Mark ride completed',
+              icon: Icons.check_rounded,
+              primary: true,
+              busy: busy,
+              onPressed: () => _completeRide(ride),
+            ),
+            ValueListenableBuilder<String?>(
+              valueListenable: DriverLocationSharer.instance.sharingRide,
+              builder: (context, sharing, _) {
+                if (sharing == id) {
+                  return const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.circle, size: 8, color: Nx.green),
+                        SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'Sharing your live location with riders. Keep NexRide open.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 12, color: Nx.green),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                return TextButton.icon(
+                  onPressed: () => _shareLocation(id),
+                  icon: const Icon(Icons.location_on_outlined, size: 18),
+                  label: const Text('Share my live location'),
+                  style: TextButton.styleFrom(foregroundColor: Nx.purple),
+                );
+              },
+            ),
+            const SizedBox(height: 10),
+            SosButton(rideId: ride['id']?.toString()),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCard(Map<String, dynamic> ride) {
+    final id = ride['id']?.toString() ?? '';
+    final busy = _processing.contains(id);
+    final status = _status(ride);
+    final isNow = _isNow(ride);
+    final isUpcoming = _isUpcoming(ride);
+    final time = _departure(ride);
+    final fare = (ride['fare'] as num?)?.toDouble();
+    final c = _c(ride);
+
+    final accepted = c['accepted']!;
+    final free = (ride['available_seats'] as num?)?.toInt() ?? 0;
+    final total = accepted + free;
+
+    NxPill pill;
+    if (isNow) {
+      pill = const NxPill(
+        'On the way',
+        color: Nx.blue,
+        background: Nx.blueSoft,
+      );
+    } else if (isUpcoming && status == 'full') {
+      pill = const NxPill('Full', color: Nx.purple, background: Nx.purpleSoft);
+    } else if (isUpcoming) {
+      pill = const NxPill('Active', color: Nx.green, background: Nx.greenSoft);
+    } else if (status == 'completed') {
+      pill = const NxPill(
+        'Completed',
+        color: Nx.green,
+        background: Nx.greenSoft,
+      );
+    } else if (status == 'cancelled') {
+      pill = const NxPill(
+        'Cancelled',
+        color: Nx.subtle,
+        background: Color(0xFFF4F4F5),
+      );
+    } else {
+      pill = const NxPill(
+        'Ended',
+        color: Nx.subtle,
+        background: Color(0xFFF4F4F5),
+      );
+    }
+
+    final notCompletedPast =
+        !isNow &&
+        !isUpcoming &&
+        (status == 'available' || status == 'full') &&
+        accepted > 0;
+
+    return ActivityCard(
+      faded: !isNow && !isUpcoming,
+      children: [
+        Row(
+          children: [
+            pill,
+            if (ride['women_only'] == true) ...[
+              const SizedBox(width: 6),
+              const NxPill(
+                'Women riders only',
+                color: Colors.white,
+                background: Nx.pink,
+              ),
+            ],
+            const Spacer(),
+            if (time != null)
+              Text(
+                nxFriendlyDateTime(time),
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: Nx.subtle,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        ActivityRoute(
+          pickup: ride['pickup_location']?.toString() ?? '-',
+          destination: ride['destination']?.toString() ?? '-',
+          fare: fare,
+          fareLabel: 'Trip fare',
+        ),
+        if (total > 0) ...[
+          const SizedBox(height: 12),
+          _SeatBar(booked: accepted, total: total),
+        ],
+        if ((isUpcoming || isNow) && c['pending']! > 0) ...[
+          const SizedBox(height: 10),
+          ActivityBanner(
+            icon: Icons.person_add_alt_1_outlined,
+            svg: NxIcons.personPlus,
+            text:
+                '${c['pending']} new booking request${c['pending'] == 1 ? '' : 's'}',
+            color: Nx.purple,
+            background: Nx.purpleSoft,
+            trailing: const Icon(
+              Icons.chevron_right,
+              size: 18,
+              color: Nx.purple,
+            ),
+            onTap: _openRequests,
+          ),
+        ],
+        if (isNow) ...[
+          const SizedBox(height: 10),
+          ActivityBanner(
+            icon: Icons.near_me_outlined,
+            svg: NxIcons.car,
+            text: 'On the way with $accepted rider${accepted == 1 ? '' : 's'}',
+            color: Nx.green,
+            background: Nx.greenSoft,
+          ),
+        ],
+        if ((isNow || status == 'completed') && accepted > 0) ...[
+          const SizedBox(height: 10),
+          ActivityBanner(
+            icon: Icons.payments_outlined,
+            svg: c['paidConfirmed'] == accepted ? NxIcons.check : NxIcons.cash,
+            text: c['paidConfirmed'] == accepted
+                ? 'All paid · RM ${((fare ?? 0) * accepted).toStringAsFixed(2)} received'
+                : 'Payments · ${c['paidMarked']! + c['paidConfirmed']!} of $accepted marked paid',
+            color: c['paidConfirmed'] == accepted ? Nx.green : Nx.amber,
+            background: c['paidConfirmed'] == accepted
+                ? Nx.greenSoft
+                : Nx.amberSoft,
+            trailing: Icon(
+              Icons.chevron_right,
+              size: 18,
+              color: c['paidConfirmed'] == accepted ? Nx.green : Nx.amber,
+            ),
+            onTap: () => _openPayments(ride),
+          ),
+        ],
+        if (status == 'completed' &&
+            accepted > 0 &&
+            RatingService.withinRatingWindow(ride)) ...[
+          const SizedBox(height: 10),
+          ActivityButton(
+            label: 'Rate riders',
+            icon: Icons.star_outline_rounded,
+            onPressed: () => _openRateRiders(ride),
+          ),
+        ],
+        if (isUpcoming) ...[
+          const SizedBox(height: 12),
+          ActivityButton(
+            label: "I'm on my way",
+            icon: Icons.near_me_rounded,
+            primary: true,
+            busy: busy,
+            onPressed: accepted > 0 ? () => _startRide(ride) : null,
+          ),
+          if (accepted == 0)
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                'Available once you accept a rider.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: Nx.muted),
+              ),
+            ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              if (status == 'available') ...[
+                Expanded(
+                  child: ActivityButton(
+                    label: 'Edit',
+                    icon: Icons.edit_outlined,
+                    onPressed: busy ? null : () => _editRide(ride),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: ActivityButton(
+                  label: 'Cancel ride',
+                  icon: Icons.close_rounded,
+                  danger: true,
+                  onPressed: busy ? null : () => _cancelRide(ride),
+                ),
+              ),
+            ],
+          ),
+        ],
+        if (isNow) ...[
+          const SizedBox(height: 12),
+          SosButton(rideId: ride['id']?.toString()),
+        ],
+        if (isNow || notCompletedPast) ...[
+          const SizedBox(height: 12),
+          ActivityButton(
+            label: 'Mark ride completed',
+            icon: Icons.check_rounded,
+            primary: true,
+            busy: busy,
+            onPressed: () => _completeRide(ride),
+          ),
+          if (isNow)
+            ValueListenableBuilder<String?>(
+              valueListenable: DriverLocationSharer.instance.sharingRide,
+              builder: (context, sharing, _) {
+                final id = ride['id']?.toString() ?? '';
+                if (sharing == id) {
+                  return const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.circle, size: 8, color: Nx.green),
+                        SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'Sharing your live location with riders. Keep NexRide open.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 12, color: Nx.green),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                return TextButton.icon(
+                  onPressed: () => _shareLocation(id),
+                  icon: const Icon(Icons.location_on_outlined, size: 18),
+                  label: const Text('Share my live location'),
+                  style: TextButton.styleFrom(foregroundColor: Nx.purple),
+                );
+              },
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------------ pieces
+
+class _SeatBar extends StatelessWidget {
+  const _SeatBar({required this.booked, required this.total});
+
+  final int booked;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: List.generate(total, (i) {
+            return Expanded(
+              child: Container(
+                height: 6,
+                margin: EdgeInsets.only(right: i == total - 1 ? 0 : 4),
+                decoration: BoxDecoration(
+                  color: i < booked ? Nx.purple : Nx.border,
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+            );
+          }),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '$booked of $total seats booked',
+          style: const TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: Nx.subtle,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DriverStatusCard extends StatelessWidget {
+  const _DriverStatusCard({required this.verified});
+
+  final bool verified;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: Nx.cardBox(),
+      child: Row(
+        children: [
+          NxIconTile(
+            verified ? NxIcons.shield : NxIcons.lock,
+            background: verified ? Nx.greenSoft : Nx.amberSoft,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  verified ? 'Verified driver' : 'Not a verified driver yet',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: Nx.ink,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  verified
+                      ? 'You can offer rides to UPSI students'
+                      : 'Verify your licence in Profile to offer rides',
+                  style: const TextStyle(fontSize: 12, color: Nx.muted),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OfferCard extends StatelessWidget {
+  const _OfferCard({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: Nx.shadow,
+          ),
+          child: const Row(
+            children: [
+              NxIconTile(
+                NxIcons.offer,
+                background: Nx.tealSoft,
+                size: 46,
+                iconSize: 36,
+                radius: 14,
+              ),
+              SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Offer a new ride',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: Nx.ink,
+                      ),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      'Share your empty seats, set the fare',
+                      style: TextStyle(fontSize: 12.5, color: Nx.muted),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right, color: Nx.faint),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

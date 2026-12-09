@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="A new Flutter project.">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="nexride">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>NexRide Admin</title>
+  <link rel="manifest" href="manifest.json">
+</head>
+<body>
+  <!--
+    You can customize the "flutter_bootstrap.js" script.
+    This is useful to provide a custom configuration to the Flutter loader
+    or to give the user feedback during the initialization process.
+
+    For more details:
+    * https://docs.flutter.dev/platform-integration/web/initialization
+  -->
+  <!--
+    Google Maps JavaScript API (admin web maps).
+    The key is in web/maps_key.js (git-ignored; copy web/maps_key.example.js).
+    Maps loads with loading=async, then Flutter starts. If the key file is
+    missing, Flutter still starts and the maps show "Map unavailable".
+  -->
+  <script>
+    (function () {
+      var started = false;
+      function startFlutter() {
+        if (started) return;
+        started = true;
+        var s = document.createElement('script');
+        s.src = 'flutter_bootstrap.js';
+        s.async = true;
+        document.body.appendChild(s);
+      }
+      window.nexrideMapsReady = function () {
+        Promise.all([
+          google.maps.importLibrary('core'),
+          google.maps.importLibrary('maps'),
+          google.maps.importLibrary('marker'),
+        ]).then(function () {
+          window.nexrideMapsLoaded = true;
+        }).catch(function () {}).finally(startFlutter);
+      };
+      var keyScript = document.createElement('script');
+      keyScript.src = 'maps_key.js';
+      keyScript.onload = function () {
+        var key = window.NEXRIDE_WEB_MAPS_KEY;
+        if (!key) return startFlutter();
+        var m = document.createElement('script');
+        m.src = 'https://maps.googleapis.com/maps/api/js?key=' +
+          encodeURIComponent(key) +
+          '&loading=async&callback=nexrideMapsReady';
+        m.async = true;
+        m.onerror = startFlutter;
+        document.head.appendChild(m);
+      };
+      keyScript.onerror = startFlutter;
+      document.head.appendChild(keyScript);
+      setTimeout(startFlutter, 8000); // never block the console on Maps
+    })();
+  </script>
+</body>
+</html>

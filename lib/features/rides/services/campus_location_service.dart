@@ -1,0 +1,187 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+class CampusLocationService {
+  CampusLocationService({SupabaseClient? client})
+    : _supabase = client ?? Supabase.instance.client;
+
+  final SupabaseClient _supabase;
+
+  static const List<String> _validCampuses = ['KSAJS', 'KSAS', 'OTHER'];
+
+  String _normaliseCampus(String campus) {
+    final value = campus.trim().toUpperCase();
+
+    if (!_validCampuses.contains(value)) {
+      throw ArgumentError('Please select a valid UPSI campus.');
+    }
+
+    return value;
+  }
+
+  /// Resolve a location name, code, or alias to its canonical record.
+  Future<Map<String, dynamic>?> resolveLocation({
+    required String campus,
+    required String input,
+  }) async {
+    final selectedCampus = _normaliseCampus(campus);
+    final query = input.trim().toLowerCase();
+
+    if (query.isEmpty) return null;
+
+    final locations = await getLocations(campus: selectedCampus);
+
+    for (final location in locations) {
+      final name = (location['location_name'] ?? '')
+          .toString()
+          .trim()
+          .toLowerCase();
+
+      final code = (location['location_code'] ?? '')
+          .toString()
+          .trim()
+          .toLowerCase();
+
+      final aliases = location['aliases'] is List
+          ? (location['aliases'] as List)
+                .map((alias) => alias.toString().trim().toLowerCase())
+                .toList()
+          : <String>[];
+
+      // Accept either a canonical name/code or a displayed "CODE - Name".
+      final displayedLocation = code.isEmpty ? name : '$code - $name';
+
+      if (query == name ||
+          query == code ||
+          query == displayedLocation ||
+          aliases.contains(query)) {
+        return location;
+      }
+    }
+
+    return null;
+  }
+
+  /// Get all locations belonging to a campus.
+  Future<List<Map<String, dynamic>>> getLocations({
+    required String campus,
+  }) async {
+    final selectedCampus = _normaliseCampus(campus);
+
+    try {
+      final response = await _supabase
+          .from('campus_locations')
+          .select('id, campus, location_name, location_code, aliases')
+          .eq('campus', selectedCampus)
+          .order('location_name');
+
+      return List<Map<String, dynamic>>.from(response);
+    } catch (e) {
+      throw Exception('Failed to retrieve campus locations: $e');
+    }
+  }
+
+  /// Get all locations (KSAS, KSAJS and around Tanjong Malim).
+  Future<List<Map<String, dynamic>>> getAllCampusLocations() async {
+    try {
+      final response = await _supabase
+          .from('campus_locations')
+          .select('id, campus, location_name, location_code, aliases')
+          .inFilter('campus', _validCampuses)
+          .order('location_name');
+
+      return List<Map<String, dynamic>>.from(response);
+    } catch (e) {
+      throw Exception('Failed to retrieve all campus locations: $e');
+    }
+  }
+
+  /// Search locations by name, code, or alias.
+  Future<List<Map<String, dynamic>>> searchLocations({
+    required String campus,
+    required String query,
+  }) async {
+    final locations = await getLocations(campus: campus);
+    final searchQuery = query.trim().toLowerCase();
+
+    if (searchQuery.isEmpty) return locations;
+
+    return locations.where((location) {
+      final name = (location['location_name'] ?? '')
+          .toString()
+          .trim()
+          .toLowerCase();
+
+      final code = (location['location_code'] ?? '')
+          .toString()
+          .trim()
+          .toLowerCase();
+
+      final aliases = location['aliases'] is List
+          ? (location['aliases'] as List)
+                .map((alias) => alias.toString().trim().toLowerCase())
+                .toList()
+          : <String>[];
+
+      return name.contains(searchQuery) ||
+          code.contains(searchQuery) ||
+          aliases.any((alias) => alias.contains(searchQuery));
+    }).toList();
+  }
+
+  /// Add a new location to the selected area.
+  Future<Map<String, dynamic>> addLocation({
+    required String campus,
+    required String locationName,
+    String? locationCode,
+  }) async {
+    final selectedCampus = _normaliseCampus(campus);
+    final name = locationName.trim();
+    final code = locationCode?.trim();
+
+    if (name.isEmpty) {
+      throw ArgumentError('Location name cannot be empty.');
+    }
+
+    try {
+      final existingLocations = await _supabase
+          .from('campus_locations')
+          .select('id, campus, location_name, location_code, aliases')
+          .eq('campus', selectedCampus)
+          .ilike('location_name', name)
+          .limit(1);
+
+      if (existingLocations.isNotEmpty) {
+        return Map<String, dynamic>.from(existingLocations.first);
+      }
+
+      final response = await _supabase
+          .from('campus_locations')
+          .insert({
+            'campus': selectedCampus,
+            'location_name': name,
+            'location_code': code == null || code.isEmpty ? null : code,
+          })
+          .select('id, campus, location_name, location_code, aliases')
+          .single();
+
+      return Map<String, dynamic>.from(response);
+    } on PostgrestException catch (e) {
+      if (e.code == '23505') {
+        final existing = await _supabase
+            .from('campus_locations')
+            .select('id, campus, location_name, location_code, aliases')
+            .eq('campus', selectedCampus)
+            .ilike('location_name', name)
+            .limit(1);
+
+        if (existing.isNotEmpty) {
+          return Map<String, dynamic>.from(existing.first);
+        }
+      }
+
+      throw Exception('Failed to add campus location: ${e.message}');
+    } catch (e) {
+      throw Exception('Failed to add campus location: $e');
+    }
+  }
+}

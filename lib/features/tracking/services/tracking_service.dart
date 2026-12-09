@@ -1,0 +1,184 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Rider side of live tracking, plus SOS.
+class TrackingService {
+  TrackingService({SupabaseClient? client})
+    : _supabase = client ?? Supabase.instance.client;
+
+  final SupabaseClient _supabase;
+
+  Future<Map<String, dynamic>> trackInfo(String bookingId) async {
+    final r = await _supabase.rpc(
+      'track_info',
+      params: {'p_booking_id': bookingId},
+    );
+    return r == null ? {} : Map<String, dynamic>.from(r as Map);
+  }
+
+  /// Pickup + destination places of a ride (ids and pins), for the route line.
+  Future<Map<String, dynamic>?> ridePlaces(String rideId) async {
+    final r = await _supabase
+        .from('rides')
+        .select(
+          'pickup_location_id, destination_location_id, '
+          'pickup:campus_locations!pickup_location_id(latitude, longitude), '
+          'destination:campus_locations!destination_location_id(latitude, longitude)',
+        )
+        .eq('id', rideId)
+        .maybeSingle();
+    return r == null ? null : Map<String, dynamic>.from(r);
+  }
+
+  /// Driver's latest position for this ride. Emits null until the driver shares.
+  Stream<Map<String, dynamic>?> watchDriver(String rideId) {
+    return _supabase
+        .from('driver_locations')
+        .stream(primaryKey: ['ride_id'])
+        .eq('ride_id', rideId)
+        .map(
+          (rows) => rows.isEmpty ? null : Map<String, dynamic>.from(rows.first),
+        );
+  }
+
+  /// Sends an SOS alert. The admin sees it as an urgent report.
+  Future<void> sendSos({String? rideId, Position? position}) async {
+    final uid = _supabase.auth.currentUser?.id;
+    if (uid == null) throw Exception('Please log in again.');
+    await _supabase.from('sos_alerts').insert({
+      'user_id': uid,
+      'ride_id': rideId,
+      'lat': position?.latitude,
+      'lng': position?.longitude,
+    });
+  }
+}
+
+/// Current phone location, or null if location is off or not allowed.
+Future<Position?> currentPosition({bool ask = true}) async {
+  try {
+    if (!await Geolocator.isLocationServiceEnabled()) return null;
+    var p = await Geolocator.checkPermission();
+    if (p == LocationPermission.denied && ask) {
+      p = await Geolocator.requestPermission();
+    }
+    if (p == LocationPermission.denied ||
+        p == LocationPermission.deniedForever) {
+      return null;
+    }
+    return await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        timeLimit: Duration(seconds: 10),
+      ),
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Straight-line metres between two points.
+double metresBetween(double lat1, double lng1, double lat2, double lng2) =>
+    Geolocator.distanceBetween(lat1, lng1, lat2, lng2);
+
+/// Rough minutes by car around campus: roads are ~35% longer than a straight line, ~25 km/h.
+int etaMinutes(double metres) {
+  final m = (metres * 1.35) / (25000 / 60);
+  return m < 1 ? 1 : m.round();
+}
+
+/// "1.2 km" or "350 m"
+String distanceLabel(double metres) => metres >= 1000
+    ? '${(metres / 1000).toStringAsFixed(1)} km'
+    : '${(metres / 10).round() * 10} m';
+
+/// Driver side: shares the phone's location while a ride is in progress.
+/// Works while the app is open. Sharing stops when the ride is completed.
+class DriverLocationSharer {
+  DriverLocationSharer._();
+  static final instance = DriverLocationSharer._();
+
+  final _supabase = Supabase.instance.client;
+
+  /// Ride being shared now, or null.
+  final sharingRide = ValueNotifier<String?>(null);
+
+  StreamSubscription<Position>? _sub;
+  Timer? _heartbeat;
+  Position? _last;
+  DateTime _lastSent = DateTime.fromMillisecondsSinceEpoch(0);
+
+  bool get isSharing => sharingRide.value != null;
+
+  /// Returns false if location is off or not allowed.
+  Future<bool> start(String rideId) async {
+    if (sharingRide.value == rideId && _sub != null) return true;
+    await stop(clear: false);
+
+    final first = await currentPosition();
+    if (first == null) return false;
+
+    sharingRide.value = rideId;
+    _last = first;
+    await _send(force: true);
+
+    _sub =
+        Geolocator.getPositionStream(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 15,
+          ),
+        ).listen((p) {
+          _last = p;
+          _send();
+        }, onError: (_) {});
+
+    // Keep "updated Xs ago" fresh even when the car is not moving.
+    _heartbeat = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => _send(force: true),
+    );
+    return true;
+  }
+
+  Future<void> stop({bool clear = true}) async {
+    await _sub?.cancel();
+    _sub = null;
+    _heartbeat?.cancel();
+    _heartbeat = null;
+    final ride = sharingRide.value;
+    sharingRide.value = null;
+    if (clear && ride != null) {
+      try {
+        await _supabase.from('driver_locations').delete().eq('ride_id', ride);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _send({bool force = false}) async {
+    final ride = sharingRide.value;
+    final p = _last;
+    final uid = _supabase.auth.currentUser?.id;
+    if (ride == null || p == null || uid == null) return;
+    if (!force &&
+        DateTime.now().difference(_lastSent) < const Duration(seconds: 5)) {
+      return;
+    }
+    _lastSent = DateTime.now();
+    try {
+      await _supabase.from('driver_locations').upsert({
+        'ride_id': ride,
+        'driver_id': uid,
+        'lat': p.latitude,
+        'lng': p.longitude,
+        'heading': p.heading,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      });
+    } catch (_) {
+      // Try again on the next update.
+    }
+  }
+}

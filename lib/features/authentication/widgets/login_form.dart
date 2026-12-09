@@ -1,0 +1,206 @@
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:nexride/features/admin/screens/admin_shell.dart';
+import 'package:nexride/features/navigation/screens/main_navigation_screen.dart';
+
+import '../../../core/theme/nexride_ui.dart';
+import '../screens/forgot_password_screen.dart';
+import 'auth_widgets.dart';
+
+/// Email + password sign in.
+/// Student mode: UPSI emails only. Admin mode: any email, but the account must be an admin.
+class LoginForm extends StatefulWidget {
+  const LoginForm({super.key, this.adminMode = false});
+
+  final bool adminMode;
+
+  @override
+  State<LoginForm> createState() => _LoginFormState();
+}
+
+class _LoginFormState extends State<LoginForm> {
+  final _formKey = GlobalKey<FormState>();
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  bool _isLoading = false;
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  String _friendly(AuthException e) {
+    final m = e.message.toLowerCase();
+    if (m.contains('invalid login') || m.contains('invalid credentials')) {
+      return 'Wrong email or password. Please try again.';
+    }
+    if (m.contains('email not confirmed')) {
+      return 'Please verify your email first. Check your inbox for the link.';
+    }
+    return e.message;
+  }
+
+  /// Admin sign in accepts any normal email address (e.g. @gmail.com).
+  String? _validateAnyEmail(String? value) {
+    final email = value?.trim() ?? '';
+    if (email.isEmpty) return 'Please enter your admin email.';
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+      return 'Enter a valid email address.';
+    }
+    return null;
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _handleLogin() async {
+    FocusScope.of(context).unfocus();
+    if (_isLoading || !_formKey.currentState!.validate()) return;
+
+    setState(() => _isLoading = true);
+    final supabase = Supabase.instance.client;
+    try {
+      final response = await supabase.auth.signInWithPassword(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+      );
+      final user = response.user;
+      if (user == null) {
+        throw const AuthException('Unable to sign in. Please try again.');
+      }
+
+      final profile = await supabase
+          .from('profiles')
+          .select('role, phone, full_name')
+          .eq('id', user.id)
+          .maybeSingle();
+      final isAdmin = profile?['role'] == 'admin';
+
+      // Admin sign in is only for admin accounts.
+      if (widget.adminMode && !isAdmin) {
+        await supabase.auth.signOut();
+        _toast('This account is not an admin. Please use the student sign in.');
+        return;
+      }
+
+      // Copy the phone number and name typed at sign-up into the profile (first sign in).
+      final meta = user.userMetadata ?? {};
+      final updates = <String, dynamic>{};
+      final metaPhone = meta['phone']?.toString().trim() ?? '';
+      final metaName = meta['full_name']?.toString().trim() ?? '';
+      if (metaPhone.isNotEmpty &&
+          (profile?['phone']?.toString().trim() ?? '').isEmpty) {
+        updates['phone'] = metaPhone;
+      }
+      if (metaName.isNotEmpty &&
+          (profile?['full_name']?.toString().trim() ?? '').isEmpty) {
+        updates['full_name'] = metaName;
+      }
+      if (updates.isNotEmpty) {
+        try {
+          await supabase.from('profiles').update(updates).eq('id', user.id);
+        } catch (_) {}
+      }
+
+      if (!mounted) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              isAdmin ? const AdminShell() : const MainNavigationScreen(),
+        ),
+        (route) => false,
+      );
+    } on AuthException catch (e) {
+      _toast(_friendly(e));
+    } catch (_) {
+      _toast('Unable to sign in. Check your connection and try again.');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final admin = widget.adminMode;
+    return Form(
+      key: _formKey,
+      child: AutofillGroup(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AuthField(
+              label: admin ? 'Admin email' : 'Student email',
+              controller: _emailController,
+              icon: Icons.mail_outline_rounded,
+              hint: admin
+                  ? 'Enter your admin email'
+                  : 'Enter your UPSI student email',
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [AutofillHints.email],
+              validator: admin ? _validateAnyEmail : validateUpsiEmail,
+            ),
+            const SizedBox(height: 16),
+            AuthField(
+              label: 'Password',
+              controller: _passwordController,
+              icon: Icons.lock_outline_rounded,
+              hint: 'Enter your password',
+              password: true,
+              textInputAction: TextInputAction.done,
+              autofillHints: const [AutofillHints.password],
+              validator: (v) => (v == null || v.isEmpty)
+                  ? 'Please enter your password.'
+                  : null,
+              onSubmitted: (_) => _handleLogin(),
+              labelTrailing: TextButton(
+                onPressed: _isLoading
+                    ? null
+                    : () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const ForgotPasswordScreen(),
+                        ),
+                      ),
+                style: TextButton.styleFrom(
+                  foregroundColor: Nx.purple,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                child: const Text('Forgot password?'),
+              ),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              height: 52,
+              child: ElevatedButton(
+                onPressed: _isLoading ? null : _handleLogin,
+                style: nxPrimaryButton(),
+                child: _isLoading
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Text(admin ? 'Sign in as admin' : 'Sign in'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
