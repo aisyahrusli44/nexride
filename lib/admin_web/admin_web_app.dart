@@ -11,6 +11,7 @@ import 'pages/login_page.dart';
 import 'pages/places_page.dart';
 import 'pages/reports_page.dart';
 import 'pages/reset_password_page.dart';
+import 'pages/sos_list_page.dart';
 import 'pages/sos_page.dart';
 import 'services/admin_session.dart';
 import 'theme/admin_theme.dart';
@@ -78,6 +79,8 @@ class _AdminWebAppState extends State<AdminWebApp> {
       page = const AnnouncementPage();
     } else if (path == AdminRoutes.account) {
       page = const AccountPage();
+    } else if (path == AdminRoutes.sosList) {
+      page = const SosListPage();
     } else if (uri.pathSegments.length == 2 && uri.pathSegments[0] == 'sos') {
       page = SosPage(id: uri.pathSegments[1]);
     } else {

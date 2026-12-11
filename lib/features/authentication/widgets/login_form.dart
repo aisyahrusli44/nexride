@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:nexride/features/admin/screens/admin_shell.dart';
 import 'package:nexride/features/navigation/screens/main_navigation_screen.dart';
 
 import '../../../core/theme/nexride_ui.dart';
+import '../../../core/widgets/nx_snackbar.dart';
+import '../screens/complete_profile_screen.dart';
 import '../screens/forgot_password_screen.dart';
+import '../services/google_auth_service.dart';
 import 'auth_widgets.dart';
 
 /// Email + password sign in.
@@ -23,6 +27,7 @@ class _LoginFormState extends State<LoginForm> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _isLoading = false;
+  bool _googleLoading = false;
 
   @override
   void dispose() {
@@ -54,9 +59,7 @@ class _LoginFormState extends State<LoginForm> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    nxError(context, message); // sign-in problems are errors: red
   }
 
   Future<void> _handleLogin() async {
@@ -123,6 +126,101 @@ class _LoginFormState extends State<LoginForm> {
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  /// Student sign in with Google (UPSI accounts only).
+  Future<void> _handleGoogle() async {
+    FocusScope.of(context).unfocus();
+    if (_isLoading || _googleLoading) return;
+    setState(() => _googleLoading = true);
+    try {
+      final outcome = await GoogleAuthService.instance.signIn();
+      if (!mounted || outcome == GoogleSignInOutcome.cancelled) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(
+          builder: (_) => outcome == GoogleSignInOutcome.completeProfile
+              ? const CompleteProfileScreen()
+              : const MainNavigationScreen(),
+        ),
+        (route) => false,
+      );
+    } on GoogleSignInFailure catch (e) {
+      if (mounted) nxError(context, e.message);
+    } catch (e) {
+      debugPrint('Google sign-in error: $e');
+      if (mounted) nxError(context, 'Google sign-in failed. Please try again.');
+    } finally {
+      if (mounted) setState(() => _googleLoading = false);
+    }
+  }
+
+  Widget _googleSection() {
+    const line = Expanded(child: Divider(height: 1, color: Color(0xFFE4E4E7)));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 18),
+        const Row(
+          children: [
+            line,
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                'Or',
+                style: TextStyle(fontSize: 13, color: Nx.muted),
+              ),
+            ),
+            line,
+          ],
+        ),
+        const SizedBox(height: 18),
+        SizedBox(
+          height: 52,
+          child: OutlinedButton(
+            onPressed: _isLoading || _googleLoading ? null : _handleGoogle,
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: Nx.ink,
+              side: const BorderSide(color: Color(0xFFE4E4E7)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+              textStyle: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            child: _googleLoading
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Nx.purple,
+                    ),
+                  )
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      SvgPicture.asset(
+                        'assets/images/google_g.svg',
+                        width: 20,
+                        height: 20,
+                      ),
+                      const SizedBox(width: 12),
+                      const Text('Continue with Google'),
+                    ],
+                  ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        const Text(
+          'Use your UPSI student Google account (@siswa.upsi.edu.my).',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12, color: Nx.muted),
+        ),
+      ],
+    );
   }
 
   @override
@@ -198,6 +296,7 @@ class _LoginFormState extends State<LoginForm> {
                     : Text(admin ? 'Sign in as admin' : 'Sign in'),
               ),
             ),
+            if (!admin) _googleSection(),
           ],
         ),
       ),

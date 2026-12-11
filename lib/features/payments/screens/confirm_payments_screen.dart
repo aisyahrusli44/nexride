@@ -187,7 +187,7 @@ class _ConfirmPaymentsScreenState extends State<ConfirmPaymentsScreen> {
                           if (t != null) _kv('Date', nxFriendlyDateTime(t)),
                           _kv(
                             'Expected',
-                            'RM ${(_fare * _riders.length).toStringAsFixed(2)} from ${_riders.length} rider${_riders.length == 1 ? '' : 's'}',
+                            'RM ${(_fare * _riders.length).toStringAsFixed(2)} from ${_riders.length} passenger${_riders.length == 1 ? '' : 's'}',
                           ),
                         ],
                       ),
@@ -206,7 +206,7 @@ class _ConfirmPaymentsScreenState extends State<ConfirmPaymentsScreen> {
                         margin: const EdgeInsets.only(bottom: 14),
                         decoration: Nx.cardBox(),
                         child: const Text(
-                          'No accepted riders on this ride.',
+                          'No accepted passengers on this ride.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: Nx.muted),
                         ),
@@ -252,7 +252,7 @@ class _ConfirmPaymentsScreenState extends State<ConfirmPaymentsScreen> {
 
   Widget _riderCard(Map<String, dynamic> r) {
     final status = r['payment_status']?.toString() ?? 'unpaid';
-    final name = r['rider_name']?.toString() ?? 'Rider';
+    final name = r['rider_name']?.toString() ?? 'Passenger';
     final first = name.split(' ').first;
     final female = r['rider_gender'] == 'female';
     final method = r['payment_method'] == 'cash'

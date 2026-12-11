@@ -27,6 +27,7 @@ class _WeatherIntelligenceScreenState extends State<WeatherIntelligenceScreen> {
   String? _error;
   Map<String, dynamic> _data = {};
   Wx? _preview; // debug only: preview other looks
+  bool _pickedCampus = false; // tapped a campus: use its coordinates
 
   @override
   void initState() {
@@ -48,13 +49,18 @@ class _WeatherIntelligenceScreenState extends State<WeatherIntelligenceScreen> {
     await _load();
   }
 
-  Future<void> _load() async {
+  /// [force] skips the 15-minute cache (pull-to-refresh, Try again).
+  Future<void> _load({bool force = false}) async {
     setState(() {
       _loading = _data.isEmpty;
       _error = null;
     });
     try {
-      final d = await _service.getWeatherAdvice(campus: _campus);
+      final d = await _service.getWeatherAdvice(
+        campus: _campus,
+        force: force,
+        useDeviceLocation: !_pickedCampus,
+      );
       if (!mounted) return;
       setState(() {
         _data = d;
@@ -88,7 +94,7 @@ class _WeatherIntelligenceScreenState extends State<WeatherIntelligenceScreen> {
   /// Highest rain chance in the next [hours] hours.
   int _rainChanceNext(int hours) {
     final now = DateTime.now();
-    var best = 0;
+    var best = (_data['rain_chance'] as num?)?.toInt() ?? 0;
     for (final h in _hours) {
       final t = _t(h);
       if (t == null) continue;
@@ -144,6 +150,9 @@ class _WeatherIntelligenceScreenState extends State<WeatherIntelligenceScreen> {
     if (d == 'Clear sky' || d == 'Mainly clear') {
       return t.hour < 17 ? 'Sunny' : 'Clear';
     }
+    // Google's own wording, e.g. "Light rain showers".
+    final g = _data['condition_text']?.toString().trim() ?? '';
+    if (g.isNotEmpty) return g[0].toUpperCase() + g.substring(1);
     return d.isEmpty ? '-' : d;
   }
 
@@ -251,7 +260,22 @@ class _WeatherIntelligenceScreenState extends State<WeatherIntelligenceScreen> {
     ),
   };
 
-  List<(String, String)> get _tips => switch (_now) {
+  /// Smart tips: a rain warning first when rain is likely soon.
+  List<(String, String)> get _tips {
+    final base = _baseTips;
+    if (_now != Wx.rainy && _rainChanceNext(3) >= 60) {
+      return [
+        (
+          'Rain expected, leave earlier',
+          'Rain is likely in the next few hours. Book your ride early.',
+        ),
+        ...base.take(2),
+      ];
+    }
+    return base;
+  }
+
+  List<(String, String)> get _baseTips => switch (_now) {
     Wx.sunny => const [
       (
         'Stay hydrated',
@@ -327,7 +351,7 @@ class _WeatherIntelligenceScreenState extends State<WeatherIntelligenceScreen> {
       backgroundColor: Nx.page,
       body: RefreshIndicator(
         color: Nx.purple,
-        onRefresh: _load,
+        onRefresh: () => _load(force: true),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.zero,
@@ -438,7 +462,10 @@ class _WeatherIntelligenceScreenState extends State<WeatherIntelligenceScreen> {
                             child: GestureDetector(
                               onTap: () {
                                 if (_campus == c) return;
-                                setState(() => _campus = c);
+                                setState(() {
+                                  _campus = c;
+                                  _pickedCampus = true;
+                                });
                                 _load();
                               },
                               child: Container(
@@ -862,7 +889,10 @@ class _WeatherIntelligenceScreenState extends State<WeatherIntelligenceScreen> {
           style: const TextStyle(fontSize: 14, color: Nx.ink),
         ),
         const SizedBox(height: 12),
-        TextButton(onPressed: _load, child: const Text('Try again')),
+        TextButton(
+          onPressed: () => _load(force: true),
+          child: const Text('Try again'),
+        ),
       ],
     ),
   );

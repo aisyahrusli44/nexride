@@ -175,7 +175,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       case 'pay_received':
         _goActivity(1);
       case 'rate':
-        _goActivity(msg.contains('rider') ? 1 : 0);
+        _goActivity((msg.contains('rider') || msg.contains('passenger')) ? 1 : 0);
       case 'track':
         if (bookingId != null) {
           await Navigator.of(context).push(

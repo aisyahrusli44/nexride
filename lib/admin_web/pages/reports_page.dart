@@ -66,7 +66,6 @@ class _ReportsPageState extends State<ReportsPage> {
   bool _loading = true;
   int _tab = 0;
   int _page = 0;
-  bool _urgentOnly = false;
   Map<String, dynamic>? _selected;
 
   @override
@@ -112,7 +111,6 @@ class _ReportsPageState extends State<ReportsPage> {
 
   List<Map<String, dynamic>> _rows() {
     var list = _tab == 0 ? _open() : _closed();
-    if (_urgentOnly) list = list.where((r) => r['urgent'] == true).toList();
     final q = _search.text.trim().toLowerCase();
     if (q.isEmpty) return list;
     return list.where((r) {
@@ -151,37 +149,6 @@ class _ReportsPageState extends State<ReportsPage> {
         WPageHeader(
           title: 'Reports',
           description: 'Safety reports from students after a ride.',
-          actions: [
-            PopupMenuButton<bool>(
-              tooltip: 'Filter',
-              position: PopupMenuPosition.under,
-              onSelected: (v) => setState(() {
-                _urgentOnly = v;
-                _page = 0;
-                _reselect();
-              }),
-              itemBuilder: (_) => [
-                CheckedPopupMenuItem(
-                  value: false,
-                  checked: !_urgentOnly,
-                  child: const Text('All reports'),
-                ),
-                CheckedPopupMenuItem(
-                  value: true,
-                  checked: _urgentOnly,
-                  child: const Text('Urgent only'),
-                ),
-              ],
-              child: IgnorePointer(
-                child: WButton(
-                  _urgentOnly ? 'Urgent only' : 'Filter',
-                  icon: Icons.filter_list_rounded,
-                  kind: WButtonKind.secondary,
-                  onPressed: () {},
-                ),
-              ),
-            ),
-          ],
         ),
         WSplit(
           minSide: 330,
@@ -253,7 +220,7 @@ class _ReportsPageState extends State<ReportsPage> {
                             WCell(r['reporter_name']?.toString() ?? '-'),
                             WCell(
                               '${r['reported_name'] ?? '-'} '
-                              '(${r['reported_is_driver'] == true ? 'driver' : 'rider'})',
+                              '(${r['reported_is_driver'] == true ? 'driver' : 'passenger'})',
                             ),
                             WCell(wAgoShort(r['created_at']), color: W.muted),
                           ],
@@ -428,7 +395,7 @@ class _ReportPanelState extends State<_ReportPanel> {
                       if (r['ride_id'] != null)
                         TextSpan(
                           text:
-                              ' · ${againstDriver ? 'rider' : 'driver'} on this ride',
+                              ' · ${againstDriver ? 'passenger' : 'driver'} on this ride',
                         ),
                     ],
                   ),
@@ -452,7 +419,7 @@ class _ReportPanelState extends State<_ReportPanel> {
                       ? 'Loading…'
                       : verified
                       ? 'Verified driver${vehicle == null || vehicle.isEmpty ? '' : ' · $vehicle'}'
-                      : (againstDriver ? 'Driver' : 'Rider'),
+                      : (againstDriver ? 'Driver' : 'Passenger'),
                 ),
               ),
             ],

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show AuthException, PostgrestException;
 
 import '../services/admin_session.dart';
 import '../theme/admin_theme.dart';
@@ -50,7 +51,15 @@ String wErrorText(Object e) {
   if (s.contains('SocketException') || s.contains('Failed to fetch')) {
     return 'No connection. Check your internet and try again.';
   }
-  if (e is PostgrestException) return e.message;
+  if (e is PostgrestException) {
+    // A database function the page needs has not been created yet.
+    if (e.code == 'PGRST202') {
+      return 'The database is missing a function this page needs. '
+          'Run the latest SQL file in Supabase.';
+    }
+    return e.message;
+  }
+  if (e is AuthException) return e.message;
   return s.replaceFirst('Exception: ', '');
 }
 
@@ -318,7 +327,10 @@ class WButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onPressed != null && !busy;
     final (bg, fg, line, hover) = switch (kind) {
-      WButtonKind.primary => (W.plum, Colors.white, null, W.plumHover),
+      WButtonKind.primary =>
+        WOnDark.of(context)
+            ? (W.yellow, W.inkDark, null, const Color(0xFFFCD34D))
+            : (W.plum, Colors.white, null, W.plumHover),
       WButtonKind.success => (
         W.successButton,
         Colors.white,
@@ -1396,7 +1408,9 @@ class WPager extends StatelessWidget {
 List<T> wPage<T>(List<T> list, int page, int size) =>
     list.skip(page * size).take(size).toList();
 
-/// Page header: title + description, actions on the right.
+/// Page header: a dark dotted banner (like the sign-in panel) with the
+/// title + description, and actions on the right. Primary buttons in it
+/// turn yellow so they stand out on the dark background.
 class WPageHeader extends StatelessWidget {
   const WPageHeader({
     super.key,
@@ -1423,39 +1437,115 @@ class WPageHeader extends StatelessWidget {
           spacing: 10,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(title, style: W.pageTitle),
+            Text(title, style: W.pageTitle.copyWith(color: Colors.white)),
             ?titleTrailing,
           ],
         ),
         const SizedBox(height: 4),
-        Text(description, style: W.pageDesc),
+        Text(description, style: W.pageDesc.copyWith(color: W.loginPill)),
       ],
     );
-    final buttons = Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: actions,
+    final buttons = WOnDark(
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: actions,
+      ),
     );
-    return LayoutBuilder(
-      builder: (context, c) {
-        if (actions.isEmpty) return heading;
-        if (c.maxWidth < 620) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [heading, const SizedBox(height: 12), buttons],
-          );
-        }
-        return Row(
-          children: [
-            Expanded(child: heading),
-            const SizedBox(width: 16),
-            buttons,
-          ],
-        );
-      },
+    return WDots(
+      color: W.banner,
+      dotColor: const Color(0x17FFFFFF), // white ~9%
+      radius: BorderRadius.circular(16),
+      shadow: const [
+        BoxShadow(color: W.bannerShadow, blurRadius: 24, offset: Offset(0, 8)),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
+        child: LayoutBuilder(
+          builder: (context, c) {
+            if (actions.isEmpty) return heading;
+            if (c.maxWidth < 620) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [heading, const SizedBox(height: 12), buttons],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: heading),
+                const SizedBox(width: 16),
+                buttons,
+              ],
+            );
+          },
+        ),
+      ),
     );
   }
+}
+
+/// Marks a dark background: primary [WButton]s inside turn yellow.
+class WOnDark extends InheritedWidget {
+  const WOnDark({super.key, required super.child});
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<WOnDark>() != null;
+
+  @override
+  bool updateShouldNotify(WOnDark oldWidget) => false;
+}
+
+/// Purple background with faint 1px dots every 22px.
+/// Used by the page header banners.
+class WDots extends StatelessWidget {
+  const WDots({
+    super.key,
+    required this.child,
+    this.color = W.sidebar,
+    this.dotColor = const Color(0x14FFFFFF),
+    this.radius,
+    this.shadow,
+  });
+
+  final Widget child;
+  final Color color;
+  final Color dotColor;
+  final BorderRadius? radius;
+  final List<BoxShadow>? shadow;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: radius,
+      boxShadow: shadow,
+    ),
+    child: ClipRRect(
+      borderRadius: radius ?? BorderRadius.zero,
+      child: CustomPaint(painter: _DotsPainter(dotColor), child: child),
+    ),
+  );
+}
+
+class _DotsPainter extends CustomPainter {
+  const _DotsPainter(this.dot);
+
+  final Color dot;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()..color = dot;
+    for (double y = 11; y < size.height; y += 22) {
+      for (double x = 11; x < size.width; x += 22) {
+        canvas.drawCircle(Offset(x, y), 1, p);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DotsPainter oldDelegate) =>
+      oldDelegate.dot != dot;
 }
 
 // ===========================================================================
@@ -1565,7 +1655,7 @@ String wAgoShort(dynamic value) {
   final t = wParse(value);
   if (t == null) return '';
   final d = DateTime.now().difference(t);
-  if (d.inMinutes < 1) return 'just now';
+  if (d.inMinutes < 1) return 'Just now';
   if (d.inMinutes < 60) return '${d.inMinutes}m ago';
   if (d.inHours < 24) return '${d.inHours}h ago';
   if (d.inDays < 7) return '${d.inDays}d ago';

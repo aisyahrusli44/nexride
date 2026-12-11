@@ -117,9 +117,15 @@ class _EditRideScreenState extends State<EditRideScreen> {
     }
   }
 
+  /// km × RM 1.00, to 2 decimals, between RM 1 and RM 50.
   double? get _suggested => _distance == null
       ? null
-      : (_distance!.km * farePerKm * 100).round() / 100;
+      : ((_distance!.km * farePerKm * 100).round() / 100)
+            .clamp(1.0, 50.0)
+            .toDouble();
+
+  /// Bumped on every new calculation so an older, slower answer is ignored.
+  int _calcSeq = 0;
 
   Future<void> _choosePickup() async {
     final l = await pickCampusLocation(
@@ -147,12 +153,16 @@ class _EditRideScreenState extends State<EditRideScreen> {
 
   Future<void> _calculate() async {
     if (_pickup == null || _destination == null) return;
-    setState(() => _calculating = true);
+    final seq = ++_calcSeq;
+    setState(() {
+      _calculating = true;
+      _distance = null; // never show the old route's km for the new places
+    });
     final d = await _distanceService.between(_pickup!, _destination!);
-    if (!mounted) return;
+    if (!mounted || seq != _calcSeq) return;
     setState(() {
       _distance = d;
-      _fare = (d.km * farePerKm * 100).round() / 100;
+      _fare = _suggested;
       _calculating = false;
     });
   }
@@ -223,7 +233,7 @@ class _EditRideScreenState extends State<EditRideScreen> {
           })
           .eq('id', widget.ride['id']);
       if (!mounted) return;
-      _toast('Ride updated. Your riders have been told.');
+      _toast('Ride updated. Your passengers have been told.');
       Navigator.of(context).pop(true);
     } on PostgrestException catch (e) {
       _toast(e.message, error: true);
@@ -272,7 +282,7 @@ class _EditRideScreenState extends State<EditRideScreen> {
               children: [
                 const NxPageHeader(
                   title: 'Edit Ride',
-                  subtitle: 'Riders who booked will be told about changes.',
+                  subtitle: 'Passengers who booked will be told about changes.',
                 ),
                 Transform.translate(
                   offset: const Offset(0, -24),

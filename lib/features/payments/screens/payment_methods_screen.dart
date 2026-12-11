@@ -92,7 +92,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Remove DuitNow QR?'),
-        content: const Text('Riders will only be able to pay you in cash.'),
+        content: const Text('Passengers will only be able to pay you in cash.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -155,7 +155,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
         children: [
           const NxPageHeader(
             title: 'Payment Methods',
-            subtitle: 'How riders pay you after a ride.',
+            subtitle: 'How passengers pay you after a ride.',
           ),
           Transform.translate(
             offset: const Offset(0, -24),
@@ -199,7 +199,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
                                           ),
                                         ),
                                         Text(
-                                          'Riders scan this in their banking app',
+                                          'Passengers scan this in their banking app',
                                           style: TextStyle(
                                             fontSize: 12.5,
                                             color: Nx.muted,
@@ -254,7 +254,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
                                             CrossAxisAlignment.stretch,
                                         children: [
                                           const Text(
-                                            'Riders can see it once you accept their booking and the ride starts.',
+                                            'Passengers can see it once you accept their booking and the ride starts.',
                                             style: TextStyle(
                                               fontSize: 13,
                                               color: Color(0xFF3F3F46),
@@ -380,7 +380,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
                                         ),
                                         SizedBox(height: 2),
                                         Text(
-                                          'Riders can pay you by hand after the ride',
+                                          'Passengers can pay you by hand after the ride',
                                           style: TextStyle(
                                             fontSize: 12.5,
                                             color: Nx.muted,
@@ -401,7 +401,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
                           ),
                         ),
                         const SizedBox(height: 14),
-                        const NxSectionTitle('What riders see'),
+                        const NxSectionTitle('What passengers see'),
                         const SizedBox(height: 10),
                         Container(
                           padding: const EdgeInsets.all(14),
@@ -467,7 +467,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
                               SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  'NexRide never holds your money. Riders pay you directly, and you confirm when you receive it.',
+                                  'NexRide never holds your money. Passengers pay you directly, and you confirm when you receive it.',
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     color: Nx.subtle,

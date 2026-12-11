@@ -56,7 +56,7 @@ class _RateRidersScreenState extends State<RateRidersScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
-      _toast('Could not load riders: $e');
+      _toast('Could not load passengers: $e');
     }
   }
 
@@ -106,7 +106,7 @@ class _RateRidersScreenState extends State<RateRidersScreen> {
         padding: EdgeInsets.zero,
         children: [
           const NxPageHeader(
-            title: 'Rate Your Riders',
+            title: 'Rate Your Passengers',
             subtitle: 'Your ride is complete. How were your passengers?',
           ),
           Transform.translate(
@@ -128,7 +128,7 @@ class _RateRidersScreenState extends State<RateRidersScreen> {
                         if (t != null) _kv('Date', nxFriendlyDateTime(t)),
                         _kv(
                           'Fuel shared',
-                          'RM ${(fare * n).toStringAsFixed(2)} from $n rider${n == 1 ? '' : 's'}',
+                          'RM ${(fare * n).toStringAsFixed(2)} from $n passenger${n == 1 ? '' : 's'}',
                         ),
                       ],
                     ),
@@ -146,7 +146,7 @@ class _RateRidersScreenState extends State<RateRidersScreen> {
                       padding: const EdgeInsets.all(18),
                       decoration: Nx.cardBox(),
                       child: const Text(
-                        'No riders on this ride.',
+                        'No passengers on this ride.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: Nx.muted),
                       ),
@@ -201,10 +201,10 @@ class _RateRidersScreenState extends State<RateRidersScreen> {
                             : _ready
                             ? 'Submit ratings'
                             : left == 1
-                            ? 'Rate your rider to submit'
+                            ? 'Rate your passenger to submit'
                             : left == 2
-                            ? 'Rate both riders to submit'
-                            : 'Rate all $left riders to submit',
+                            ? 'Rate both passengers to submit'
+                            : 'Rate all $left passengers to submit',
                       ),
               ),
             ),
@@ -213,7 +213,7 @@ class _RateRidersScreenState extends State<RateRidersScreen> {
 
   Widget _riderCard(Map<String, dynamic> r) {
     final id = r['id'].toString();
-    final name = r['full_name']?.toString() ?? 'Rider';
+    final name = r['full_name']?.toString() ?? 'Passenger';
     final female = r['gender'] == 'female';
     final rated = _rated.contains(id);
     final tags = _tags.putIfAbsent(id, () => <String>{});

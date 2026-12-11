@@ -251,7 +251,7 @@ class _BusyPlacesCardState extends State<BusyPlacesCard> {
                       widthFactor: max == 0 ? 0 : top[i].requests / max,
                       child: Container(
                         decoration: BoxDecoration(
-                          color: i == 0 ? W.plum : W.plumBar,
+                          color: _level(max == 0 ? 0 : top[i].requests / max),
                           borderRadius: BorderRadius.circular(3),
                         ),
                       ),
@@ -272,4 +272,13 @@ class _BusyPlacesCardState extends State<BusyPlacesCard> {
       ),
     );
   }
+}
+
+/// Bar colour by how busy a place is (share of the busiest place):
+/// red very busy, orange busy, amber moderate, green quiet.
+Color _level(double share) {
+  if (share >= 0.8) return const Color(0xFFEF4444);
+  if (share >= 0.55) return const Color(0xFFF97316);
+  if (share >= 0.35) return const Color(0xFFF59E0B);
+  return const Color(0xFF22C55E);
 }

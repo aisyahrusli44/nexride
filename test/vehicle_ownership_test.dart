@@ -18,17 +18,29 @@ void main() {
   });
 
   group('Vehicle ownership - draft', () {
-    test('VO-03 Default owner is the student', () {
+    test('VO-03 Owner must be chosen (no default)', () {
       final d = VerificationDraft();
-      expect(d.ownsCar, isTrue);
-      expect(d.ownerLabel, 'Me');
+      expect(d.vehicleOwner, isNull);
+      expect(d.ownsCar, isFalse);
     });
 
     test('VO-04 Choosing a family member changes the label', () {
-      final d = VerificationDraft()..ownerRelation = 'father';
+      final d = VerificationDraft()..vehicleOwner = 'parent';
       expect(d.ownsCar, isFalse);
-      expect(d.ownerLabel, 'Father');
-      expect(kOwnerRelations.keys, ['self', 'father', 'mother', 'family']);
+      expect(d.ownerLabel, 'Parent');
+      expect(kVehicleOwners.keys, [
+        'self',
+        'parent',
+        'sibling',
+        'other_family',
+      ]);
+    });
+
+    test('VO-05 Admin label works for new and older requests', () {
+      expect(vehicleOwnerAdminLabel('self', null), 'Self');
+      expect(vehicleOwnerAdminLabel('sibling', 'family'), 'Sibling');
+      expect(vehicleOwnerAdminLabel(null, 'father'), 'Parent');
+      expect(vehicleOwnerAdminLabel(null, 'family'), 'Other family');
     });
   });
 }

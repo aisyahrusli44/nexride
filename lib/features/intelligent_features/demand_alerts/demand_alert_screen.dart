@@ -29,7 +29,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
   DateTime? _updated;
   int _tab = 0; // 0 drivers · 1 riders
   bool _tabChosen = false;
-  bool _howOpen = false; // "How demand work?" dropdown
+  bool _howOpen = false; // "How demand works" dropdown
   Timer? _timer;
 
   @override
@@ -186,7 +186,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
                       children: [
                         for (final (i, label) in const [
                           (0, 'For drivers'),
-                          (1, 'For riders'),
+                          (1, 'For passengers'),
                         ]) ...[
                           if (i == 1) const SizedBox(width: 4),
                           Expanded(
@@ -279,7 +279,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
           Nx.green,
           Nx.greenSoft,
           'No students waiting right now',
-          'When riders book or post requests for today, the busiest pickup places will show here.',
+          'When passengers book or post requests for today, the busiest pickup places will show here.',
         ),
       ];
     }
@@ -896,7 +896,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
             const SizedBox(width: 12),
             const Expanded(
               child: Text(
-                'How demand works?',
+                'How demand works',
                 style: TextStyle(
                   fontSize: 14.5,
                   fontWeight: FontWeight.w700,

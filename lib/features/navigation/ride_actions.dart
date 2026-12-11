@@ -8,6 +8,8 @@ import '../rides/screens/post_ride_request_screen.dart';
 import '../verification/screens/verify_flow_screens.dart';
 import '../verification/screens/verify_status_screen.dart';
 import '../verification/services/verification_service.dart';
+import '../verification/widgets/verification_widgets.dart';
+import '../../core/widgets/nx_snackbar.dart';
 
 /// Opens "Offer a ride" only for verified drivers.
 /// Others see a popup asking them to complete (or fix) their driver details first.
@@ -30,6 +32,21 @@ Future<void> openOfferRide(
       verified = false;
     }
   });
+  if (!context.mounted) return;
+
+  // Verified drivers need a face photo before offering rides.
+  if (verified) {
+    var needsFace = false;
+    try {
+      needsFace = await service.needsFacePhoto();
+    } catch (_) {}
+    if (!context.mounted) return;
+    if (needsFace) {
+      final added = await showFacePhotoRequiredSheet(context);
+      if (!added || !context.mounted) return;
+      nxSuccess(context, 'Face photo added. You can offer rides again.');
+    }
+  }
   if (!context.mounted) return;
 
   if (verified) {
@@ -171,7 +188,7 @@ class _DriverGateSheet extends StatelessWidget {
         NxIcons.shield,
         Nx.purpleSoft,
         'Complete your driver details first',
-        'To keep riders safe, we check every driver before they can offer rides.',
+        'To keep passengers safe, we check every driver before they can offer rides.',
         'Start verification',
         'Not now',
         _GateAction.intro,
@@ -252,7 +269,7 @@ class _DriverGateSheet extends StatelessWidget {
                       NxIcons.person,
                       Nx.purpleSoft,
                       'Your photo',
-                      'So riders know who to look for',
+                      'So passengers know who to look for',
                     ),
                   ],
                 ),

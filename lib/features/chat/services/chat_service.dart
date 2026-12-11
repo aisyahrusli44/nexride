@@ -1,7 +1,7 @@
 import 'package:flutter/painting.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Chat between a rider and a driver. One chat per booking.
+/// Chat between a passenger and a driver. One chat per passenger per ride.
 class ChatService {
   ChatService({SupabaseClient? client})
     : _supabase = client ?? Supabase.instance.client;
@@ -53,8 +53,35 @@ class ChatService {
         .from('messages')
         .select('id, booking_id, sender_id, content, created_at, read_at')
         .eq('booking_id', bookingId)
-        .order('created_at');
+        .order('created_at', ascending: true); // oldest first
     return List<Map<String, dynamic>>.from(result);
+  }
+
+  /// One chat per passenger per ride. A passenger who cancelled and booked
+  /// the same ride again has more than one booking; all of them are one chat.
+  /// Returns (all booking ids of that passenger on that ride, the booking to
+  /// send new messages to = the newest one that is not cancelled).
+  Future<({List<String> ids, String current})> thread(String bookingId) async {
+    try {
+      final b = await _supabase
+          .from('bookings')
+          .select('ride_id, passenger_id')
+          .eq('id', bookingId)
+          .maybeSingle();
+      if (b == null) return (ids: [bookingId], current: bookingId);
+      final rows = await _supabase
+          .from('bookings')
+          .select('id, status, created_at')
+          .eq('ride_id', b['ride_id'])
+          .eq('passenger_id', b['passenger_id'])
+          .order('created_at', ascending: false); // newest first
+      final ids = {bookingId, for (final r in rows) r['id'].toString()};
+      final live = rows.where((r) => r['status'] != 'cancelled').toList();
+      final current = live.isNotEmpty ? live.first['id'].toString() : bookingId;
+      return (ids: ids.toList(), current: current);
+    } catch (_) {
+      return (ids: [bookingId], current: bookingId);
+    }
   }
 
   Future<void> sendMessage({
@@ -70,14 +97,138 @@ class ChatService {
     });
   }
 
-  Stream<List<Map<String, dynamic>>> watchMessages(String bookingId) {
+  /// Live messages of a chat, oldest first (newest at the bottom).
+  /// [bookingIds] = every booking of this chat (see [thread]).
+  Stream<List<Map<String, dynamic>>> watchMessages(List<String> bookingIds) {
     currentUserId;
     return _supabase
         .from('messages')
         .stream(primaryKey: ['id'])
-        .eq('booking_id', bookingId)
-        .order('created_at')
-        .map((rows) => List<Map<String, dynamic>>.from(rows));
+        .inFilter('booking_id', bookingIds)
+        .order('created_at', ascending: true)
+        .map((rows) {
+          final list = List<Map<String, dynamic>>.from(rows);
+          list.sort(
+            (a, b) => (a['created_at']?.toString() ?? '').compareTo(
+              b['created_at']?.toString() ?? '',
+            ),
+          );
+          return list;
+        });
+  }
+
+  /// Adds 'other_id', 'other_is_driver' and 'other_photo' to chat list rows
+  /// (from the booking: the other person is the driver or the passenger).
+  Future<List<Map<String, dynamic>>> addPeople(
+    List<Map<String, dynamic>> rows,
+  ) async {
+    if (rows.isEmpty) return rows;
+    final me = currentUserId;
+    try {
+      final bookingIds = rows.map((c) => c['booking_id'].toString()).toList();
+      final bookings = await _supabase
+          .from('bookings')
+          .select('id, passenger_id, ride_id')
+          .inFilter('id', bookingIds);
+      final rideIds = bookings.map((b) => b['ride_id'].toString()).toSet();
+      final rides = await _supabase
+          .from('rides')
+          .select('id, driver_id')
+          .inFilter('id', rideIds.toList());
+      final driverOf = {
+        for (final r in rides) r['id'].toString(): r['driver_id']?.toString(),
+      };
+      final other = <String, (String?, bool)>{};
+      for (final b in bookings) {
+        final driver = driverOf[b['ride_id'].toString()];
+        final passenger = b['passenger_id']?.toString();
+        other[b['id'].toString()] = driver == me
+            ? (passenger, false)
+            : (driver, true);
+      }
+      final ids = other.values.map((o) => o.$1).whereType<String>().toSet();
+      final photos = <String, String?>{};
+      if (ids.isNotEmpty) {
+        final ps = await _supabase
+            .from('profiles')
+            .select('id, avatar_url')
+            .inFilter('id', ids.toList());
+        for (final p in ps) {
+          photos[p['id'].toString()] = p['avatar_url']?.toString();
+        }
+      }
+      return [
+        for (final c in rows)
+          {
+            ...c,
+            'other_id': c['other_id'] ?? other[c['booking_id'].toString()]?.$1,
+            'other_is_driver': other[c['booking_id'].toString()]?.$2 ?? false,
+            'other_photo':
+                photos[c['other_id'] ?? other[c['booking_id'].toString()]?.$1],
+          },
+      ];
+    } catch (_) {
+      return rows; // initials only
+    }
+  }
+
+  /// Profile photo of one user, or null.
+  Future<String?> photoOf(String userId) async {
+    try {
+      final p = await _supabase
+          .from('profiles')
+          .select('avatar_url')
+          .eq('id', userId)
+          .maybeSingle();
+      final url = p?['avatar_url']?.toString().trim() ?? '';
+      return url.isEmpty ? null : url;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Chat list rows with one row per person per ride (newest booking wins).
+  static List<Map<String, dynamic>> mergeThreads(
+    List<Map<String, dynamic>> rows,
+  ) {
+    String key(Map<String, dynamic> c) =>
+        '${c['ride_id'] ?? '${c['pickup']}|${c['destination']}|${c['departure_time']}'}'
+        '#${c['other_id'] ?? c['other_name']}';
+    final byKey = <String, Map<String, dynamic>>{};
+    final order = <String>[];
+    for (final c in rows) {
+      final k = key(c);
+      final seen = byKey[k];
+      if (seen == null) {
+        byKey[k] = Map<String, dynamic>.from(c);
+        order.add(k);
+        continue;
+      }
+      final merged = Map<String, dynamic>.from(seen);
+      merged['unread'] =
+          ((seen['unread'] as num?) ?? 0) + ((c['unread'] as num?) ?? 0);
+      final seenAt = seen['last_at']?.toString() ?? '';
+      final at = c['last_at']?.toString() ?? '';
+      if (at.compareTo(seenAt) > 0) {
+        for (final f in ['last_at', 'last_content', 'last_sender']) {
+          merged[f] = c[f];
+        }
+      }
+      // Open the active booking, not a cancelled one.
+      if (seen['booking_status'] == 'cancelled' &&
+          c['booking_status'] != 'cancelled') {
+        merged['booking_id'] = c['booking_id'];
+        merged['booking_status'] = c['booking_status'];
+      }
+      byKey[k] = merged;
+    }
+    final list = [for (final k in order) byKey[k]!];
+    list.sort(
+      (a, b) => (b['last_at']?.toString() ?? '').compareTo(
+        a['last_at']?.toString() ?? '',
+      ),
+    );
+    return list;
   }
 }
 

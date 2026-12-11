@@ -96,7 +96,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
                   ),
                   child: Row(
                     children: [
-                      _segment('As rider', 0),
+                      _segment('As passenger', 0),
                       const SizedBox(width: 4),
                       _segment('As driver', 1, badge: true),
                     ],

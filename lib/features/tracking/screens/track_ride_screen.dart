@@ -49,6 +49,7 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
   StreamSubscription<Map<String, dynamic>?>? _sub;
   Timer? _ticker;
   Timer? _meTimer;
+  Timer? _pollTimer; // backup when live updates do not arrive
 
   String get _first =>
       (_info['driver_name']?.toString() ?? 'Your driver').split(' ').first;
@@ -71,6 +72,7 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
     _sub?.cancel();
     _ticker?.cancel();
     _meTimer?.cancel();
+    _pollTimer?.cancel();
     super.dispose();
   }
 
@@ -92,11 +94,18 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
       final rideId = info['ride_id']?.toString();
       if (rideId != null) {
         _loadRoute(rideId);
-        _sub = _service.watchDriver(rideId).listen((d) {
-          if (!mounted) return;
-          setState(() => _driver = d);
-          _fit();
-        }, onError: (_) {});
+        _sub = _service.watchDriver(rideId).listen(
+          _applyDriver,
+          onError: (e) => debugPrint('Live driver location: $e'),
+        );
+        // Also read the latest position every 10 s, so the marker still
+        // moves if the live connection drops.
+        _pollTimer = Timer.periodic(const Duration(seconds: 10), (_) async {
+          try {
+            final d = await _service.latestDriver(rideId);
+            if (d != null) _applyDriver(d);
+          } catch (_) {}
+        });
       }
       await _updateMe(ask: true);
       _maybeAutoShare();
@@ -108,6 +117,16 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
         });
       }
     }
+  }
+
+  /// Shows the driver's position unless we already have a newer one.
+  void _applyDriver(Map<String, dynamic>? d) {
+    if (!mounted) return;
+    final old = _driver?['updated_at']?.toString() ?? '';
+    final now = d?['updated_at']?.toString() ?? '';
+    if (d != null && now.isNotEmpty && now.compareTo(old) < 0) return;
+    setState(() => _driver = d);
+    _fit();
   }
 
   Future<void> _loadRoute(String rideId) async {
@@ -451,7 +470,7 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
                             SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                'Location is shared only with riders on this ride, until it ends.',
+                                'Location is shared only with passengers on this ride, until it ends.',
                                 style: TextStyle(fontSize: 12, color: Nx.muted),
                               ),
                             ),

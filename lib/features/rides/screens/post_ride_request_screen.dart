@@ -8,7 +8,11 @@ import 'find_ride_screen.dart';
 /// Rider posts "I need a ride around this time". Drivers see it, and it
 /// counts toward the Smart demand alert for that pickup place.
 class PostRideRequestScreen extends StatefulWidget {
-  const PostRideRequestScreen({super.key});
+  const PostRideRequestScreen({super.key, this.destination, this.wanted});
+
+  /// Optional: prefilled destination place and wanted time.
+  final Map<String, dynamic>? destination;
+  final DateTime? wanted;
 
   @override
   State<PostRideRequestScreen> createState() => _PostRideRequestScreenState();
@@ -31,8 +35,14 @@ class _PostRideRequestScreenState extends State<PostRideRequestScreen> {
   void initState() {
     super.initState();
     final soon = DateTime.now().add(const Duration(minutes: 30));
-    _date = DateTime(soon.year, soon.month, soon.day);
-    _time = TimeOfDay(hour: soon.hour, minute: (soon.minute ~/ 15) * 15);
+    final w = widget.wanted != null && widget.wanted!.isAfter(DateTime.now())
+        ? widget.wanted!
+        : null;
+    _date = DateTime((w ?? soon).year, (w ?? soon).month, (w ?? soon).day);
+    _time = w != null
+        ? TimeOfDay(hour: w.hour, minute: w.minute)
+        : TimeOfDay(hour: soon.hour, minute: (soon.minute ~/ 15) * 15);
+    _destination = widget.destination;
   }
 
   @override

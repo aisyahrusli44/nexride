@@ -15,6 +15,7 @@ import '../../notifications/screens/notifications_screen.dart';
 import '../../notifications/services/notification_service.dart';
 import '../../profile/screens/profile_screen.dart';
 import '../../rides/screens/booking_requests_screen.dart';
+import '../../rides/screens/destination_search_screen.dart';
 import '../../rides/screens/find_ride_screen.dart';
 import '../../rides/services/booking_request_count.dart';
 import '../../sustainability/screens/eco_driver_badge_screen.dart';
@@ -32,7 +33,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final _supabase = Supabase.instance.client;
   final _notificationService = NotificationService();
   final _weatherService = WeatherIntelligenceService();
@@ -61,14 +62,47 @@ class _HomeScreenState extends State<HomeScreen> {
   _upcoming; // {status, departure_time, fare, pickup, destination}
   bool _loadingUpcoming = true;
 
+  /// Live updates for the bell (new / read notifications).
+  RealtimeChannel? _notifChannel;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadAll();
+    _listenNotifications();
+  }
+
+  /// Refresh the bell when the app comes back to the front.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _loadUnread();
+  }
+
+  void _listenNotifications() {
+    final uid = _supabase.auth.currentUser?.id;
+    if (uid == null) return;
+    _notifChannel = _supabase
+        .channel('home-bell-$uid')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'notifications',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'user_id',
+            value: uid,
+          ),
+          callback: (_) => _loadUnread(),
+        )
+        .subscribe();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    final ch = _notifChannel;
+    if (ch != null) _supabase.removeChannel(ch);
     _weatherService.dispose();
     _cardsScroll.dispose();
     super.dispose();
@@ -186,19 +220,39 @@ class _HomeScreenState extends State<HomeScreen> {
       _locating = false;
     });
 
+    await _loadWeather();
+  }
+
+  bool _weatherFailed = false;
+
+  Future<void> _loadWeather({bool force = false}) async {
+    final campus = _campus ?? 'KSAS';
     try {
       final data = await _weatherService.getWeatherAdvice(
-        campus: campus ?? 'KSAS',
+        campus: campus,
+        force: force,
       );
       if (!mounted) return;
-      _applyWeather(data, campus ?? 'KSAS');
-    } catch (_) {
+      _weatherFailed = false;
+      _applyWeather(data, campus);
+    } catch (e) {
+      debugPrint('Home weather failed: $e');
       if (!mounted) return;
       setState(() {
+        _weatherFailed = true;
+        _weatherRainy = false;
         _weatherTitle = 'Weather unavailable';
-        _weatherSub = 'Tap to try again in Weather.';
+        _weatherSub = 'Tap to try again';
       });
     }
+  }
+
+  void _retryWeather() {
+    setState(() {
+      _weatherTitle = null; // "Checking the weather…"
+      _weatherSub = null;
+    });
+    _loadWeather(force: true);
   }
 
   void _applyWeather(Map<String, dynamic> data, String campus) {
@@ -265,11 +319,20 @@ class _HomeScreenState extends State<HomeScreen> {
         final ride = row['rides'];
         if (ride is! Map) continue;
         final rideStatus = ride['status']?.toString() ?? '';
-        if (rideStatus == 'cancelled' || rideStatus == 'completed') continue;
+        if (rideStatus == 'cancelled' ||
+            rideStatus == 'completed' ||
+            rideStatus == 'expired') {
+          continue;
+        }
         final time = DateTime.tryParse(
           ride['departure_time']?.toString() ?? '',
         );
         if (time == null || time.toLocal().isBefore(cutoff)) continue;
+        // A request the driver never answered expires at departure.
+        if (row['status'] == 'pending' &&
+            time.toLocal().isBefore(DateTime.now())) {
+          continue;
+        }
         if (bestTime == null || time.isBefore(bestTime)) {
           bestTime = time;
           best = {
@@ -335,33 +398,44 @@ class _HomeScreenState extends State<HomeScreen> {
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
-            // Header and content share one Column so the part of the content
-            // that is moved up over the header (-46) still receives taps.
-            // (Taps outside a list item's own box are ignored.)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            // The two big cards overlap the purple header by 46px. They sit
+            // inside a Stack (header + spacer, cards at the bottom), so the
+            // whole card is inside the Stack's box and every part of it
+            // receives taps. (Transform.translate would move only the
+            // painting, not where taps are caught.)
+            Stack(
               children: [
-                _buildHeader(context),
-                Transform.translate(
-                  offset: const Offset(0, -46),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _buildFeatured(),
-                        const SizedBox(height: 12),
-                        _buildServices(),
-                        _buildRequestsStrip(),
-                        const SizedBox(height: 18),
-                        _buildCards(),
-                        const SizedBox(height: 18),
-                        _buildUpcoming(),
-                      ],
-                    ),
-                  ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildHeader(context),
+                    const SizedBox(height: _featuredHeight - 46),
+                  ],
+                ),
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: 0,
+                  child: _buildFeatured(),
                 ),
               ],
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 12),
+                  _buildServices(),
+                  _buildRequestsStrip(),
+                  const SizedBox(height: 18),
+                  _buildCards(),
+                  const SizedBox(height: 18),
+                  _buildUpcoming(),
+                  // Same space at the bottom as before.
+                  const SizedBox(height: 46),
+                ],
+              ),
             ),
           ],
         ),
@@ -472,7 +546,7 @@ class _HomeScreenState extends State<HomeScreen> {
             shadowColor: Colors.black26,
             child: InkWell(
               borderRadius: BorderRadius.circular(14),
-              onTap: () => _push(const FindRideScreen()),
+              onTap: () => _push(const DestinationSearchScreen()),
               child: const SizedBox(
                 height: 52,
                 child: Padding(
@@ -586,8 +660,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           const SizedBox(height: 2),
                           Text(
                             n == 1
-                                ? 'A rider wants a seat on your ride'
-                                : 'Riders want a seat on your ride',
+                                ? 'A passenger wants a seat on your ride'
+                                : 'Passengers want a seat on your ride',
                             style: const TextStyle(
                               fontSize: 12.5,
                               color: Nx.muted,
@@ -728,7 +802,9 @@ class _HomeScreenState extends State<HomeScreen> {
       sub: _weatherSub,
       subColor: const Color(0xFFD1D5DB),
       art: Nx3d(_weatherRainy ? NxIcons.rain : NxIcons.sun, size: 52),
-      onTap: () => _push(const WeatherIntelligenceScreen()),
+      onTap: _weatherFailed
+          ? _retryWeather
+          : () => _push(const WeatherIntelligenceScreen()),
     );
   }
 
@@ -895,6 +971,9 @@ class _InfoCard extends StatelessWidget {
   }
 }
 
+/// Height of the Find ride / Offer ride cards.
+const double _featuredHeight = 78;
+
 class _FeaturedCard extends StatelessWidget {
   const _FeaturedCard({
     required this.title,
@@ -920,7 +999,7 @@ class _FeaturedCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         clipBehavior: Clip.antiAlias,
         child: Ink(
-          height: 78,
+          height: _featuredHeight,
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topLeft,

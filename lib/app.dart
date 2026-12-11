@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'core/widgets/nx_responsive.dart';
 import 'core/widgets/nx_scroll_behavior.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -73,15 +72,43 @@ class _NexRideAppState extends State<NexRideApp> {
       navigatorKey: _navigatorKey,
       title: 'UPSI NexRide',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme.copyWith(
-        // Bottom sheets stay a readable width on big screens.
-        bottomSheetTheme: AppTheme.lightTheme.bottomSheetTheme.copyWith(
-          constraints: const BoxConstraints(maxWidth: 640),
-        ),
-      ),
+      theme: AppTheme.lightTheme,
       themeMode: ThemeMode.light,
-      // Phone-width app on big screens (web); admin uses the full window.
-      builder: (context, child) => NxPhoneFrame(child: child!),
+      // Phones: unchanged (font size setting kept between 0.9x and 1.2x).
+      // Tablets: the 430-wide phone design is scaled up to fill the screen.
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        final clamped = mq.copyWith(
+          textScaler: mq.textScaler.clamp(
+            minScaleFactor: 0.9,
+            maxScaleFactor: 1.2,
+          ),
+        );
+        if (mq.size.shortestSide < 600) {
+          return MediaQuery(data: clamped, child: child!);
+        }
+        const designWidth = 600.0;
+        final scale = mq.size.width / designWidth;
+        final logical = Size(designWidth, mq.size.height / scale);
+        return MediaQuery(
+          data: clamped.copyWith(
+            size: logical,
+            devicePixelRatio: mq.devicePixelRatio * scale,
+            padding: mq.padding / scale,
+            viewPadding: mq.viewPadding / scale,
+            viewInsets: mq.viewInsets / scale,
+          ),
+          child: FittedBox(
+            fit: BoxFit.contain,
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: logical.width,
+              height: logical.height,
+              child: child,
+            ),
+          ),
+        );
+      },
       home: const SplashScreen(),
     );
   }

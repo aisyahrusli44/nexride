@@ -3,6 +3,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
+import '../../verification/services/verification_service.dart'
+    show vehicleOwnerAdminLabel;
 import '../services/admin_service.dart';
 import '../widgets/admin_widgets.dart';
 
@@ -276,9 +278,11 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
         'We could not confirm who owns the car. Upload a clear photo of the geran or a MyJPJ screenshot showing the plate and owner name.',
     'Could not confirm with car owner':
         'We could not confirm with the car owner that you may use the car. Check the owner\'s phone number and let them know the admin may contact them, then submit again.',
+    'Face photo not clear':
+        'Your face photo is not clear. Upload a front-facing photo with your whole face visible, good lighting and no mask, sunglasses or cap.',
   };
 
-  static const _checkCount = 5;
+  static const _checkCount = 6;
 
   final _service = AdminService();
   final Set<String> _checked = {'name', 'valid'};
@@ -296,7 +300,10 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
       (v['full_name']?.toString() ?? 'Student').split(' ').first;
 
   /// A field from the verification, or from the ownership details.
+  String? _face; // face photo URL
+
   String? _field(String k) {
+    if (k == 'face_photo_url') return _face;
     final s = (v[k] ?? _own?[k])?.toString().trim();
     return s == null || s.isEmpty ? null : s;
   }
@@ -309,6 +316,8 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
 
   Future<void> _loadUrls() async {
     _own = await _service.vehicleOwnership(v['id'].toString());
+    _face = await _service.facePhotoUrl(v);
+    _urls['face_photo_url'] = _face;
     for (final k in [
       'licence_front_path',
       'licence_back_path',
@@ -384,6 +393,8 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
   }
 
+  bool _isPdf(String key) => (_field(key) ?? '').toLowerCase().endsWith('.pdf');
+
   void _zoom(String title, String? url) {
     if (url == null) return;
     showDialog<void>(
@@ -446,12 +457,11 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
     final email = v['email']?.toString() ?? '';
     final note = v['driver_note']?.toString().trim() ?? '';
     final relation = _field('owner_relation') ?? 'self';
-    final ownerLabel = switch (relation) {
-      'father' => 'Father',
-      'mother' => 'Mother',
-      'family' => 'Other family',
-      _ => 'Applicant',
-    };
+    // Self / Parent / Sibling / Other family (older requests: owner_relation).
+    final ownerLabel = vehicleOwnerAdminLabel(
+      _field('vehicle_owner'),
+      _field('owner_relation'),
+    );
     final ownerName = _field('owner_name');
     final ownerPhone = _field('owner_phone');
     final checks = [
@@ -461,11 +471,16 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
         'Licence is valid',
         'Class ${v['licence_class'] ?? '-'} · expires ${_expiry()}',
       ),
-      ('photo', 'Photos are clear', 'All text and face readable'),
+      (
+        'face',
+        'Face photo is clear',
+        'Front-facing, face fully visible, matches licence',
+      ),
+      ('photo', 'Documents are clear', 'All text readable'),
       (
         'car',
-        'Vehicle details look right',
-        '${v['registration_number'] ?? '-'} · ${v['vehicle_model'] ?? '-'}',
+        'Vehicle details match grant',
+        '${v['registration_number'] ?? '-'} · ${v['vehicle_model'] ?? '-'} · Owner: $ownerLabel',
       ),
       (
         'owner',
@@ -474,10 +489,13 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
             ? 'No geran uploaded'
             : relation == 'self'
             ? 'Owner on geran is $name'
-            : 'Owner on geran is ${ownerName ?? '-'} (${ownerLabel.toLowerCase()})',
+            : ownerName == null
+            ? 'Owner on geran is the ${ownerLabel.toLowerCase()}'
+            : 'Owner on geran is $ownerName (${ownerLabel.toLowerCase()})',
       ),
     ];
     final docs = [
+      ('face_photo_url', 'Face photo'),
       ('licence_front_path', 'Licence front'),
       ('licence_back_path', 'Licence back'),
       ('vehicle_doc_path', 'Geran / MyJPJ'),
@@ -561,6 +579,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
                                       child: _doc(
                                         docs[i].$2,
                                         _urls[docs[i].$1],
+                                        pdf: _isPdf(docs[i].$1),
                                       ),
                                     ),
                                   ],
@@ -853,7 +872,11 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
                               for (var i = 0; i < docs.length; i++) ...[
                                 if (i > 0) const SizedBox(width: 10),
                                 Expanded(
-                                  child: _doc(docs[i].$2, _urls[docs[i].$1]),
+                                  child: _doc(
+                                    docs[i].$2,
+                                    _urls[docs[i].$1],
+                                    pdf: _isPdf(docs[i].$1),
+                                  ),
                                 ),
                               ],
                             ],
@@ -1231,8 +1254,11 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
               color: Nx.ink,
             ),
           ),
-          row('Owner', self ? '$student (applicant)' : (ownerName ?? '-')),
-          if (!self) row('Relation', ownerLabel),
+          row(
+            'Owner',
+            self ? '$student (applicant)' : (ownerName ?? ownerLabel),
+          ),
+          if (!self && ownerName != null) row('Relation', ownerLabel),
           if (!self && ownerPhone != null) row('Phone', ownerPhone),
           if (!hasGeran)
             hint(
@@ -1254,6 +1280,13 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
               Nx.green,
               Nx.greenSoft,
               "The father's name appears in the applicant's name. Check that the geran shows $ownerName and plate ${v['registration_number'] ?? '-'}.",
+            )
+          else if (ownerName == null)
+            hint(
+              Icons.info_outline,
+              Nx.blue,
+              Nx.blueSoft,
+              "The car belongs to the student's ${ownerLabel.toLowerCase()}. Check that the plate on the grant is ${v['registration_number'] ?? '-'} and the model matches.",
             )
           else
             hint(
@@ -1293,8 +1326,11 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
     );
   }
 
-  Widget _doc(String label, String? url) => GestureDetector(
-    onTap: () => _zoom(label, url),
+  /// [pdf]: the grant was uploaded as a PDF, opened in another app.
+  Widget _doc(String label, String? url, {bool pdf = false}) => GestureDetector(
+    onTap: () => pdf && url != null
+        ? launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)
+        : _zoom(label, url),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1308,6 +1344,14 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
           clipBehavior: Clip.antiAlias,
           child: url == null
               ? const Center(child: Nx3d(NxIcons.doc, size: 40))
+              : pdf
+              ? const Center(
+                  child: Icon(
+                    Icons.picture_as_pdf_outlined,
+                    size: 40,
+                    color: Nx.red,
+                  ),
+                )
               : Image.network(
                   url,
                   fit: BoxFit.cover,
@@ -1324,9 +1368,9 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
             color: Nx.ink,
           ),
         ),
-        const Text(
-          'Tap to zoom',
-          style: TextStyle(fontSize: 11, color: Nx.muted),
+        Text(
+          pdf ? 'Tap to open' : 'Tap to zoom',
+          style: const TextStyle(fontSize: 11, color: Nx.muted),
         ),
       ],
     ),

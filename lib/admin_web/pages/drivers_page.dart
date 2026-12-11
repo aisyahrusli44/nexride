@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../features/admin/services/admin_service.dart';
+import '../../features/verification/services/verification_service.dart'
+    show vehicleOwnerAdminLabel;
 import '../services/admin_session.dart';
 import '../theme/admin_theme.dart';
 import '../widgets/admin_layout.dart';
@@ -27,7 +29,6 @@ class _DriversPageState extends State<DriversPage> {
   bool _loading = true;
   int _tab = 0;
   int _page = 0;
-  bool _oldestFirst = false;
   Map<String, dynamic>? _selected;
 
   String get _status => _statuses[_tab];
@@ -93,7 +94,7 @@ class _DriversPageState extends State<DriversPage> {
     }
     int t(Map<String, dynamic> v) =>
         wParse(v['created_at'])?.millisecondsSinceEpoch ?? 0;
-    list = [...list]..sort((a, b) => _oldestFirst ? t(a) - t(b) : t(b) - t(a));
+    list = [...list]..sort((a, b) => t(b) - t(a)); // newest first
     return list;
   }
 
@@ -128,36 +129,6 @@ class _DriversPageState extends State<DriversPage> {
           title: 'Driver verifications',
           description:
               "Check each student's licence and vehicle before they can offer rides.",
-          actions: [
-            PopupMenuButton<bool>(
-              tooltip: 'Sort',
-              position: PopupMenuPosition.under,
-              onSelected: (v) => setState(() {
-                _oldestFirst = v;
-                _page = 0;
-              }),
-              itemBuilder: (_) => [
-                CheckedPopupMenuItem(
-                  value: false,
-                  checked: !_oldestFirst,
-                  child: const Text('Newest first'),
-                ),
-                CheckedPopupMenuItem(
-                  value: true,
-                  checked: _oldestFirst,
-                  child: const Text('Oldest first'),
-                ),
-              ],
-              child: IgnorePointer(
-                child: WButton(
-                  'Filter',
-                  icon: Icons.filter_list_rounded,
-                  kind: WButtonKind.secondary,
-                  onPressed: () {},
-                ),
-              ),
-            ),
-          ],
         ),
         WSplit(
           minSide: 330,
@@ -299,6 +270,8 @@ class _ReviewPanelState extends State<_ReviewPanel> {
         'We could not confirm who owns the car. Upload a clear photo of the geran or a MyJPJ screenshot showing the plate and owner name.',
     'Could not confirm with car owner':
         'We could not confirm with the car owner that you may use the car. Check the owner\'s phone number and let them know the admin may contact them, then submit again.',
+    'Face photo not clear':
+        'Your face photo is not clear. Upload a front-facing photo with your whole face visible, good lighting and no mask, sunglasses or cap.',
   };
 
   final _service = AdminSession.instance.service;
@@ -317,7 +290,10 @@ class _ReviewPanelState extends State<_ReviewPanel> {
   String get _first => _name.split(' ').first;
   String get _relation => _field('owner_relation') ?? 'self';
 
+  String? _face; // face photo URL
+
   String? _field(String k) {
+    if (k == 'face_photo_url') return _face;
     final s = (v[k] ?? _own?[k])?.toString().trim();
     return s == null || s.isEmpty ? null : s;
   }
@@ -330,6 +306,8 @@ class _ReviewPanelState extends State<_ReviewPanel> {
 
   Future<void> _loadDocs() async {
     _own = await _service.vehicleOwnership(v['id'].toString());
+    _face = await _service.facePhotoUrl(v);
+    _urls['face_photo_url'] = _face;
     final keys = [
       'licence_front_path',
       'licence_back_path',
@@ -470,12 +448,11 @@ class _ReviewPanelState extends State<_ReviewPanel> {
     final status = _decided ?? v['status']?.toString();
     final email = v['email']?.toString() ?? '';
     final matric = matricFromEmail(email);
-    final ownerLabel = switch (_relation) {
-      'father' => 'Father',
-      'mother' => 'Mother',
-      'family' => 'Other family',
-      _ => 'Applicant',
-    };
+    // Self / Parent / Sibling / Other family (older requests: owner_relation).
+    final ownerLabel = vehicleOwnerAdminLabel(
+      _field('vehicle_owner'),
+      _field('owner_relation'),
+    );
     final ownerName = _field('owner_name');
     final checks = [
       ('name', 'Name matches UPSI profile', '$_name on licence and profile'),
@@ -484,11 +461,16 @@ class _ReviewPanelState extends State<_ReviewPanel> {
         'Licence is valid',
         'Class ${v['licence_class'] ?? '-'} · expires ${_expiry()}${_expired ? ' (expired)' : ''}',
       ),
-      ('photo', 'Photos are clear', 'All text and face readable'),
+      (
+        'face',
+        'Face photo is clear',
+        'Front-facing, face fully visible, matches licence',
+      ),
+      ('photo', 'Documents are clear', 'All text readable'),
       (
         'car',
-        'Vehicle matches grant',
-        '${v['registration_number'] ?? '-'} · ${v['vehicle_model'] ?? '-'}',
+        'Vehicle details match grant',
+        '${v['registration_number'] ?? '-'} · ${v['vehicle_model'] ?? '-'} · Owner: $ownerLabel',
       ),
       (
         'owner',
@@ -497,11 +479,14 @@ class _ReviewPanelState extends State<_ReviewPanel> {
             ? 'No geran uploaded'
             : _relation == 'self'
             ? 'Owner on geran is $_name'
-            : 'Owner on geran is ${ownerName ?? '-'} (${ownerLabel.toLowerCase()})',
+            : ownerName == null
+            ? 'Owner on geran is the ${ownerLabel.toLowerCase()}'
+            : 'Owner on geran is $ownerName (${ownerLabel.toLowerCase()})',
       ),
     ];
     final allChecked = _checked.length == checks.length;
     final docs = [
+      ('face_photo_url', 'Face photo', Icons.face_outlined),
       ('licence_front_path', 'Licence front', Icons.badge_outlined),
       ('licence_back_path', 'Licence back', Icons.credit_card_outlined),
       ('vehicle_doc_path', 'Vehicle grant', Icons.description_outlined),
@@ -547,7 +532,8 @@ class _ReviewPanelState extends State<_ReviewPanel> {
               child: Text('Note from $_first: "$note"'),
             ),
           ],
-          if (_relation != 'self') ...[
+          // Owner name + phone only exist on older requests.
+          if (_relation != 'self' && ownerName != null) ...[
             const SizedBox(height: 12),
             _ownerBox(ownerLabel, ownerName),
           ],
@@ -622,7 +608,12 @@ class _ReviewPanelState extends State<_ReviewPanel> {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: url == null ? null : () => _zoom(label, url),
+          // A PDF grant opens in a new tab; photos open in the zoom view.
+          onTap: url == null
+              ? null
+              : (_field(key) ?? '').toLowerCase().endsWith('.pdf')
+              ? () => launchUrl(Uri.parse(url), webOnlyWindowName: '_blank')
+              : () => _zoom(label, url),
           child: SizedBox(
             height: 84,
             child: Column(

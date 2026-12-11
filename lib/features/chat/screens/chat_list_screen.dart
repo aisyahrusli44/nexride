@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/nexride_ui.dart';
+import '../../drivers/screens/driver_profile_screen.dart';
+import '../../sustainability/widgets/eco_verified_badge.dart';
 import '../services/chat_service.dart';
 import 'chat_screen.dart';
 
@@ -38,7 +40,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
 
   Future<void> _load() async {
     try {
-      final rows = await _service.conversations();
+      final rows = await _service.addPeople(
+        ChatService.mergeThreads(await _service.conversations()),
+      );
       if (!mounted) return;
       setState(() {
         _rows = rows;
@@ -196,6 +200,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
         '${chatPlace(c['pickup']?.toString())} → ${chatPlace(c['destination']?.toString())}'
         '${dep != null ? ' · ${chatRideTime(dep)}' : ''}';
 
+    final isDriver = c['other_is_driver'] == true;
     return Semantics(
       button: true,
       label: '$name${unread > 0 ? ', $unread unread' : ''}',
@@ -211,11 +216,23 @@ class _ChatListScreenState extends State<ChatListScreen> {
           ),
           child: Row(
             children: [
-              NxAvatar(
-                name: name,
-                size: 48,
-                background: tint.$1,
-                color: tint.$2,
+              GestureDetector(
+                onTap: isDriver
+                    ? () =>
+                          openDriverProfile(context, c['other_id']?.toString())
+                    : null,
+                child: EcoMedalAvatar(
+                  driverId: isDriver ? c['other_id']?.toString() : null,
+                  medalWidth: 20,
+                  medalHeight: 24,
+                  child: NxAvatar(
+                    name: name,
+                    size: 48,
+                    background: tint.$1,
+                    color: tint.$2,
+                    photoUrl: c['other_photo']?.toString(),
+                  ),
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -225,14 +242,25 @@ class _ChatListScreenState extends State<ChatListScreen> {
                     Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: Nx.ink,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: GestureDetector(
+                              onTap: isDriver
+                                  ? () => openDriverProfile(
+                                      context,
+                                      c['other_id']?.toString(),
+                                    )
+                                  : null,
+                              child: Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: Nx.ink,
+                                ),
+                              ),
                             ),
                           ),
                         ),

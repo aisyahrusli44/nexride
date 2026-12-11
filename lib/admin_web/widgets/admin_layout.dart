@@ -15,6 +15,7 @@ abstract final class AdminRoutes {
   static const places = '/places';
   static const announcement = '/announcement';
   static const account = '/account';
+  static const sosList = '/sos';
   static String sos(String id) => '/sos/$id';
 }
 
@@ -198,72 +199,92 @@ class AdminSidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AdminSession.instance;
-    return Container(
+    return SizedBox(
       width: W.sidebarWidth,
-      color: W.sidebar,
-      padding: const EdgeInsets.fromLTRB(12, 18, 12, 14),
-      child: ListenableBuilder(
-        listenable: s,
-        builder: (context, _) => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _brand(context),
-            const SizedBox(height: 22),
-            Expanded(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const _GroupLabel('Overview'),
-                    _item(
-                      context,
-                      Icons.space_dashboard_outlined,
-                      'Dashboard',
-                      AdminRoutes.dashboard,
+      // Plain dark sidebar (no dots).
+      child: ColoredBox(
+        color: W.sidebar,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 18, 12, 14),
+          child: ListenableBuilder(
+            listenable: s,
+            builder: (context, _) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _brand(context),
+                const SizedBox(height: 22),
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const _GroupLabel('Overview'),
+                        _item(
+                          context,
+                          Icons.space_dashboard_outlined,
+                          'Dashboard',
+                          AdminRoutes.dashboard,
+                          color: const Color(0xFFA855F7),
+                        ),
+                        const SizedBox(height: 18),
+                        const _GroupLabel('Manage'),
+                        _item(
+                          context,
+                          Icons.verified_user_outlined,
+                          'Driver verifications',
+                          AdminRoutes.drivers,
+                          color: const Color(0xFFF59E0B),
+                          count: s.pending,
+                        ),
+                        _item(
+                          context,
+                          Icons.flag_outlined,
+                          'Reports',
+                          AdminRoutes.reports,
+                          color: const Color(0xFFEF4444),
+                          count: s.openReports,
+                        ),
+                        _item(
+                          context,
+                          Icons.warning_amber_rounded,
+                          'SOS alerts',
+                          AdminRoutes.sosList,
+                          color: W.red,
+                          count: s.sos.length,
+                          countRed: true,
+                        ),
+                        _item(
+                          context,
+                          Icons.location_on_outlined,
+                          'Pickup locations',
+                          AdminRoutes.places,
+                          color: const Color(0xFF14B8A6),
+                        ),
+                        _item(
+                          context,
+                          Icons.campaign_outlined,
+                          'Announcement',
+                          AdminRoutes.announcement,
+                          color: const Color(0xFFF97316),
+                        ),
+                        const SizedBox(height: 18),
+                        const _GroupLabel('Settings'),
+                        _item(
+                          context,
+                          Icons.person_outline_rounded,
+                          'Account',
+                          AdminRoutes.account,
+                          color: const Color(0xFF3B82F6),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 18),
-                    const _GroupLabel('Manage'),
-                    _item(
-                      context,
-                      Icons.verified_user_outlined,
-                      'Driver verifications',
-                      AdminRoutes.drivers,
-                      count: s.pending,
-                    ),
-                    _item(
-                      context,
-                      Icons.flag_outlined,
-                      'Reports',
-                      AdminRoutes.reports,
-                      count: s.openReports,
-                    ),
-                    _item(
-                      context,
-                      Icons.location_on_outlined,
-                      'Pickup locations',
-                      AdminRoutes.places,
-                    ),
-                    _item(
-                      context,
-                      Icons.campaign_outlined,
-                      'Announcement',
-                      AdminRoutes.announcement,
-                    ),
-                    const SizedBox(height: 18),
-                    const _GroupLabel('Settings'),
-                    _item(
-                      context,
-                      Icons.person_outline_rounded,
-                      'Account',
-                      AdminRoutes.account,
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                const SizedBox(height: 12),
+                _userBox(context, s),
+              ],
             ),
-            const SizedBox(height: 12),
-            _userBox(context, s),
-          ],
+          ),
         ),
       ),
     );
@@ -278,34 +299,59 @@ class AdminSidebar extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
         child: Row(
           children: [
-            Container(
-              width: 36,
-              height: 36,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.06),
-                borderRadius: BorderRadius.circular(10),
+            // No frame behind the logo. The PNG is 256x256 but the N only
+            // fills y 53-204, so cover-crop it to 74x44: the N then runs from
+            // the top of "NexRide" to the bottom of the yellow pill.
+            SizedBox(
+              width: 74,
+              height: 44,
+              child: ClipRect(
+                child: Image.asset(
+                  'assets/images/nexride_symbol.png',
+                  fit: BoxFit.cover,
+                  alignment: Alignment.center,
+                  semanticLabel: 'NexRide',
+                ),
               ),
-              child: const NexSymbol(size: 30),
             ),
             const SizedBox(width: 10),
-            const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'NexRide',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
-                    color: Colors.white,
+            SizedBox(
+              height: 44,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'NexRide',
+                    style: TextStyle(
+                      fontSize: 17,
+                      height: 20 / 17,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
+                      color: Colors.white,
+                    ),
                   ),
-                ),
-                Text(
-                  'Admin console',
-                  style: TextStyle(fontSize: 11.5, color: W.sideIcon),
-                ),
-              ],
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: W.yellow,
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: const Text(
+                      'ADMIN CONSOLE',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.8,
+                        color: Color(0xFF3D1A3F),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -318,9 +364,14 @@ class AdminSidebar extends StatelessWidget {
     IconData icon,
     String label,
     String target, {
+    required Color color,
     int count = 0,
+    bool countRed = false,
   }) {
-    final on = route == target;
+    // SOS alert pages also light up "SOS alerts".
+    final on =
+        route == target ||
+        (target == AdminRoutes.sosList && route.startsWith('/sos'));
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: Semantics(
@@ -337,15 +388,27 @@ class AdminSidebar extends StatelessWidget {
               wGo(context, target);
             },
             child: SizedBox(
-              height: 36,
+              height: 40,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Row(
                   children: [
-                    Icon(
-                      icon,
-                      size: 18,
-                      color: on ? W.sideActiveIcon : W.sideIcon,
+                    Container(
+                      width: 26,
+                      height: 26,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: color,
+                        borderRadius: BorderRadius.circular(8),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x40000000),
+                            blurRadius: 6,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Icon(icon, size: 15, color: Colors.white),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -366,15 +429,15 @@ class AdminSidebar extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 6),
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: W.yellow,
+                          color: countRed ? W.red : W.yellow,
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
                           '$count',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: W.sidebar,
+                            color: countRed ? Colors.white : W.inkDark,
                           ),
                         ),
                       ),
@@ -416,7 +479,7 @@ class AdminSidebar extends StatelessWidget {
                 s.email,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11.5, color: W.sideIcon),
+                style: const TextStyle(fontSize: 11.5, color: W.sideSecondary),
               ),
             ],
           ),
@@ -507,18 +570,19 @@ class _TopBar extends StatelessWidget {
               onPressed: () => _searchDialog(context),
             )
           else
-            Flexible(
+            // Fixed width at the far right, next to the bell.
+            SizedBox(
+              width: MediaQuery.sizeOf(context).width < 900 ? 200 : 300,
               child: WSearchField(
                 hint: 'Search students, plates, places',
                 controller: search,
                 focusNode: searchFocus,
                 width: 300,
                 fill: W.page,
-                shortcut: 'Ctrl K',
                 onSubmitted: onSubmit,
               ),
             ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           const _Bell(),
         ],
       ),

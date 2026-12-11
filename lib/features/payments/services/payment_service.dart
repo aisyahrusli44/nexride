@@ -87,14 +87,14 @@ class PaymentService {
           .select('id, full_name, gender')
           .inFilter('id', ids);
       for (final p in profiles) {
-        names[p['id'].toString()] = p['full_name']?.toString() ?? 'Rider';
+        names[p['id'].toString()] = p['full_name']?.toString() ?? 'Passenger';
         genders[p['id'].toString()] = p['gender']?.toString();
       }
     } catch (_) {}
 
     return list.map((b) {
       final item = Map<String, dynamic>.from(b);
-      item['rider_name'] = names[b['passenger_id'].toString()] ?? 'Rider';
+      item['rider_name'] = names[b['passenger_id'].toString()] ?? 'Passenger';
       item['rider_gender'] = genders[b['passenger_id'].toString()];
       return item;
     }).toList();

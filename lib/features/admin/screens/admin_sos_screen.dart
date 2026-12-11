@@ -60,7 +60,7 @@ class AdminSosBanner extends StatelessWidget {
         : _s(alert['student_name']);
     final route = sosRoute(alert);
     final ago = adminAgo(alert['created_at']).toLowerCase();
-    final sub = route == 'No ride linked' ? 'Sent $ago' : '$route · sent $ago';
+    final sub = route == 'No ride linked' ? 'Sent $ago' : '$route · Sent $ago';
 
     return Semantics(
       button: true,
@@ -244,7 +244,7 @@ class _AdminSosScreenState extends State<AdminSosScreen> {
         'Sent',
         sent == null
             ? '-'
-            : '${nxFriendlyDateTime(sent)} · ${adminAgo(a['created_at']).toLowerCase()}',
+            : '${nxFriendlyDateTime(sent)} · ${adminAgo(a['created_at'])}',
       ),
       ('Ride', sosRoute(a)),
       if (!isDriver && driverName.isNotEmpty)
@@ -314,7 +314,7 @@ class _AdminSosScreenState extends State<AdminSosScreen> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                '${isDriver ? 'Driver' : 'Rider'} · ${phone.isEmpty ? 'No phone saved' : phone}',
+                                '${isDriver ? 'Driver' : 'Passenger'} · ${phone.isEmpty ? 'No phone saved' : phone}',
                                 style: const TextStyle(
                                   fontSize: 12.5,
                                   color: Nx.muted,

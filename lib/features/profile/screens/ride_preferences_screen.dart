@@ -181,7 +181,7 @@ class _RidePreferencesScreenState extends State<RidePreferencesScreen> {
                           _caption('AS A DRIVER'),
                           _switchTile(
                             icon: NxIcons.steeringPink,
-                            title: 'Offer to women riders only',
+                            title: 'Offer to women passengers only',
                             sub:
                                 'Default for rides you offer. You can still change it per ride',
                             value: _offerWomen,

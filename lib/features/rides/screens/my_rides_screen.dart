@@ -167,8 +167,32 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
       r['completed_at'] == null &&
       _status(r) != 'cancelled';
 
+  /// 'expired' (no one booked, 30 min after departure) or 'auto_cancelled'
+  /// (passengers booked but the ride never started, 1 h after departure).
+  /// Shown before the server job has updated the ride.
+  String? _autoEnd(Map<String, dynamic> r) {
+    final s = _status(r);
+    if (s == 'expired') return 'expired';
+    if (s == 'cancelled') {
+      return r['cancel_reason'] == 'auto_not_started' ? 'auto_cancelled' : null;
+    }
+    if ((s != 'available' && s != 'full') || r['started_at'] != null) {
+      return null;
+    }
+    final t = _departure(r);
+    if (t == null) return null;
+    final late = DateTime.now().difference(t);
+    final accepted = _c(r)['accepted']!;
+    if (accepted == 0 && late > const Duration(minutes: 30)) return 'expired';
+    if (accepted > 0 && late > const Duration(hours: 1)) {
+      return 'auto_cancelled';
+    }
+    return null;
+  }
+
   bool _isUpcoming(Map<String, dynamic> r) {
     if (_isNow(r)) return false;
+    if (_autoEnd(r) != null) return false;
     final s = _status(r);
     if (s != 'available' && s != 'full') return false;
     final t = _departure(r);
@@ -203,7 +227,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     await _runRpc(
       id,
       'start_ride',
-      'You are on your way. Your riders have been told.',
+      'You are on your way. Your passengers have been told.',
     );
     final started = _rides.any((r) => r['id']?.toString() == id && _isNow(r));
     if (started) await _shareLocation(id);
@@ -213,7 +237,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     final ok = await DriverLocationSharer.instance.start(id);
     if (!ok) {
       _showMessage(
-        'Turn on location so your riders can see where you are.',
+        'Turn on location so your passengers can see where you are.',
         error: true,
       );
     }
@@ -242,7 +266,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Mark ride completed?'),
         content: const Text(
-          'Do this after you have dropped off all riders. Location sharing will stop and riders can rate the ride.',
+          'Do this after you have dropped off all passengers. Location sharing will stop and passengers can rate the ride.',
         ),
         actions: [
           TextButton(
@@ -288,7 +312,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     await _runRpc(
       id,
       'cancel_driver_ride',
-      'Ride cancelled. Your riders have been told.',
+      'Ride cancelled. Your passengers have been told.',
     );
   }
 
@@ -437,7 +461,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
           label: 'Trip',
           trailing: ride['women_only'] == true
               ? const NxPill(
-                  'Women riders only',
+                  'Women passengers only',
                   color: Colors.white,
                   background: Nx.pink,
                 )
@@ -454,13 +478,13 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
           ],
         ),
         ActivityNowSection(
-          label: 'Riders',
+          label: 'Passengers',
           children: [
             ActivityBanner(
               icon: Icons.near_me_outlined,
               svg: NxIcons.car,
               text:
-                  'On the way with $accepted rider${accepted == 1 ? '' : 's'}',
+                  'On the way with $accepted passenger${accepted == 1 ? '' : 's'}',
               color: Nx.green,
               background: Nx.greenSoft,
             ),
@@ -537,7 +561,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
                         SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            'Sharing your live location with riders. Keep NexRide open.',
+                            'Sharing your live location with passengers. Keep NexRide open.',
                             textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 12, color: Nx.green),
                           ),
@@ -576,13 +600,25 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     final free = (ride['available_seats'] as num?)?.toInt() ?? 0;
     final total = accepted + free;
 
+    final autoEnd = _autoEnd(ride);
     NxPill pill;
+    String? reason;
     if (isNow) {
       pill = const NxPill(
         'On the way',
         color: Nx.blue,
         background: Nx.blueSoft,
       );
+    } else if (autoEnd == 'expired') {
+      pill = const NxPill(
+        'Expired',
+        color: Nx.subtle,
+        background: Color(0xFFF4F4F5),
+      );
+      reason = 'No one booked this ride';
+    } else if (autoEnd == 'auto_cancelled') {
+      pill = const NxPill('Cancelled', color: Nx.red, background: Nx.redSoft);
+      reason = "Ride didn't start";
     } else if (isUpcoming && status == 'full') {
       pill = const NxPill('Full', color: Nx.purple, background: Nx.purpleSoft);
     } else if (isUpcoming) {
@@ -610,6 +646,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     final notCompletedPast =
         !isNow &&
         !isUpcoming &&
+        autoEnd == null &&
         (status == 'available' || status == 'full') &&
         accepted > 0;
 
@@ -622,7 +659,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
             if (ride['women_only'] == true) ...[
               const SizedBox(width: 6),
               const NxPill(
-                'Women riders only',
+                'Women passengers only',
                 color: Colors.white,
                 background: Nx.pink,
               ),
@@ -639,6 +676,10 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
               ),
           ],
         ),
+        if (reason != null) ...[
+          const SizedBox(height: 6),
+          Text(reason, style: const TextStyle(fontSize: 12.5, color: Nx.muted)),
+        ],
         const SizedBox(height: 12),
         ActivityRoute(
           pickup: ride['pickup_location']?.toString() ?? '-',
@@ -672,7 +713,8 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
           ActivityBanner(
             icon: Icons.near_me_outlined,
             svg: NxIcons.car,
-            text: 'On the way with $accepted rider${accepted == 1 ? '' : 's'}',
+            text:
+                'On the way with $accepted passenger${accepted == 1 ? '' : 's'}',
             color: Nx.green,
             background: Nx.greenSoft,
           ),
@@ -702,7 +744,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
             RatingService.withinRatingWindow(ride)) ...[
           const SizedBox(height: 10),
           ActivityButton(
-            label: 'Rate riders',
+            label: 'Rate passengers',
             icon: Icons.star_outline_rounded,
             onPressed: () => _openRateRiders(ride),
           ),
@@ -720,7 +762,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
             const Padding(
               padding: EdgeInsets.only(top: 6),
               child: Text(
-                'Available once you accept a rider.',
+                'Available once you accept a passenger.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 12, color: Nx.muted),
               ),
@@ -777,7 +819,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
                         SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            'Sharing your live location with riders. Keep NexRide open.',
+                            'Sharing your live location with passengers. Keep NexRide open.',
                             textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 12, color: Nx.green),
                           ),

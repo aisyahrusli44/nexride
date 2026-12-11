@@ -32,7 +32,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   static const _rules = (
     'Community rules',
-    '• Be on time. Riders wait at the pickup point; drivers leave within their waiting time.\n'
+    '• Be on time. Passengers wait at the pickup point; drivers leave within their waiting time.\n'
         '• Be respectful in chat and in the car.\n'
         '• Pay the agreed fare by DuitNow QR or cash. NexRide never holds your money.\n'
         '• Drive safely and follow road laws.\n'
@@ -43,7 +43,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     'Privacy policy',
     '• We only use your UPSI email, name and phone number to run NexRide.\n'
         '• Your phone number is shown only to people on the same ride.\n'
-        '• A driver\'s live location is shared only with riders on that ride, until it ends.\n'
+        '• A driver\'s live location is shared only with passengers on that ride, until it ends.\n'
         '• Driver documents are seen only by NexRide admins for verification.\n'
         '• Ratings are anonymous.',
   );
@@ -228,7 +228,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                       ? null
                                       : 'Enter a valid Malaysian number, e.g. 012-345 6789.',
                                   helper: const AuthHelper(
-                                    'So your driver or riders can reach you.',
+                                    'So your driver or passengers can reach you.',
                                   ),
                                 ),
                                 const SizedBox(height: 14),
@@ -386,7 +386,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             children: [
                               TextSpan(
                                 text:
-                                    'Everyone starts as a rider. Want to drive? Verify your licence later in ',
+                                    'Everyone starts as a passenger. Want to drive? Verify your licence later in ',
                               ),
                               TextSpan(
                                 text: 'Profile → Driver verification',

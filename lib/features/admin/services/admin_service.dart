@@ -143,6 +143,22 @@ class AdminService {
   }
 
   /// Temporary link to a private document in the "verifications" bucket.
+  /// Driver's face photo (Cloudinary URL) for a verification request.
+  Future<String?> facePhotoUrl(Map<String, dynamic> v) async {
+    final direct = v['face_photo_url']?.toString().trim() ?? '';
+    if (direct.isNotEmpty) return direct;
+    try {
+      final r = await _supabase.rpc(
+        'admin_get_face_photo',
+        params: {'p_id': v['id']},
+      );
+      final url = r?.toString().trim() ?? '';
+      return url.isEmpty ? null : url;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<String?> docUrl(String? path) async {
     if (path == null || path.isEmpty) return null;
     try {

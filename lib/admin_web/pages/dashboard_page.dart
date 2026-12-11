@@ -9,8 +9,6 @@ import '../widgets/admin_layout.dart';
 import '../widgets/busy_places_card.dart';
 import '../widgets/common.dart';
 
-const _dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key});
 
@@ -25,8 +23,6 @@ class _DashboardPageState extends State<DashboardPage> {
   ({int rides, double? avg})? _lastWeek;
   int? _newDrivers; // approved in the last 7 days
   int? _newStudents; // joined in the last 7 days
-  bool _showLastWeek = false;
-  List<(String, int)>? _lastWeekDays;
 
   @override
   void initState() {
@@ -66,62 +62,12 @@ class _DashboardPageState extends State<DashboardPage> {
     setState(() => _loading = false);
   }
 
-  /// Completed rides per day, 7 to 14 days ago (for "Last week").
-  Future<void> _loadLastWeek() async {
-    if (_lastWeekDays != null) return;
-    try {
-      final now = DateTime.now();
-      final to = DateTime(
-        now.year,
-        now.month,
-        now.day,
-      ).subtract(const Duration(days: 6));
-      final from = to.subtract(const Duration(days: 7));
-      final rows = await Supabase.instance.client
-          .from('rides')
-          .select('departure_time')
-          .eq('status', 'completed')
-          .gte('departure_time', from.toUtc().toIso8601String())
-          .lt('departure_time', to.toUtc().toIso8601String());
-      final counts = <String, int>{};
-      for (final r in rows as List) {
-        final t = wParse(r['departure_time']);
-        if (t == null) continue;
-        final k = '${t.year}-${t.month}-${t.day}';
-        counts[k] = (counts[k] ?? 0) + 1;
-      }
-      _lastWeekDays = [
-        for (var i = 0; i < 7; i++)
-          () {
-            final d = from.add(Duration(days: i));
-            return (
-              _dayNames[d.weekday - 1],
-              counts['${d.year}-${d.month}-${d.day}'] ?? 0,
-            );
-          }(),
-      ];
-    } catch (e) {
-      if (mounted) {
-        wError(context, 'Could not load last week. ${wErrorText(e)}');
-      }
-      _lastWeekDays = null;
-    }
-    if (mounted) setState(() {});
-  }
-
   String _n(dynamic v) {
     final x = (v as num?)?.toInt() ?? 0;
     return x.toString().replaceAllMapped(
       RegExp(r'(\d)(?=(\d{3})+$)'),
       (m) => '${m[1]},',
     );
-  }
-
-  String get _greeting {
-    final h = DateTime.now().hour;
-    if (h < 12) return 'Good morning';
-    if (h < 18) return 'Good afternoon';
-    return 'Good evening';
   }
 
   @override
@@ -131,7 +77,7 @@ class _DashboardPageState extends State<DashboardPage> {
       crumbs: const [Crumb('Overview'), Crumb('Dashboard')],
       children: [
         WPageHeader(
-          title: '$_greeting, Admin',
+          title: 'Welcome, Admin',
           description: "Here's what's happening on NexRide today.",
           actions: [
             WButton(
@@ -207,6 +153,11 @@ class _DashboardPageState extends State<DashboardPage> {
       children: [
         _StatCard(
           label: 'Rides completed',
+          colors: const (
+            Color(0xFFF5EDFC),
+            Color(0xFFE9D5FF),
+            Color(0xFF9333EA),
+          ),
           icon: Icons.directions_car_outlined,
           value: _n(_s.stats['rides_week']),
           delta: ridesDelta,
@@ -214,6 +165,11 @@ class _DashboardPageState extends State<DashboardPage> {
         ),
         _StatCard(
           label: 'Verified drivers',
+          colors: const (
+            Color(0xFFE6FAF6),
+            Color(0xFFB6EDE2),
+            Color(0xFF0D9488),
+          ),
           icon: Icons.verified_user_outlined,
           value: _n(_s.stats['verified_drivers']),
           delta: newDelta(_newDrivers),
@@ -221,6 +177,11 @@ class _DashboardPageState extends State<DashboardPage> {
         ),
         _StatCard(
           label: 'Registered students',
+          colors: const (
+            Color(0xFFEAF2FF),
+            Color(0xFFC7DBFE),
+            Color(0xFF2563EB),
+          ),
           icon: Icons.school_outlined,
           value: _n(_s.stats['students']),
           delta: newDelta(_newStudents),
@@ -228,6 +189,11 @@ class _DashboardPageState extends State<DashboardPage> {
         ),
         _StatCard(
           label: 'Avg people per trip',
+          colors: const (
+            Color(0xFFEAF9EE),
+            Color(0xFFBFEBCB),
+            Color(0xFF16A34A),
+          ),
           icon: Icons.groups_outlined,
           value: avg == null ? '-' : avg.toStringAsFixed(1),
           delta: avgDelta,
@@ -239,48 +205,23 @@ class _DashboardPageState extends State<DashboardPage> {
 
   // ------------------------------------------------------------------ chart
   Widget _chart() {
-    final thisWeek = (_s.stats['per_day'] as List? ?? const [])
+    final days = (_s.stats['per_day'] as List? ?? const [])
         .map((e) => Map<String, dynamic>.from(e as Map))
         .map(
           (d) =>
               (d['day']?.toString() ?? '', (d['count'] as num?)?.toInt() ?? 0),
         )
         .toList();
-    final days = _showLastWeek ? (_lastWeekDays ?? const []) : thisWeek;
     final total = days.fold<int>(0, (a, d) => a + d.$2);
-    final today = DateTime.now();
-    final end = _showLastWeek ? today.subtract(const Duration(days: 7)) : today;
+    final end = DateTime.now();
     final start = end.subtract(const Duration(days: 6));
 
     return WCard(
-      title: _showLastWeek ? 'Rides last week' : 'Rides this week',
+      title: 'Rides this week',
       subtitle:
           '$total completed ride${total == 1 ? '' : 's'} · '
           '${wDayMonth(start)} – ${wDayMonth(end)}',
-      trailing: PopupMenuButton<bool>(
-        tooltip: 'Choose week',
-        position: PopupMenuPosition.under,
-        onSelected: (last) {
-          setState(() => _showLastWeek = last);
-          if (last) _loadLastWeek();
-        },
-        itemBuilder: (_) => const [
-          PopupMenuItem(value: false, height: 38, child: Text('This week')),
-          PopupMenuItem(value: true, height: 38, child: Text('Last week')),
-        ],
-        child: IgnorePointer(
-          child: WButton(
-            _showLastWeek ? 'Last week' : 'This week',
-            trailingIcon: Icons.keyboard_arrow_down_rounded,
-            kind: WButtonKind.secondary,
-            height: 30,
-            onPressed: () {},
-          ),
-        ),
-      ),
-      child: _showLastWeek && _lastWeekDays == null
-          ? const WLoading(height: 220)
-          : total == 0
+      child: total == 0
           ? const SizedBox(
               height: 220,
               child: Center(
@@ -332,7 +273,7 @@ class _DashboardPageState extends State<DashboardPage> {
                                 width: w,
                                 height: (180 * frac).clamp(3.0, 180.0),
                                 decoration: BoxDecoration(
-                                  color: top ? W.plum : W.plum100,
+                                  color: top ? W.plum : const Color(0xFFB98ED6),
                                   borderRadius: const BorderRadius.vertical(
                                     top: Radius.circular(6),
                                   ),
@@ -383,7 +324,7 @@ class _DashboardPageState extends State<DashboardPage> {
             title: 'Driver verifications',
             sub: pending == 0
                 ? 'All caught up'
-                : 'Waiting for review · oldest ${adminAgo(_s.stats['oldest_pending']).toLowerCase()}',
+                : 'Waiting for review · Oldest ${adminAgo(_s.stats['oldest_pending']).toLowerCase()}',
             count: pending,
             route: AdminRoutes.drivers,
             first: true,
@@ -397,33 +338,6 @@ class _DashboardPageState extends State<DashboardPage> {
                 : (urgent == 0 ? 'None urgent' : '$urgent marked as urgent'),
             count: open,
             route: AdminRoutes.reports,
-          ),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: const BoxDecoration(
-              border: Border(top: BorderSide(color: W.divider)),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: WButton(
-                    'Pickup locations',
-                    icon: Icons.location_on_outlined,
-                    kind: WButtonKind.secondary,
-                    onPressed: () => wGo(context, AdminRoutes.places),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: WButton(
-                    'Announcement',
-                    icon: Icons.campaign_outlined,
-                    kind: WButtonKind.secondary,
-                    onPressed: () => wGo(context, AdminRoutes.announcement),
-                  ),
-                ),
-              ],
-            ),
           ),
         ],
       ),
@@ -515,10 +429,14 @@ class _StatCard extends StatelessWidget {
     required this.value,
     required this.delta,
     required this.note,
+    required this.colors,
   });
 
   final String label;
   final IconData icon;
+
+  /// (card background, card border, icon square).
+  final (Color, Color, Color) colors;
   final String value;
   final (String, Tone)? delta;
   final String note;
@@ -526,7 +444,12 @@ class _StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-    decoration: W.cardBox(),
+    decoration: BoxDecoration(
+      color: colors.$1,
+      borderRadius: BorderRadius.circular(W.rCard),
+      border: Border.all(color: colors.$2),
+      boxShadow: W.cardShadow,
+    ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -538,11 +461,27 @@ class _StatCard extends StatelessWidget {
                 style: const TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w500,
-                  color: W.muted,
+                  color: W.text2,
                 ),
               ),
             ),
-            Icon(icon, size: 16, color: W.subtle),
+            Container(
+              width: 34,
+              height: 34,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: colors.$3,
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x26000000),
+                    blurRadius: 8,
+                    offset: Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Icon(icon, size: 17, color: Colors.white),
+            ),
           ],
         ),
         const SizedBox(height: 8),
@@ -580,7 +519,7 @@ class _StatCard extends StatelessWidget {
             ],
             Flexible(
               child: Text(
-                delta == null ? 'no data for last week' : note,
+                delta == null ? 'No data for last week' : note,
                 overflow: TextOverflow.ellipsis,
                 style: W.small,
               ),
@@ -646,7 +585,7 @@ class _SosBanner extends StatelessWidget {
                 ),
                 const SizedBox(height: 1),
                 Text(
-                  '${sosRoute(alert)} · sent ${adminAgo(alert['created_at']).toLowerCase()}',
+                  '${sosRoute(alert)} · Sent ${adminAgo(alert['created_at']).toLowerCase()}',
                   style: const TextStyle(fontSize: 12.5, color: W.danger),
                 ),
               ],

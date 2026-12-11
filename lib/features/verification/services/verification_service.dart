@@ -14,26 +14,48 @@ class PickedDoc {
   String get extension {
     final n = name.toLowerCase();
     if (n.endsWith('.png')) return 'png';
+    if (n.endsWith('.pdf')) return 'pdf';
     return 'jpg';
   }
+
+  bool get isPdf => extension == 'pdf';
+
+  String get contentType => switch (extension) {
+    'pdf' => 'application/pdf',
+    'png' => 'image/png',
+    _ => 'image/jpeg',
+  };
 }
 
 /// Everything the student fills in across the 3 steps.
 /// No licence number and no vehicle documents: licence photos are enough,
 /// and the car photo is optional (keeps personal details private).
-/// Who owns the car, as stored in driver_verifications.owner_relation.
-const Map<String, String> kOwnerRelations = {
+/// Who owns the car, as stored in driver_verifications.vehicle_owner.
+const Map<String, String> kVehicleOwners = {
   'self': 'Me',
-  'father': 'Father',
-  'mother': 'Mother',
-  'family': 'Other family',
+  'parent': 'Parent',
+  'sibling': 'Sibling',
+  'other_family': 'Other family',
 };
+
+/// Admin label for the car owner: Self / Parent / Sibling / Other family.
+/// Uses vehicle_owner, or the older owner_relation for older requests.
+String vehicleOwnerAdminLabel(String? vehicleOwner, String? ownerRelation) =>
+    switch (vehicleOwner ?? ownerRelation) {
+      'self' || null => 'Self',
+      'parent' || 'father' || 'mother' => 'Parent',
+      'sibling' => 'Sibling',
+      _ => 'Other family',
+    };
 
 /// Malaysian phone: 9 to 12 digits after removing spaces, dashes and "+".
 bool nxValidPhone(String text) =>
     RegExp(r'^\d{9,12}$').hasMatch(text.replaceAll(RegExp(r'[\s\-+]'), ''));
 
 class VerificationDraft {
+  /// Clear face photo (required), already uploaded to Cloudinary.
+  String? facePhotoUrl;
+
   PickedDoc? licenceFront;
   PickedDoc? licenceBack;
   String licenceClass = 'D'; // D = manual, DA = auto
@@ -45,15 +67,12 @@ class VerificationDraft {
   int seats = 4;
   PickedDoc? carPhoto; // optional
 
-  // Proof of ownership
-  PickedDoc? vehicleDoc; // geran / MyJPJ screenshot (required)
-  String ownerRelation = 'self'; // self | father | mother | family
-  String ownerName = ''; // only when not self
-  String ownerPhone = ''; // only when not self
-  bool ownerAgrees = false; // declaration, only when not self
+  // Who owns the car + the car's grant (no permission letter needed)
+  PickedDoc? vehicleDoc; // vehicle grant (geran), photo or PDF (required)
+  String? vehicleOwner; // self | parent | sibling | other_family (required)
 
-  bool get ownsCar => ownerRelation == 'self';
-  String get ownerLabel => kOwnerRelations[ownerRelation] ?? 'Me';
+  bool get ownsCar => vehicleOwner == 'self';
+  String get ownerLabel => kVehicleOwners[vehicleOwner] ?? '-';
 
   String note = '';
 
@@ -105,16 +124,16 @@ class VerificationService {
         .uploadBinary(
           path,
           doc.bytes,
-          fileOptions: FileOptions(
-            upsert: true,
-            contentType: 'image/${doc.extension == 'png' ? 'png' : 'jpeg'}',
-          ),
+          fileOptions: FileOptions(upsert: true, contentType: doc.contentType),
         );
     return path;
   }
 
   /// Uploads the photos, saves the vehicle, and creates a pending request.
   Future<void> submit(VerificationDraft d) async {
+    if (d.facePhotoUrl == null) {
+      throw ArgumentError('Add a clear face photo.');
+    }
     if (d.licenceFront == null) {
       throw ArgumentError('Upload the front of your licence.');
     }
@@ -122,14 +141,11 @@ class VerificationService {
       throw ArgumentError('Choose your licence expiry date.');
     }
 
-    if (d.vehicleDoc == null) {
-      throw ArgumentError('Upload your geran or MyJPJ screenshot.');
+    if (d.vehicleOwner == null) {
+      throw ArgumentError('Choose who owns this car.');
     }
-    if (!d.ownsCar &&
-        (d.ownerName.trim().length < 3 ||
-            !nxValidPhone(d.ownerPhone) ||
-            !d.ownerAgrees)) {
-      throw ArgumentError("Complete the car owner's details.");
+    if (d.vehicleDoc == null) {
+      throw ArgumentError("Upload the car's grant (geran).");
     }
 
     final front = await _upload('licence_front', d.licenceFront!);
@@ -198,17 +214,53 @@ class VerificationService {
       'licence_class': d.licenceClass,
       'licence_expiry':
           '${e.year.toString().padLeft(4, '0')}-${e.month.toString().padLeft(2, '0')}-${e.day.toString().padLeft(2, '0')}',
+      'face_photo_url': d.facePhotoUrl,
       'licence_front_path': front,
       'licence_back_path': back,
       'vehicle_photo_path': carPhoto,
       'vehicle_doc_path': vehicleDoc,
-      'owner_relation': d.ownerRelation,
-      'owner_name': d.ownsCar
-          ? null
-          : d.ownerName.trim().replaceAll(RegExp(r'\s+'), ' '),
-      'owner_phone': d.ownsCar ? null : d.ownerPhone.trim(),
+      'vehicle_owner': d.vehicleOwner,
+      // Older column, kept filled for older admin screens.
+      'owner_relation': d.ownsCar ? 'self' : 'family',
       'driver_note': d.note.trim().isEmpty ? null : nxSentence(d.note),
       'status': 'pending',
     });
+
+    // The face photo is also the profile photo.
+    await _supabase
+        .from('profiles')
+        .update({'avatar_url': d.facePhotoUrl})
+        .eq('id', _me);
+  }
+
+  /// Verified driver without a face photo yet (asked once per app open).
+  Future<bool> needsFacePhoto() async {
+    final p = await _supabase
+        .from('profiles')
+        .select('is_verified_driver, avatar_url')
+        .eq('id', _me)
+        .maybeSingle();
+    if (p?['is_verified_driver'] != true) return false;
+    try {
+      final v = await _supabase
+          .from('driver_verifications')
+          .select('face_photo_url')
+          .eq('user_id', _me)
+          .eq('status', 'approved')
+          .order('created_at', ascending: false)
+          .limit(1);
+      if (v.isEmpty) return false;
+      final url = v.first['face_photo_url']?.toString() ?? '';
+      return url.isEmpty;
+    } on PostgrestException {
+      return false; // face_photo_url column not added yet
+    }
+  }
+
+  /// Saves the face photo of an existing verified driver: profile photo and
+  /// their latest approved verification.
+  Future<void> saveFacePhoto(String url) async {
+    // Database function: only touches avatar_url and face_photo_url.
+    await _supabase.rpc('set_my_face_photo', params: {'p_url': url});
   }
 }

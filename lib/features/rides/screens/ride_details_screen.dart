@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
+import '../../drivers/screens/driver_profile_screen.dart';
 import '../../sustainability/widgets/eco_verified_badge.dart';
 import '../../intelligent_features/smart_matching/smart_matching_service.dart';
 
@@ -16,6 +17,13 @@ class RideDetailsScreen extends StatefulWidget {
 }
 
 class _RideDetailsScreenState extends State<RideDetailsScreen> {
+  @override
+  void dispose() {
+    // Eco medal levels are cached only while this screen is open.
+    EcoMedalAvatar.clearCache();
+    super.dispose();
+  }
+
   final _supabase = Supabase.instance.client;
 
   late Map<String, dynamic> _ride = Map<String, dynamic>.from(widget.ride);
@@ -399,15 +407,35 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
                     ),
                   ),
                   const SizedBox(height: 18),
-                  const Padding(
-                    padding: EdgeInsets.only(left: 2, bottom: 10),
-                    child: Text(
-                      'Driver',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: Nx.ink,
-                      ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 2, bottom: 10),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Driver',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: Nx.ink,
+                            ),
+                          ),
+                        ),
+                        GestureDetector(
+                          onTap: () => openDriverProfile(
+                            context,
+                            _ride['driver_id']?.toString(),
+                          ),
+                          child: const Text(
+                            'View profile',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: Nx.purple,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   _DriverCard(ride: _ride, topTags: _topTags),
@@ -672,101 +700,111 @@ class _DriverCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              CircleAvatar(
-                radius: 26,
-                backgroundColor: female ? Nx.pinkSoft : Nx.purpleSoft,
-                child: Text(
-                  initials.isEmpty ? 'D' : initials,
-                  style: TextStyle(
-                    color: female ? Nx.pink : Nx.purple,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 18,
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () =>
+                openDriverProfile(context, ride['driver_id']?.toString()),
+            child: Row(
+              children: [
+                EcoMedalAvatar(
+                  driverId: ride['driver_id']?.toString(),
+                  medalWidth: 24,
+                  medalHeight: 29,
+                  child: CircleAvatar(
+                    radius: 26,
+                    backgroundColor: female ? Nx.pinkSoft : Nx.purpleSoft,
+                    child: Text(
+                      initials.isEmpty ? 'D' : initials,
+                      style: TextStyle(
+                        color: female ? Nx.pink : Nx.purple,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 18,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: Nx.ink,
-                            ),
-                          ),
-                        ),
-                        EcoVerifiedBadge(
-                          driverId: ride['driver_id']?.toString(),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    if (count >= 3 && avg != null)
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Row(
                         children: [
-                          const Icon(
-                            Icons.star_rounded,
-                            size: 16,
-                            color: Color(0xFFF59E0B),
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            avg.toStringAsFixed(1),
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: Nx.ink,
+                          Flexible(
+                            child: Text(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: Nx.ink,
+                              ),
                             ),
                           ),
-                          Text(
-                            '  ·  $count ratings',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: Nx.muted,
-                            ),
+                          EcoVerifiedBadge(
+                            driverId: ride['driver_id']?.toString(),
                           ),
                         ],
-                      )
-                    else
-                      const Text(
-                        'New driver · fewer than 3 ratings',
-                        style: TextStyle(fontSize: 12.5, color: Nx.blue),
                       ),
-                    const SizedBox(height: 5),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        if (ride['driver_verified'] != false)
-                          const _Badge(
-                            icon: Icons.verified_user_outlined,
-                            text: 'Verified driver',
-                            color: Nx.green,
-                            background: Nx.greenSoft,
-                          ),
-                        if (female)
-                          const _Badge(
-                            icon: Icons.person_outline_rounded,
-                            text: 'Female driver',
-                            color: Nx.pink,
-                            background: Nx.pinkSoft,
-                          ),
-                      ],
-                    ),
-                  ],
+                      const SizedBox(height: 3),
+                      if (count >= 3 && avg != null)
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.star_rounded,
+                              size: 16,
+                              color: Color(0xFFF59E0B),
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              avg.toStringAsFixed(1),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: Nx.ink,
+                              ),
+                            ),
+                            Text(
+                              '  ·  $count ratings',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: Nx.muted,
+                              ),
+                            ),
+                          ],
+                        )
+                      else
+                        const Text(
+                          'New driver · fewer than 3 ratings',
+                          style: TextStyle(fontSize: 12.5, color: Nx.blue),
+                        ),
+                      const SizedBox(height: 5),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          if (ride['driver_verified'] != false)
+                            const _Badge(
+                              icon: Icons.verified_user_outlined,
+                              text: 'Verified driver',
+                              color: Nx.green,
+                              background: Nx.greenSoft,
+                            ),
+                          if (female)
+                            const _Badge(
+                              icon: Icons.person_outline_rounded,
+                              text: 'Female driver',
+                              color: Nx.pink,
+                              background: Nx.pinkSoft,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           if (topTags.isNotEmpty) ...[
             const SizedBox(height: 12),

@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Rider side of live tracking, plus SOS.
+/// Passenger side of live tracking, plus SOS.
 class TrackingService {
   TrackingService({SupabaseClient? client})
     : _supabase = client ?? Supabase.instance.client;
@@ -42,6 +42,17 @@ class TrackingService {
         .map(
           (rows) => rows.isEmpty ? null : Map<String, dynamic>.from(rows.first),
         );
+  }
+
+  /// Driver's latest position, read once (used when live updates are slow).
+  Future<Map<String, dynamic>?> latestDriver(String rideId) async {
+    final r = await _supabase
+        .from('driver_locations')
+        .select()
+        .eq('ride_id', rideId)
+        .order('updated_at', ascending: false)
+        .limit(1);
+    return r.isEmpty ? null : Map<String, dynamic>.from(r.first);
   }
 
   /// Sends an SOS alert. The admin sees it as an urgent report.
@@ -127,10 +138,7 @@ class DriverLocationSharer {
 
     _sub =
         Geolocator.getPositionStream(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high,
-            distanceFilter: 15,
-          ),
+          locationSettings: _settings(),
         ).listen((p) {
           _last = p;
           _send();
@@ -142,6 +150,48 @@ class DriverLocationSharer {
       (_) => _send(force: true),
     );
     return true;
+  }
+
+  /// On Android a small "Sharing your location" notification keeps updates
+  /// going when the screen is off or another app (e.g. Waze) is open.
+  static LocationSettings _settings() {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return AndroidSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 15,
+        intervalDuration: const Duration(seconds: 5),
+        foregroundNotificationConfig: const ForegroundNotificationConfig(
+          notificationTitle: 'NexRide is sharing your location',
+          notificationText: 'Your passengers can see you on the map.',
+          notificationChannelName: 'Live location',
+          enableWakeLock: true,
+          setOngoing: true,
+        ),
+      );
+    }
+    return const LocationSettings(
+      accuracy: LocationAccuracy.high,
+      distanceFilter: 15,
+    );
+  }
+
+  /// Starts sharing again after the app was closed, if a ride is in progress.
+  Future<void> resumeIfDriving() async {
+    final uid = _supabase.auth.currentUser?.id;
+    if (uid == null || isSharing) return;
+    try {
+      final rows = await _supabase
+          .from('rides')
+          .select('id')
+          .eq('driver_id', uid)
+          .not('started_at', 'is', null)
+          .isFilter('completed_at', null)
+          .neq('status', 'cancelled')
+          .limit(1);
+      if (rows.isNotEmpty) await start(rows.first['id'].toString());
+    } catch (e) {
+      debugPrint('Resume location sharing: $e');
+    }
   }
 
   Future<void> stop({bool clear = true}) async {
@@ -169,6 +219,7 @@ class DriverLocationSharer {
     }
     _lastSent = DateTime.now();
     try {
+      // One row per ride: update it in place.
       await _supabase.from('driver_locations').upsert({
         'ride_id': ride,
         'driver_id': uid,
@@ -176,9 +227,10 @@ class DriverLocationSharer {
         'lng': p.longitude,
         'heading': p.heading,
         'updated_at': DateTime.now().toUtc().toIso8601String(),
-      });
-    } catch (_) {
+      }, onConflict: 'ride_id');
+    } catch (e) {
       // Try again on the next update.
+      debugPrint('Driver location not saved: $e');
     }
   }
 }

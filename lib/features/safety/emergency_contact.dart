@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme/nexride_ui.dart';
+import '../../core/widgets/nx_snackbar.dart';
 import '../authentication/screens/login_screen.dart';
 import '../tracking/services/tracking_service.dart';
 
@@ -197,7 +200,7 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
               showBack: !widget.required,
               subtitle: widget.required
                   ? 'Required before you use NexRide.'
-                  : 'Who the SOS button calls.',
+                  : 'Who gets your live location from SOS.',
             ),
             Transform.translate(
               offset: const Offset(0, -24),
@@ -235,7 +238,7 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
                                 ),
                                 SizedBox(height: 4),
                                 Text(
-                                  'When you press SOS during a ride, NexRide opens your phone with this number ready to call. '
+                                  'When you press SOS during a ride, you can send this person your live location. '
                                   'It is also used when you share your trip.',
                                   style: TextStyle(
                                     fontSize: 13,
@@ -395,49 +398,30 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
 }
 
 // ===========================================================================
-// SOS: one big button that calls the emergency contact
+// SOS: one round red button → "Emergency help" sheet. Nothing is sent
+// until the student picks an option.
 // ===========================================================================
 
-/// Opens the phone app with the emergency contact's number ready,
-/// then offers "Alert NexRide admin" and "Call 999".
+/// UPSI campus security office.
+const String kUpsiSecurityPhone = '+6054506810';
+const String kUpsiSecurityLabel = '05-450 6810 · Campus security office';
+
+/// Opens the "Emergency help" sheet for this ride.
 Future<void> startSos(BuildContext context, {String? rideId}) async {
-  EmergencyContact? c;
-  try {
-    c = await loadEmergencyContact();
-  } catch (_) {}
-  if (!context.mounted) return;
-
-  var dialled = false;
-  if (c != null) {
-    dialled = await launchUrl(Uri(scheme: 'tel', path: c.phone));
-    if (!context.mounted) return;
-  }
-
   await showModalBottomSheet<void>(
     context: context,
+    isScrollControlled: true,
     backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
-    builder: (sheetContext) => _SosSheet(
-      contact: c,
-      dialled: dialled,
-      rideId: rideId,
-      parent: context,
-    ),
+    builder: (sheetContext) => _SosSheet(rideId: rideId, parent: context),
   );
 }
 
 class _SosSheet extends StatefulWidget {
-  const _SosSheet({
-    required this.contact,
-    required this.dialled,
-    required this.rideId,
-    required this.parent,
-  });
+  const _SosSheet({required this.rideId, required this.parent});
 
-  final EmergencyContact? contact;
-  final bool dialled;
   final String? rideId;
   final BuildContext parent;
 
@@ -448,130 +432,171 @@ class _SosSheet extends StatefulWidget {
 class _SosSheetState extends State<_SosSheet> {
   bool _sending = false;
   bool _sent = false;
+  bool _sharing = false;
 
+  /// Same alert as before: sos_alerts row with the live location + ride.
   Future<void> _alertAdmin() async {
-    final messenger = ScaffoldMessenger.of(widget.parent);
+    if (_sending || _sent) return;
+    final parent = widget.parent;
     setState(() => _sending = true);
     try {
       final p = await currentPosition(ask: true);
       await TrackingService().sendSos(rideId: widget.rideId, position: p);
       if (mounted) setState(() => _sent = true);
+      if (parent.mounted) nxSuccess(parent, 'Admin has been alerted.');
     } catch (_) {
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Alert not sent. Call 999 if you are in danger.'),
-        ),
-      );
+      if (parent.mounted) {
+        nxError(parent, 'Alert not sent. Call 999 if you are in danger.');
+      }
     } finally {
       if (mounted) setState(() => _sending = false);
     }
   }
 
+  Future<void> _dial(String number) async {
+    final ok = await launchUrl(Uri(scheme: 'tel', path: number));
+    if (!ok && widget.parent.mounted) {
+      nxError(widget.parent, 'Could not open the phone app. Dial $number.');
+    }
+  }
+
+  /// Sends a Google Maps link of where I am now (plus the ride) to my
+  /// emergency contact: WhatsApp chat with them, else SMS, else share sheet.
+  Future<void> _shareLocation() async {
+    if (_sharing) return;
+    final parent = widget.parent;
+    setState(() => _sharing = true);
+    try {
+      EmergencyContact? c;
+      try {
+        c = await loadEmergencyContact();
+      } catch (_) {}
+      if (c == null) {
+        if (parent.mounted) {
+          nxError(parent, 'Add an emergency contact in Profile first.');
+        }
+        return;
+      }
+      final p = await currentPosition(ask: true);
+      final text = await _tripText(p);
+      final digits = cleanPhone(c.phone).replaceAll('+', '');
+      final intl = digits.startsWith('0') ? '6$digits' : digits;
+
+      var opened = await launchUrl(
+        Uri.parse('https://wa.me/$intl?text=${Uri.encodeComponent(text)}'),
+        mode: LaunchMode.externalApplication,
+      ).catchError((_) => false);
+      if (!opened) {
+        opened = await launchUrl(
+          Uri(
+            scheme: 'sms',
+            path: cleanPhone(c.phone),
+            queryParameters: {'body': text},
+          ),
+        ).catchError((_) => false);
+      }
+      if (!opened) {
+        await SharePlus.instance.share(ShareParams(text: text));
+      }
+    } catch (_) {
+      if (parent.mounted) {
+        nxError(parent, 'Could not share your location. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
+  Future<String> _tripText(Position? p) async {
+    final lines = <String>['NexRide SOS: I need help during my ride (UPSI).'];
+    if (p != null) {
+      lines.add(
+        'My live location: https://maps.google.com/?q=${p.latitude},${p.longitude}',
+      );
+    }
+    final rideId = widget.rideId;
+    if (rideId != null) {
+      try {
+        final r = await Supabase.instance.client
+            .from('rides')
+            .select('pickup_location, destination, vehicle_id')
+            .eq('id', rideId)
+            .maybeSingle();
+        if (r != null) {
+          lines.add('Ride: ${r['pickup_location']} → ${r['destination']}');
+          final vid = r['vehicle_id']?.toString();
+          if (vid != null) {
+            final v = await Supabase.instance.client
+                .from('vehicles')
+                .select('vehicle_model, color, registration_number')
+                .eq('id', vid)
+                .maybeSingle();
+            if (v != null) {
+              lines.add(
+                'Car: ${[v['color'], v['vehicle_model']].whereType<Object>().join(' ')}'
+                ' (${v['registration_number'] ?? '-'})',
+              );
+            }
+          }
+        }
+      } catch (_) {
+        // Location is enough if the ride cannot load.
+      }
+    }
+    return lines.join('\n');
+  }
+
   @override
   Widget build(BuildContext context) {
-    final c = widget.contact;
-    final title = c == null
-        ? 'No emergency contact'
-        : widget.dialled
-        ? 'Calling ${c.name}'
-        : 'Could not open the phone app';
-    final sub = c == null
-        ? 'Add one in Profile → Ride preferences. For now, call 999 or alert the admin.'
-        : widget.dialled
-        ? 'Your phone app is open with ${c.phone}. Press the call button there.'
-        : 'Dial ${c.phone} yourself, or use the options below.';
-
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 22, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 22, 16, 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 18,
+            const Text(
+              'Emergency help',
+              style: TextStyle(
+                fontSize: 19,
                 fontWeight: FontWeight.w800,
-                color: Nx.ink,
+                color: Nx.red,
               ),
             ),
             const SizedBox(height: 6),
-            Text(
-              sub,
-              style: const TextStyle(
-                fontSize: 13.5,
-                color: Nx.subtle,
-                height: 1.5,
-              ),
+            const Text(
+              'Choose what you need. Your ride details are attached automatically.',
+              style: TextStyle(fontSize: 13.5, color: Nx.subtle, height: 1.5),
             ),
             const SizedBox(height: 14),
-            if (c != null) ...[
-              SizedBox(
-                height: 54,
-                child: ElevatedButton.icon(
-                  onPressed: () => launchUrl(Uri(scheme: 'tel', path: c.phone)),
-                  style: nxPrimaryButton(background: Nx.red),
-                  icon: const Icon(Icons.call_rounded, size: 20),
-                  label: Text(
-                    'Call ${c.name} again',
-                    style: const TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-            ],
-            SizedBox(
-              height: 54,
-              child: OutlinedButton(
-                onPressed: _sending || _sent ? null : _alertAdmin,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Nx.red,
-                  side: const BorderSide(color: Color(0xFFFBD5D5), width: 1.5),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  textStyle: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                child: _sending
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Nx.red,
-                        ),
-                      )
-                    : Text(
-                        _sent
-                            ? 'Admin alerted with your location ✓'
-                            : 'Also alert NexRide admin & UPSI security',
-                      ),
-              ),
+            _SosOption(
+              icon: Icons.campaign_rounded,
+              title: _sent ? 'Admin alerted' : 'Alert NexRide admin',
+              subtitle: 'Sends your live location and ride details to admin.',
+              busy: _sending,
+              done: _sent,
+              onTap: _alertAdmin,
             ),
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 54,
-              child: OutlinedButton.icon(
-                onPressed: () => launchUrl(Uri(scheme: 'tel', path: '999')),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Nx.ink,
-                  side: const BorderSide(color: Nx.border, width: 1.5),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  textStyle: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                icon: const Icon(Icons.local_police_outlined, size: 20),
-                label: const Text('Call 999 (police / ambulance)'),
-              ),
+            _SosOption(
+              icon: Icons.local_police_outlined,
+              title: 'Call UPSI security',
+              subtitle: kUpsiSecurityLabel,
+              onTap: () => _dial(kUpsiSecurityPhone),
             ),
+            _SosOption(
+              icon: Icons.call_rounded,
+              title: 'Call 999',
+              subtitle: 'Police, ambulance and fire',
+              onTap: () => _dial('999'),
+            ),
+            _SosOption(
+              icon: Icons.share_location_rounded,
+              title: 'Share live location',
+              subtitle: 'Send your live trip link to your emergency contact.',
+              busy: _sharing,
+              onTap: _shareLocation,
+            ),
+            const SizedBox(height: 4),
             TextButton(
               onPressed: () => Navigator.pop(context),
               style: TextButton.styleFrom(
@@ -579,7 +604,7 @@ class _SosSheetState extends State<_SosSheet> {
                 minimumSize: const Size.fromHeight(46),
               ),
               child: const Text(
-                'Close',
+                'Cancel',
                 style: TextStyle(fontWeight: FontWeight.w700),
               ),
             ),
@@ -590,8 +615,103 @@ class _SosSheetState extends State<_SosSheet> {
   }
 }
 
-/// Big red SOS button.
-/// [compact] = small pill for the map; otherwise a full-width button for ride cards.
+class _SosOption extends StatelessWidget {
+  const _SosOption({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.busy = false,
+    this.done = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final bool busy;
+  final bool done;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: Color(0xFFFBD5D5), width: 1.5),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: busy || done ? null : onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: const BoxDecoration(
+                    color: Nx.redSoft,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    done ? Icons.check_rounded : icon,
+                    color: done ? Nx.green : Nx.red,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: Nx.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: Nx.subtle,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (busy)
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Nx.red,
+                    ),
+                  )
+                else
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: Nx.muted,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The one SOS control: round red 56×56 button with "SOS", white 3px border.
+/// Tapping opens the "Emergency help" sheet (nothing is sent until an
+/// option is chosen). [compact] is kept so older code still compiles.
 class SosButton extends StatelessWidget {
   const SosButton({super.key, this.rideId, this.compact = false});
 
@@ -600,71 +720,34 @@ class SosButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (compact) {
-      return Semantics(
+    return Center(
+      child: Semantics(
         button: true,
-        label: 'SOS. Call my emergency contact',
+        label: 'SOS. Emergency help',
         excludeSemantics: true,
         child: Material(
-          color: Nx.red,
-          shape: const StadiumBorder(),
-          elevation: 3,
+          color: const Color(0xFFDC2626),
+          shape: const CircleBorder(
+            side: BorderSide(color: Colors.white, width: 3),
+          ),
+          elevation: 4,
           child: InkWell(
-            customBorder: const StadiumBorder(),
+            customBorder: const CircleBorder(),
             onTap: () => startSos(context, rideId: rideId),
             child: const SizedBox(
-              height: 48,
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 18),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.sos, color: Colors.white, size: 22),
-                    SizedBox(width: 6),
-                    Text(
-                      'SOS',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.8,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Semantics(
-      button: true,
-      label: 'SOS. Call my emergency contact',
-      excludeSemantics: true,
-      child: Material(
-        color: Nx.red,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => startSos(context, rideId: rideId),
-          child: const SizedBox(
-            height: 52,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.sos, color: Colors.white, size: 22),
-                SizedBox(width: 8),
-                Text(
-                  'SOS · Call emergency contact',
+              width: 56,
+              height: 56,
+              child: Center(
+                child: Text(
+                  'SOS',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
                     color: Colors.white,
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         ),

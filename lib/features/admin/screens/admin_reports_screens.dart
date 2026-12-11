@@ -206,7 +206,7 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
               background: Color(0xFFF4F4F5),
             ),
           };
-    final role = r['reported_is_driver'] == true ? 'driver' : 'rider';
+    final role = r['reported_is_driver'] == true ? 'driver' : 'passenger';
 
     return Material(
       color: Colors.white,
@@ -457,7 +457,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                               ),
                               TextSpan(
                                 text: r['reported_is_driver'] == true
-                                    ? ' · rider on this ride'
+                                    ? ' · passenger on this ride'
                                     : ' · on this ride',
                               ),
                             ],

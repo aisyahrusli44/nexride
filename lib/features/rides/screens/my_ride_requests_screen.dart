@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/theme/nexride_ui.dart';
+import '../../navigation/widgets/activity_widgets.dart';
 import '../widgets/location_picker.dart';
 import 'post_ride_request_screen.dart';
 
@@ -130,6 +131,18 @@ class _MyRideRequestsScreenState extends State<MyRideRequestsScreen> {
     return DateTime(d.year, d.month, d.day, h, m);
   }
 
+  /// Status shown: an open request whose time has passed is expired.
+  String _shownStatus(Map<String, dynamic> r) {
+    final s = r['status']?.toString().toLowerCase() ?? 'open';
+    final when = _when(r);
+    if (s == 'open' && when != null && when.isBefore(DateTime.now())) {
+      return 'expired';
+    }
+    return s;
+  }
+
+  bool _isPast(Map<String, dynamic> r) => _shownStatus(r) != 'open';
+
   (String, Color, Color) _status(String s) => switch (s) {
     'open' => ('Open', Nx.green, Nx.greenSoft),
     'matched' => ('Matched', Nx.blue, Nx.blueSoft),
@@ -161,8 +174,19 @@ class _MyRideRequestsScreenState extends State<MyRideRequestsScreen> {
             'No requests yet',
             "Can't find a ride? Post a request and drivers going your way will see it.",
           )
-        else
-          for (final r in _rows) ...[_card(r), const SizedBox(height: 12)],
+        else ...[
+          for (final r in _rows.where((r) => !_isPast(r))) ...[
+            _card(r),
+            const SizedBox(height: 12),
+          ],
+          if (_rows.any(_isPast)) ...[
+            const ActivitySection('Past'),
+            for (final r in _rows.where(_isPast)) ...[
+              _card(r),
+              const SizedBox(height: 12),
+            ],
+          ],
+        ],
         const SizedBox(height: 4),
         SizedBox(
           height: 52,
@@ -209,7 +233,7 @@ class _MyRideRequestsScreenState extends State<MyRideRequestsScreen> {
 
   Widget _card(Map<String, dynamic> r) {
     final id = r['id'].toString();
-    final status = r['status']?.toString().toLowerCase() ?? 'open';
+    final status = _shownStatus(r);
     final (label, fg, bg) = _status(status);
     final when = _when(r);
     final seats = (r['passenger_count'] as num?)?.toInt() ?? 1;
@@ -292,6 +316,13 @@ class _MyRideRequestsScreenState extends State<MyRideRequestsScreen> {
               ),
             ],
           ),
+          if (status == 'expired') ...[
+            const SizedBox(height: 8),
+            const Text(
+              'No driver offered this ride',
+              style: TextStyle(fontSize: 12.5, color: Nx.muted),
+            ),
+          ],
           const SizedBox(height: 12),
           Row(
             children: [

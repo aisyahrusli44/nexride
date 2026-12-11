@@ -105,6 +105,16 @@ class _BookingRequestsScreenState extends State<BookingRequestsScreen> {
           } else if (b['status'] == 'rejected') {
             if (decided == 'rejected') (_requests[rid] ??= []).add(item);
           } else {
+            // Pending request on a ride that already left: expired.
+            final dep = DateTime.tryParse(
+              rides
+                      .firstWhere(
+                        (r) => r['id'].toString() == rid,
+                      )['departure_time']
+                      ?.toString() ??
+                  '',
+            );
+            if (dep != null && dep.isBefore(DateTime.now())) continue;
             (_requests[rid] ??= []).add(item);
           }
         }

@@ -11,6 +11,7 @@ import '../../ratings/services/rating_service.dart';
 import '../../rides/screens/find_ride_screen.dart';
 import '../../rides/screens/my_ride_requests_screen.dart';
 import '../../safety/emergency_contact.dart';
+import '../../sustainability/widgets/eco_verified_badge.dart';
 import '../../tracking/screens/track_ride_screen.dart';
 import '../services/booking_service.dart';
 
@@ -85,7 +86,15 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     final rideStatus = _ride(b)['status']?.toString().toLowerCase() ?? '';
     final time = _departure(b);
     if (status != 'pending' && status != 'accepted') return false;
-    if (rideStatus == 'cancelled' || rideStatus == 'completed') return false;
+    if (rideStatus == 'cancelled' ||
+        rideStatus == 'completed' ||
+        rideStatus == 'expired') {
+      return false;
+    }
+    // A request the driver never answered expires when the ride leaves.
+    if (status == 'pending' && time != null && time.isBefore(DateTime.now())) {
+      return false;
+    }
     return time == null ||
         time.isAfter(DateTime.now().subtract(const Duration(hours: 1)));
   }
@@ -373,8 +382,9 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     final fare = (ride['fare'] as num?)?.toDouble();
     final completed = rideStatus == 'completed' || ride['completed_at'] != null;
 
-    // Status pill
+    // Status pill (+ a reason line for expired / auto-cancelled)
     NxPill pill;
+    String? reason;
     if (isNow) {
       pill = const NxPill(
         'On the way',
@@ -399,6 +409,18 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         color: Nx.amber,
         background: Nx.amberSoft,
       );
+    } else if (status == 'expired' || status == 'pending') {
+      // Pending after the ride left = the driver never answered.
+      pill = const NxPill(
+        'Expired',
+        color: Nx.subtle,
+        background: Color(0xFFF4F4F5),
+      );
+      reason = "Driver didn't respond in time";
+    } else if (booking['cancel_reason'] == 'auto_ride_not_started' ||
+        ride['cancel_reason'] == 'auto_not_started') {
+      pill = const NxPill('Cancelled', color: Nx.red, background: Nx.redSoft);
+      reason = "Ride didn't start";
     } else if (status == 'rejected') {
       pill = const NxPill(
         'Not accepted',
@@ -450,6 +472,10 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
               ),
           ],
         ),
+        if (reason != null) ...[
+          const SizedBox(height: 6),
+          Text(reason, style: const TextStyle(fontSize: 12.5, color: Nx.muted)),
+        ],
         const SizedBox(height: 12),
         ActivityRoute(
           pickup: ride['pickup_location']?.toString() ?? '-',
@@ -479,6 +505,21 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
           ),
           const SizedBox(height: 10),
           SosButton(rideId: ride['id']?.toString()),
+        ],
+        // Accepted, not started yet: the passenger can already open the map
+        // (the driver shows once they start the ride).
+        if (status == 'accepted' && isUpcoming) ...[
+          const SizedBox(height: 10),
+          ActivityButton(
+            label: 'Track driver',
+            icon: Icons.location_on_outlined,
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) =>
+                    TrackRideScreen(bookingId: booking['id'].toString()),
+              ),
+            ),
+          ),
         ],
         if (showPayment) ...[
           const SizedBox(height: 10),
@@ -555,15 +596,20 @@ class _DriverRow extends StatelessWidget {
 
     return Row(
       children: [
-        CircleAvatar(
-          radius: 17,
-          backgroundColor: Nx.purpleSoft,
-          child: Text(
-            initials.isEmpty ? 'D' : initials,
-            style: const TextStyle(
-              color: Nx.purple,
-              fontWeight: FontWeight.w700,
-              fontSize: 12,
+        EcoMedalAvatar(
+          driverId: booking['driver_id']?.toString(),
+          medalWidth: 16,
+          medalHeight: 20,
+          child: CircleAvatar(
+            radius: 17,
+            backgroundColor: Nx.purpleSoft,
+            child: Text(
+              initials.isEmpty ? 'D' : initials,
+              style: const TextStyle(
+                color: Nx.purple,
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+              ),
             ),
           ),
         ),
