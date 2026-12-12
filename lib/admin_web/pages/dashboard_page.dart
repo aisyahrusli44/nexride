@@ -19,14 +19,27 @@ class DashboardPage extends StatefulWidget {
 class _DashboardPageState extends State<DashboardPage> {
   final _s = AdminSession.instance;
   bool _loading = true;
+  bool _refreshing = false;
   ({int rides, double? avg})? _thisWeek;
   ({int rides, double? avg})? _lastWeek;
   int? _newDrivers; // approved in the last 7 days
   int? _newStudents; // joined in the last 7 days
 
+  static const _cacheKey = 'dashboard';
+
   @override
   void initState() {
     super.initState();
+    // Saved numbers show at once; fresh ones load in the background.
+    final c = _s.cache[_cacheKey];
+    if (c is List && c.length == 4) {
+      _thisWeek = c[0] as ({int rides, double? avg})?;
+      _lastWeek = c[1] as ({int rides, double? avg})?;
+      _newDrivers = c[2] as int?;
+      _newStudents = c[3] as int?;
+      _loading = false;
+      _refreshing = true;
+    }
     _load();
   }
 
@@ -59,7 +72,11 @@ class _DashboardPageState extends State<DashboardPage> {
     if (_s.stats.isEmpty) {
       wError(context, 'Could not load the dashboard. Check your connection.');
     }
-    setState(() => _loading = false);
+    _s.cache[_cacheKey] = [_thisWeek, _lastWeek, _newDrivers, _newStudents];
+    setState(() {
+      _loading = false;
+      _refreshing = false;
+    });
   }
 
   String _n(dynamic v) {
@@ -75,6 +92,7 @@ class _DashboardPageState extends State<DashboardPage> {
     return AdminPage(
       route: AdminRoutes.dashboard,
       crumbs: const [Crumb('Overview'), Crumb('Dashboard')],
+      refreshing: _refreshing,
       children: [
         WPageHeader(
           title: 'Welcome, Admin',

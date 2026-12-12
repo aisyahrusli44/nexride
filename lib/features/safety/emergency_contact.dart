@@ -160,15 +160,17 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
           })
           .eq('id', uid);
       _cached = EmergencyContact(name, phone);
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted) {
+        showAppSnack(context, 'Emergency contact saved successfully.');
+        Navigator.of(context).pop(true);
+      }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Could not save. Check your connection and try again.',
-            ),
-          ),
+        debugPrint('Save emergency contact failed: $e');
+        showAppSnack(
+          context,
+          'Could not save. Check your connection and try again.',
+          success: false,
         );
       }
     } finally {
@@ -696,10 +698,7 @@ class _SosOption extends StatelessWidget {
                     ),
                   )
                 else
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    color: Nx.muted,
-                  ),
+                  const Icon(Icons.chevron_right_rounded, color: Nx.muted),
               ],
             ),
           ),

@@ -64,6 +64,7 @@ class _ReportsPageState extends State<ReportsPage> {
   final _search = TextEditingController();
   List<Map<String, dynamic>> _all = [];
   bool _loading = true;
+  bool _refreshing = false;
   int _tab = 0;
   int _page = 0;
   Map<String, dynamic>? _selected;
@@ -71,7 +72,14 @@ class _ReportsPageState extends State<ReportsPage> {
   @override
   void initState() {
     super.initState();
-    _load(selectFirst: true);
+    // Same list as the sidebar badge (AdminSession.reports).
+    if (_session.reportsLoaded) {
+      _all = _session.reports;
+      _loading = false;
+      _refreshing = true;
+      _selected = _rows().firstOrNull;
+    }
+    _load(selectFirst: _selected == null);
   }
 
   @override
@@ -82,19 +90,25 @@ class _ReportsPageState extends State<ReportsPage> {
 
   Future<void> _load({bool selectFirst = false}) async {
     try {
-      _all = await _session.service.reports();
+      // SOS rows are filtered out by AdminSession (same rule as the badge).
+      _all = await _session.loadReports();
     } catch (e) {
       if (mounted) wError(context, 'Could not load reports. ${wErrorText(e)}');
     }
     if (!mounted) return;
     setState(() {
       _loading = false;
-      if (selectFirst) _selected = _rows().firstOrNull;
+      _refreshing = false;
+      if (selectFirst) {
+        _selected = _rows().firstOrNull;
+      } else {
+        _reselect();
+      }
     });
   }
 
   List<Map<String, dynamic>> _open() {
-    final l = _all.where((r) => r['status'] == 'open').toList();
+    final l = _all.where(AdminSession.isOpenReport).toList();
     // Urgent first, then newest first.
     l.sort((a, b) {
       final u = (b['urgent'] == true ? 1 : 0) - (a['urgent'] == true ? 1 : 0);
@@ -104,7 +118,9 @@ class _ReportsPageState extends State<ReportsPage> {
   }
 
   List<Map<String, dynamic>> _closed() {
-    final l = _all.where((r) => r['status'] != 'open').toList();
+    final l = _all
+        .where((r) => !AdminSession.isSosReport(r) && r['status'] != 'open')
+        .toList();
     l.sort((a, b) => _time(b['resolved_at']) - _time(a['resolved_at']));
     return l;
   }
@@ -133,8 +149,17 @@ class _ReportsPageState extends State<ReportsPage> {
     }
   }
 
-  Future<void> _resolved() async {
+  Future<void> _resolved(String id) async {
     await _load();
+    if (!mounted) return;
+    // The report now sits in Resolved, with the decision shown.
+    setState(() {
+      _tab = 1;
+      _page = 0;
+      _selected =
+          _all.where((r) => r['id']?.toString() == id).firstOrNull ??
+          _rows().firstOrNull;
+    });
     await _session.refresh();
   }
 
@@ -144,6 +169,7 @@ class _ReportsPageState extends State<ReportsPage> {
     final pageRows = wPage(rows, _page, _pageSize);
     return AdminPage(
       route: AdminRoutes.reports,
+      refreshing: _refreshing,
       crumbs: const [Crumb('Manage'), Crumb('Reports')],
       children: [
         WPageHeader(
@@ -256,7 +282,7 @@ class _ReportPanel extends StatefulWidget {
   const _ReportPanel({super.key, required this.r, required this.onResolved});
 
   final Map<String, dynamic> r;
-  final Future<void> Function() onResolved;
+  final Future<void> Function(String id) onResolved;
 
   @override
   State<_ReportPanel> createState() => _ReportPanelState();
@@ -265,7 +291,9 @@ class _ReportPanel extends StatefulWidget {
 class _ReportPanelState extends State<_ReportPanel> {
   final _service = AdminSession.instance.service;
   Map<String, dynamic> _user = {};
+  Map<String, dynamic> _extra = {};
   bool _userLoading = true;
+  final _note = TextEditingController();
   String _act = 'warned';
   String _len = '7 days';
   bool _busy = false;
@@ -282,15 +310,30 @@ class _ReportPanelState extends State<_ReportPanel> {
     _loadUser();
   }
 
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadUser() async {
     final id = r['reported_user_id']?.toString();
-    if (id != null) {
-      try {
-        _user = await _service.userSummary(id);
-      } catch (_) {}
-    }
+    await Future.wait([
+      if (id != null)
+        _service
+            .userSummary(id)
+            .then((u) => _user = u)
+            .catchError((_) => <String, dynamic>{}),
+      _service.reportExtra(r['id'].toString()).then((x) => _extra = x),
+    ]);
     if (mounted) setState(() => _userLoading = false);
   }
+
+  String get _confirmLabel => switch (_act) {
+    'dismissed' => 'Dismiss report',
+    'warned' => 'Send warning',
+    _ => 'Suspend $_first',
+  };
 
   String get _hint => switch (_act) {
     'dismissed' =>
@@ -314,10 +357,18 @@ class _ReportPanelState extends State<_ReportPanel> {
           ? null
           : (_len == '7 days' ? 7 : (_len == '30 days' ? 30 : null));
       await _service.resolveReport(r['id'].toString(), _act, days: days);
+      final note = _note.text.trim();
+      if (note.isNotEmpty) {
+        try {
+          await _service.reportNote(r['id'].toString(), _act, note);
+        } catch (e) {
+          debugPrint('Report note not sent: $e');
+        }
+      }
       if (!mounted) return;
       setState(() => _done = true);
       wSuccess(context, _doneText);
-      await widget.onResolved();
+      await widget.onResolved(r['id'].toString());
     } catch (e) {
       if (mounted) wError(context, 'Could not save. ${wErrorText(e)}');
     } finally {
@@ -395,7 +446,7 @@ class _ReportPanelState extends State<_ReportPanel> {
                       if (r['ride_id'] != null)
                         TextSpan(
                           text:
-                              ' · ${againstDriver ? 'passenger' : 'driver'} on this ride',
+                              ' · ${againstDriver ? 'Passenger' : 'Driver'} on this ride',
                         ),
                     ],
                   ),
@@ -434,7 +485,10 @@ class _ReportPanelState extends State<_ReportPanel> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _stat('${_user['rides_driven'] ?? '-'}', 'Rides'),
+                  _stat(
+                    '${_extra['rides'] ?? _user['rides_driven'] ?? '-'}',
+                    'Rides',
+                  ),
                   const VerticalDivider(width: 1, color: W.divider),
                   _stat('${_user['reports_total'] ?? '-'}', 'Reports'),
                   const VerticalDivider(width: 1, color: W.divider),
@@ -451,7 +505,15 @@ class _ReportPanelState extends State<_ReportPanel> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '${_route(r)}${r['departure_time'] == null ? '' : ' · ${wDateTime(r['departure_time'])}'}',
+                    [
+                      _route(r),
+                      if (wParse(r['departure_time']) != null)
+                        wDayMonth(wParse(r['departure_time'])!),
+                      if (wParse(r['departure_time']) != null)
+                        wTime(wParse(r['departure_time'])!),
+                      if (_extra['passengers'] != null)
+                        '${_extra['passengers']} passenger${_extra['passengers'] == 1 ? '' : 's'}',
+                    ].join(' · '),
                     style: W.small,
                   ),
                 ),
@@ -504,8 +566,23 @@ class _ReportPanelState extends State<_ReportPanel> {
     ],
     const SizedBox(height: 10),
     Text(_hint, style: W.small.copyWith(height: 1.45)),
-    const SizedBox(height: 14),
-    WButton('Confirm action', expand: true, busy: _busy, onPressed: _confirm),
+    const SizedBox(height: 12),
+    TextField(
+      controller: _note,
+      minLines: 2,
+      maxLines: 3,
+      maxLength: 300,
+      style: const TextStyle(fontSize: 13.5, color: W.ink),
+      decoration: wInputDecoration(hint: 'Add a note (optional)'),
+    ),
+    const SizedBox(height: 6),
+    WButton(
+      _confirmLabel,
+      expand: true,
+      busy: _busy,
+      kind: _act == 'suspended' ? WButtonKind.danger : WButtonKind.primary,
+      onPressed: _confirm,
+    ),
   ];
 
   Widget _stat(String value, String label) => Expanded(

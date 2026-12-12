@@ -134,11 +134,10 @@ class _VehicleManagementScreenState extends State<VehicleManagementScreen> {
     } catch (_) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Unable to delete vehicle. Please try again.'),
-          backgroundColor: Colors.red,
-        ),
+      showAppSnack(
+        context,
+        'Unable to delete vehicle. Please try again.',
+        success: false,
       );
     } finally {
       if (mounted) {

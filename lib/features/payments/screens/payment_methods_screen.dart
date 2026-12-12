@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
 import '../services/payment_service.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 /// Driver sets how riders pay them: DuitNow QR image and/or cash.
 class PaymentMethodsScreen extends StatefulWidget {
@@ -62,7 +63,8 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
-      _toast('Could not load payment methods: $e', error: true);
+      debugPrint('Could not load payment methods: $e');
+      _toast('Could not load payment methods. Please try again.', error: true);
     }
   }
 
@@ -79,9 +81,10 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
       final ext = file.name.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
       await _service.uploadMyQr(bytes, extension: ext);
       await _load();
-      _toast('DuitNow QR saved.');
+      _toast('QR uploaded successfully.');
     } catch (e) {
-      _toast('Could not upload QR: $e', error: true);
+      debugPrint('QR upload failed: $e');
+      _toast('Upload failed. Please try again.', error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -111,8 +114,10 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
     try {
       await _service.removeMyQr();
       await _load();
+      _toast('QR removed successfully.');
     } catch (e) {
-      _toast('Could not remove QR: $e', error: true);
+      debugPrint('Could not remove QR: $e');
+      _toast('Could not remove QR. Please try again.', error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -123,17 +128,17 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
     setState(() => _cash = next);
     try {
       await _service.setAcceptsCash(next);
+      _toast('Payment methods saved successfully.');
     } catch (e) {
       if (mounted) setState(() => _cash = !next);
-      _toast('Could not save: $e', error: true);
+      debugPrint('Could not save: $e');
+      _toast('Could not save. Please try again.', error: true);
     }
   }
 
   void _toast(String m, {bool error = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(m), backgroundColor: error ? Nx.red : null),
-    );
+    showAppSnack(context, m, success: !error);
   }
 
   String get _accepts {

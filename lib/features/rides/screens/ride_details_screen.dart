@@ -6,6 +6,7 @@ import '../../../core/widgets/nx_icons.dart';
 import '../../drivers/screens/driver_profile_screen.dart';
 import '../../sustainability/widgets/eco_verified_badge.dart';
 import '../../intelligent_features/smart_matching/smart_matching_service.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 class RideDetailsScreen extends StatefulWidget {
   const RideDetailsScreen({super.key, required this.ride});
@@ -156,7 +157,11 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
       await Future<void>.delayed(const Duration(milliseconds: 700));
       if (mounted) Navigator.of(context).pop(true);
     } on PostgrestException catch (e) {
-      _showMessage('Unable to book: ${e.message}', error: true);
+      debugPrint('Book ride failed: ${e.message}');
+      _showMessage(
+        'Could not send your booking. Please try again.',
+        error: true,
+      );
     } finally {
       if (mounted) setState(() => _isBooking = false);
     }
@@ -164,9 +169,7 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
 
   void _showMessage(String message, {bool error = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: error ? Nx.red : null),
-    );
+    showAppSnack(context, message, success: !error);
   }
 
   // --------------------------------------------------------------- build

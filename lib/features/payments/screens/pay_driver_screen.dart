@@ -136,8 +136,19 @@ class _PayDriverScreenState extends State<PayDriverScreen> {
       );
       if (!mounted) return;
       setState(() => _done = true);
+      _toast(
+        _method == 'duitnow_qr'
+            ? 'Payment screenshot uploaded successfully.'
+            : 'Marked as paid successfully.',
+      );
     } catch (e) {
-      _toast('Could not mark as paid: $e', error: true);
+      debugPrint('Could not mark as paid: $e');
+      _toast(
+        _method == 'duitnow_qr'
+            ? 'Upload failed. Please try again.'
+            : 'Could not mark as paid. Please try again.',
+        error: true,
+      );
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -145,10 +156,7 @@ class _PayDriverScreenState extends State<PayDriverScreen> {
 
   void _toast(String m, {bool error = false}) {
     if (!mounted) return;
-    if (!error) return nxSuccess(context, m);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(m), backgroundColor: error ? Nx.red : null),
-    );
+    showAppSnack(context, m, success: !error);
   }
 
   String get _rideLine {

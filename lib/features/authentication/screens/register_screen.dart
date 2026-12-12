@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../safety/emergency_contact.dart' show cleanPhone, isValidMyPhone;
 import '../widgets/auth_widgets.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 /// Create student account (UPSI emails only).
 class RegisterScreen extends StatefulWidget {
@@ -140,15 +141,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
       final text = m.contains('already') || m.contains('registered')
           ? 'This email already has an account. Sign in instead.'
           : e.message;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+      showAppSnack(context, text, success: false);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Unable to create account. Check your connection and try again.',
-            ),
-          ),
+        showAppSnack(
+          context,
+          'Unable to create account. Check your connection and try again.',
+          success: false,
         );
       }
     } finally {

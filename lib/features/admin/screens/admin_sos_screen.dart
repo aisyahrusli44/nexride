@@ -198,9 +198,7 @@ class _AdminSosScreenState extends State<AdminSosScreen> {
   Future<void> _handle() async {
     final note = _note.text.trim();
     if (note.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Write a short note first.')),
-      );
+      showAppSnack(context, 'Write a short note first.', success: false);
       return;
     }
     setState(() => _busy = true);
@@ -212,9 +210,12 @@ class _AdminSosScreenState extends State<AdminSosScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _busy = false);
-        ScaffoldMessenger.of(
+        debugPrint('Could not save: $e');
+        showAppSnack(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not save: $e')));
+          'Could not save. Please try again.',
+          success: false,
+        );
       }
     }
   }

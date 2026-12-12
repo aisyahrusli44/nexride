@@ -6,6 +6,7 @@ import '../../../core/theme/nexride_ui.dart';
 import '../services/campus_location_service.dart';
 import '../services/ride_service.dart';
 import '../widgets/location_picker.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 /// Edit a ride you offered (only while it is still "available").
 /// Same layout as Offer a Ride.
@@ -113,7 +114,8 @@ class _EditRideScreenState extends State<EditRideScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
-      _toast('Could not load this ride: $e', error: true);
+      debugPrint('Edit ride load failed: $e');
+      _toast('Could not load this ride. Please try again.', error: true);
     }
   }
 
@@ -192,13 +194,18 @@ class _EditRideScreenState extends State<EditRideScreen> {
   Future<void> _save() async {
     if (_saving) return;
     if (_pickup == null || _destination == null) {
-      return _toast('Choose pickup and destination.');
+      return _toast('Choose pickup and destination.', error: true);
     }
     if (_pickup!['id'].toString() == _destination!['id'].toString()) {
-      return _toast('Pickup and destination must be different places.');
+      return _toast(
+        'Pickup and destination must be different places.',
+        error: true,
+      );
     }
 
-    if (_fare == null || _fare! <= 0) return _toast('Set a fare first.');
+    if (_fare == null || _fare! <= 0) {
+      return _toast('Set a fare first.', error: true);
+    }
 
     final departure = DateTime(
       _date.year,
@@ -208,7 +215,10 @@ class _EditRideScreenState extends State<EditRideScreen> {
       _time.minute,
     );
     if (!departure.isAfter(DateTime.now().add(const Duration(minutes: 15)))) {
-      return _toast('Departure must be at least 15 minutes from now.');
+      return _toast(
+        'Departure must be at least 15 minutes from now.',
+        error: true,
+      );
     }
 
     setState(() => _saving = true);
@@ -233,12 +243,13 @@ class _EditRideScreenState extends State<EditRideScreen> {
           })
           .eq('id', widget.ride['id']);
       if (!mounted) return;
-      _toast('Ride updated. Your passengers have been told.');
+      _toast('Ride updated successfully. Your passengers have been told.');
       Navigator.of(context).pop(true);
     } on PostgrestException catch (e) {
       _toast(e.message, error: true);
     } catch (e) {
-      _toast('Could not save: $e', error: true);
+      debugPrint('Edit ride save failed: $e');
+      _toast('Could not update the ride. Please try again.', error: true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -246,9 +257,7 @@ class _EditRideScreenState extends State<EditRideScreen> {
 
   void _toast(String m, {bool error = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(m), backgroundColor: error ? Nx.red : null),
-    );
+    showAppSnack(context, m, success: !error);
   }
 
   // --------------------------------------------------------------- build

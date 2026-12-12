@@ -50,6 +50,11 @@ class _BusyPlacesCardState extends State<BusyPlacesCard> {
   @override
   void initState() {
     super.initState();
+    final c = AdminSession.instance.cache['busyPlaces'];
+    if (c is List<_Hotspot>) {
+      _spots = c;
+      _loading = false;
+    }
     _load();
   }
 
@@ -77,6 +82,8 @@ class _BusyPlacesCardState extends State<BusyPlacesCard> {
       }
       _spots = byPlace.values.toList()
         ..sort((a, b) => b.requests.compareTo(a.requests));
+      _error = null;
+      AdminSession.instance.cache['busyPlaces'] = _spots;
     } catch (e) {
       _error = 'Could not load busy places. ${wErrorText(e)}';
     }

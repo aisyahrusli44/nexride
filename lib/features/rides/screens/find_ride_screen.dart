@@ -6,6 +6,7 @@ import '../../../core/widgets/nx_icons.dart';
 import '../../intelligent_features/smart_matching/smart_matching_service.dart';
 import '../widgets/location_picker.dart';
 import 'ride_results_screen.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 class FindRideScreen extends StatefulWidget {
   const FindRideScreen({super.key, this.pickupLocation, this.destination});
@@ -274,9 +275,7 @@ class _FindRideScreenState extends State<FindRideScreen> {
 
   void _showMessage(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    showAppSnack(context, message, success: false); // only errors use this
   }
 
   // --------------------------------------------------------------- build

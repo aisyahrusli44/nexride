@@ -7,6 +7,7 @@ import '../../verification/services/verification_service.dart'
     show vehicleOwnerAdminLabel;
 import '../services/admin_service.dart';
 import '../widgets/admin_widgets.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 // ===========================================================================
 // Driver verifications list
@@ -45,9 +46,12 @@ class _AdminDriversScreenState extends State<AdminDriversScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        debugPrint('Could not load: $e');
+        showAppSnack(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not load: $e')));
+          'Could not load. Please try again.',
+          success: false,
+        );
       }
     }
     if (mounted) setState(() => _loading = false);
@@ -356,7 +360,8 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
       await _service.reviewVerification(v['id'].toString(), approve: true);
       if (mounted) setState(() => _decided = 'approved');
     } catch (e) {
-      _toast('Could not approve: $e');
+      debugPrint('Could not approve: $e');
+      _toast('Could not approve. Please try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -382,7 +387,8 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
       );
       if (mounted) setState(() => _decided = 'rejected');
     } catch (e) {
-      _toast('Could not reject: $e');
+      debugPrint('Could not reject: $e');
+      _toast('Could not reject. Please try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -390,7 +396,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
 
   void _toast(String m) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+    showAppSnack(context, m, success: false); // only problems use this
   }
 
   bool _isPdf(String key) => (_field(key) ?? '').toLowerCase().endsWith('.pdf');

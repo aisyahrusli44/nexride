@@ -6,9 +6,7 @@ import '../../../core/widgets/nx_icons.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../rides/screens/find_ride_screen.dart';
 import 'weather_intelligence_service.dart';
-
-/// Background look. Picked in this order: rain → night → sunset → cloudy → sunny.
-enum Wx { sunny, cloudy, rainy, sunset, night }
+import 'weather_look.dart';
 
 /// Today's weather for KSAS / KSAJS with "Should I ride?" advice.
 class WeatherIntelligenceScreen extends StatefulWidget {
@@ -87,10 +85,6 @@ class _WeatherIntelligenceScreenState extends State<WeatherIntelligenceScreen> {
   DateTime? _t(Map<String, dynamic> h) =>
       DateTime.tryParse(h['time']?.toString() ?? '');
 
-  static bool _rainCode(int c) =>
-      (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || (c >= 95 && c <= 99);
-  static bool _cloudCode(int c) => c == 2 || c == 3 || c == 45 || c == 48;
-
   /// Highest rain chance in the next [hours] hours.
   int _rainChanceNext(int hours) {
     final now = DateTime.now();
@@ -108,52 +102,22 @@ class _WeatherIntelligenceScreenState extends State<WeatherIntelligenceScreen> {
     return best;
   }
 
-  static bool _isNight(int hour, int minute) {
-    final m = hour * 60 + minute;
-    return m >= 19 * 60 + 45 || m < 6 * 60 + 45;
-  }
-
-  static bool _isSunset(int hour, int minute) {
-    final m = hour * 60 + minute;
-    return m >= 18 * 60 + 30 && m < 19 * 60 + 45;
-  }
-
+  /// Current look from Google's condition type, isDaytime and uvIndex.
   Wx get _now {
     if (_preview != null) return _preview!;
-    final code = (_data['weather_code'] as num?)?.toInt() ?? -1;
-    final t = DateTime.now();
-    if (_data['is_rainy'] == true) return Wx.rainy;
-    if (_isNight(t.hour, t.minute)) return Wx.night;
-    if (_isSunset(t.hour, t.minute)) return Wx.sunset;
-    if (_cloudCode(code)) return Wx.cloudy;
-    return Wx.sunny;
+    return weatherImageFor(
+      _data['condition_type']?.toString(),
+      _data['is_daytime'] is bool ? _data['is_daytime'] as bool : null,
+      _data['uv_index'] as num?,
+    );
   }
 
   String get _label {
-    if (_preview != null) {
-      return const {
-        Wx.sunny: 'Sunny',
-        Wx.cloudy: 'Cloudy',
-        Wx.rainy: 'Light rain',
-        Wx.sunset: 'Clear evening',
-        Wx.night: 'Clear night',
-      }[_preview]!;
-    }
-    final d = _data['weather_description']?.toString() ?? '';
-    final t = DateTime.now();
-    if (_now == Wx.night && (d == 'Clear sky' || d == 'Mainly clear')) {
-      return 'Clear night';
-    }
-    if (_now == Wx.sunset && (d == 'Clear sky' || d == 'Mainly clear')) {
-      return 'Clear evening';
-    }
-    if (d == 'Clear sky' || d == 'Mainly clear') {
-      return t.hour < 17 ? 'Sunny' : 'Clear';
-    }
+    if (_preview != null) return _preview!.label;
     // Google's own wording, e.g. "Light rain showers".
     final g = _data['condition_text']?.toString().trim() ?? '';
     if (g.isNotEmpty) return g[0].toUpperCase() + g.substring(1);
-    return d.isEmpty ? '-' : d;
+    return _now.label;
   }
 
   String _hhmm(DateTime t) {
@@ -182,7 +146,8 @@ class _WeatherIntelligenceScreenState extends State<WeatherIntelligenceScreen> {
             t.hour < to;
       }).toList();
       if (hs.isEmpty) {
-        out.add((name, name == 'Night' ? Wx.night : Wx.sunny, null, '-', 0));
+        final look = name == 'Night' ? Wx.night : Wx.clear;
+        out.add((name, look, null, '-', 0));
         continue;
       }
       final temps = hs
@@ -195,31 +160,17 @@ class _WeatherIntelligenceScreenState extends State<WeatherIntelligenceScreen> {
       final rain = hs
           .map((h) => (h['precipitation_probability'] as num?)?.toInt() ?? 0)
           .reduce((a, b) => a > b ? a : b);
-      final codes = hs
-          .map((h) => (h['weather_code'] as num?)?.toInt() ?? 0)
-          .toList();
-      final rainy =
-          rain >= 60 || codes.where(_rainCode).length * 2 >= codes.length;
-      final cloudy = codes.where(_cloudCode).length * 2 >= codes.length;
-
-      final Wx look;
-      final String text;
-      if (rainy) {
-        look = Wx.rainy;
-        text = codes.any((c) => c >= 95) ? 'Storm' : 'Rain';
-      } else if (name == 'Night') {
-        look = Wx.night;
-        text = cloudy ? 'Cloudy' : 'Clear';
-      } else if (name == 'Evening') {
-        look = Wx.sunset;
-        text = cloudy ? 'Cloudy' : 'Clear';
-      } else if (cloudy) {
-        look = Wx.cloudy;
-        text = 'Cloudy';
-      } else {
-        look = Wx.sunny;
-        text = 'Sunny';
+      // Each hour through weatherImageFor(); the block shows its worst look.
+      var look = Wx.night;
+      for (final h in hs) {
+        final w = weatherImageFor(
+          h['type']?.toString(),
+          h['is_day'] is bool ? h['is_day'] as bool : null,
+          h['uv'] as num?,
+        );
+        if (w.severity > look.severity) look = w;
       }
+      final text = look.label;
       out.add((name, look, temp, text, rain));
     }
     return out;
@@ -227,43 +178,16 @@ class _WeatherIntelligenceScreenState extends State<WeatherIntelligenceScreen> {
 
   // ------------------------------------------------------------ advice
 
-  (String, String, Color, Color) get _verdict => switch (_now) {
-    Wx.sunny => (
-      'Better to ride today',
-      'Very hot outside. Share a ride instead of walking.',
-      Nx.amberSoft,
-      const Color(0xFF713F12),
-    ),
-    Wx.cloudy => (
-      'Ride recommended later',
-      'Rain may start this evening.',
-      Nx.blueSoft,
-      const Color(0xFF1E3A8A),
-    ),
-    Wx.rainy => (
-      "Don't walk, book a ride",
-      'It is raining now at $_campus.',
-      Nx.blueSoft,
-      const Color(0xFF1E3A8A),
-    ),
-    Wx.sunset => (
-      'Busy evening ahead',
-      'Many students travel 5–7 PM. Book early.',
-      Nx.orangeSoft,
-      const Color(0xFF7C2D12),
-    ),
-    Wx.night => (
-      'Ride safely tonight',
-      'Use a verified driver and share your trip.',
-      Nx.purpleSoft,
-      Nx.purpleDark,
-    ),
-  };
+  (String, String, Color, Color) get _verdict {
+    final (title, text) = _now.verdict(_campus);
+    final (bg, fg) = _now.verdictColors;
+    return (title, text, bg, fg);
+  }
 
   /// Smart tips: a rain warning first when rain is likely soon.
   List<(String, String)> get _tips {
     final base = _baseTips;
-    if (_now != Wx.rainy && _rainChanceNext(3) >= 60) {
+    if (!_now.wet && _rainChanceNext(3) >= 60) {
       return [
         (
           'Rain expected, leave earlier',
@@ -275,73 +199,9 @@ class _WeatherIntelligenceScreenState extends State<WeatherIntelligenceScreen> {
     return base;
   }
 
-  List<(String, String)> get _baseTips => switch (_now) {
-    Wx.sunny => const [
-      (
-        'Stay hydrated',
-        'Bring water and a cap if you walk to your pickup point.',
-      ),
-      (
-        'Wait in the shade',
-        'Tell your driver you are waiting under a shelter nearby.',
-      ),
-      (
-        'Share instead of walking',
-        'Short trips in the midday heat are tiring. Book a ride.',
-      ),
-    ],
-    Wx.cloudy => const [
-      ('Bring an umbrella', 'Rain may start later today.'),
-      (
-        'Plan your ride back early',
-        'Book your return trip before 5 PM to avoid the rain rush.',
-      ),
-      ('Check before you leave', 'Open this page again before heading out.'),
-    ],
-    Wx.rainy => const [
-      (
-        'Wait under shelter',
-        'Choose a covered pickup point and message your driver the exact spot.',
-      ),
-      (
-        'Allow 10 extra minutes',
-        'Roads are slippery and drivers will go slower.',
-      ),
-      ('Keep your phone dry', 'You will need it to contact your driver.'),
-    ],
-    Wx.sunset => const [
-      (
-        'Book 30 minutes early',
-        'Evenings are the busiest time between campuses.',
-      ),
-      (
-        'Offer your empty seats',
-        'Demand is high now. Drivers can help more students.',
-      ),
-      (
-        'Share your trip after dark',
-        'Let your emergency contact follow your ride.',
-      ),
-    ],
-    Wx.night => const [
-      (
-        'Choose a verified driver',
-        'Look for the Verified driver badge before booking.',
-      ),
-      ('Share your trip', 'Send your trip to your emergency contact.'),
-      (
-        'Wait in a well-lit area',
-        'Pick a bright, busy pickup point like the main gate.',
-      ),
-    ],
-  };
+  List<(String, String)> get _baseTips => _now.tips;
 
-  (Color, Color) get _tipTint => switch (_now) {
-    Wx.sunny => (Nx.amberSoft, Nx.amber),
-    Wx.cloudy || Wx.rainy => (Nx.blueSoft, Nx.blue),
-    Wx.sunset => (Nx.orangeSoft, Nx.orange),
-    Wx.night => (Nx.purpleSoft, Nx.purple),
-  };
+  (Color, Color) get _tipTint => _now.tipColors;
 
   // ------------------------------------------------------------ build
 
@@ -395,7 +255,7 @@ class _WeatherIntelligenceScreenState extends State<WeatherIntelligenceScreen> {
         height: 330,
         child: Stack(
           children: [
-            Positioned.fill(child: WxBackground(look: _now, iconSize: 150)),
+            Positioned.fill(child: WxBackground(look: _now)),
             const Positioned.fill(
               child: DecoratedBox(
                 decoration: BoxDecoration(
@@ -777,11 +637,7 @@ class _WeatherIntelligenceScreenState extends State<WeatherIntelligenceScreen> {
                   children: [
                     for (final w in [null, ...Wx.values])
                       ChoiceChip(
-                        label: Text(
-                          w == null
-                              ? 'Live'
-                              : '${w.name[0].toUpperCase()}${w.name.substring(1)}',
-                        ),
+                        label: Text(w == null ? 'Live' : w.label),
                         selected: _preview == w,
                         onSelected: (_) => setState(() => _preview = w),
                         selectedColor: Nx.purpleSoft,
@@ -822,10 +678,7 @@ class _WeatherIntelligenceScreenState extends State<WeatherIntelligenceScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            height: 74,
-            child: WxBackground(look: look, iconSize: 34, centred: true),
-          ),
+          SizedBox(height: 74, child: WxBackground(look: look, small: true)),
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 8, 6, 10),
             child: Column(
@@ -896,68 +749,4 @@ class _WeatherIntelligenceScreenState extends State<WeatherIntelligenceScreen> {
       ],
     ),
   );
-}
-
-/// Sky colours + big icon for each weather look. Used on the hero and the day tiles.
-class WxBackground extends StatelessWidget {
-  const WxBackground({
-    super.key,
-    required this.look,
-    this.iconSize = 120,
-    this.centred = false,
-  });
-
-  final Wx look;
-  final double iconSize;
-  final bool centred;
-
-  static const _skies = {
-    Wx.sunny: [Color(0xFF0EA5E9), Color(0xFF7DD3FC), Color(0xFFFDE68A)],
-    Wx.cloudy: [Color(0xFF475569), Color(0xFF94A3B8), Color(0xFFCBD5E1)],
-    Wx.rainy: [Color(0xFF1E293B), Color(0xFF334155), Color(0xFF4B6382)],
-    Wx.sunset: [Color(0xFF6D28D9), Color(0xFFDB2777), Color(0xFFF97316)],
-    Wx.night: [Color(0xFF0B1026), Color(0xFF1E1B4B), Color(0xFF3730A3)],
-  };
-
-  static const _icons = {
-    Wx.sunny: Icons.wb_sunny_rounded,
-    Wx.cloudy: Icons.cloud_rounded,
-    Wx.rainy: Icons.thunderstorm_rounded,
-    Wx.sunset: Icons.wb_twilight_rounded,
-    Wx.night: Icons.nightlight_round,
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final icon = Icon(
-      _icons[look],
-      size: iconSize,
-      color: look == Wx.sunny
-          ? const Color(0xFFFDE047)
-          : Colors.white.withValues(alpha: centred ? 0.9 : 0.35),
-    );
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: _skies[look]!,
-            ),
-          ),
-        ),
-        // Photo from assets/images/weather/. If it is missing, the sky colour + icon shows instead.
-        Image.asset(
-          'assets/images/weather/weather_${look.name}.png',
-          cacheWidth: centred ? 300 : 1080,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => centred
-              ? Center(child: icon)
-              : Stack(children: [Positioned(right: -10, top: 70, child: icon)]),
-        ),
-      ],
-    );
-  }
 }

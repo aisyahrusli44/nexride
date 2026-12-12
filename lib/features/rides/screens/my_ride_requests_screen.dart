@@ -5,6 +5,7 @@ import '../../../core/theme/nexride_ui.dart';
 import '../../navigation/widgets/activity_widgets.dart';
 import '../widgets/location_picker.dart';
 import 'post_ride_request_screen.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 /// Rider: ride requests I posted for drivers to see.
 class MyRideRequestsScreen extends StatefulWidget {
@@ -92,11 +93,15 @@ class _MyRideRequestsScreenState extends State<MyRideRequestsScreen> {
           .eq('id', id)
           .eq('status', 'open');
       await _load();
+      if (mounted) showAppSnack(context, 'Request cancelled.');
     } catch (e) {
+      debugPrint('Cancel ride request failed: $e');
       if (mounted) {
-        ScaffoldMessenger.of(
+        showAppSnack(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not cancel: $e')));
+          'Could not cancel. Please try again.',
+          success: false,
+        );
       }
     } finally {
       if (mounted) setState(() => _cancelling.remove(id));

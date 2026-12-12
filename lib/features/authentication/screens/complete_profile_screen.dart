@@ -95,7 +95,8 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
             children: [
               const AuthHero(
                 title: 'Almost there',
-                subtitle: 'Add your name and phone so drivers and passengers '
+                subtitle:
+                    'Add your name and phone so drivers and passengers '
                     'can reach you.',
               ),
               Transform.translate(

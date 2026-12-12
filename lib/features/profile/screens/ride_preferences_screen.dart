@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
 import '../../safety/emergency_contact.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 /// Gender (locks once saved), women-only defaults, emergency contact.
 class RidePreferencesScreen extends StatefulWidget {
@@ -55,9 +56,8 @@ class _RidePreferencesScreenState extends State<RidePreferencesScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
-      _toast(
-        'Could not load preferences. Did you run the preferences SQL? ($e)',
-      );
+      debugPrint('Load preferences failed: $e');
+      _toast('Could not load preferences. Please try again.');
     }
   }
 
@@ -88,8 +88,10 @@ class _RidePreferencesScreenState extends State<RidePreferencesScreen> {
           .update({'gender': _pick, 'gender_locked': true})
           .eq('id', _me);
       await _load();
+      _toast('Preferences saved successfully.', success: true);
     } on PostgrestException catch (e) {
-      _toast('Could not save: ${e.message}');
+      debugPrint('Save gender failed: ${e.message}');
+      _toast('Could not save. Please try again.');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -104,10 +106,12 @@ class _RidePreferencesScreenState extends State<RidePreferencesScreen> {
     setState(() {});
     try {
       await _supabase.from('profiles').update({column: value}).eq('id', _me);
+      _toast('Preferences saved successfully.', success: true);
     } catch (e) {
       apply(!value);
       if (mounted) setState(() {});
-      _toast('Could not save: $e');
+      debugPrint('Could not save: $e');
+      _toast('Could not save. Please try again.');
     }
   }
 
@@ -118,9 +122,9 @@ class _RidePreferencesScreenState extends State<RidePreferencesScreen> {
     await _load();
   }
 
-  void _toast(String m) {
+  void _toast(String m, {bool success = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+    showAppSnack(context, m, success: success);
   }
 
   @override

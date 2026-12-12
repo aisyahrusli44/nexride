@@ -151,11 +151,11 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       await _loadBookings();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Unable to cancel booking: $error'),
-          backgroundColor: Nx.red,
-        ),
+      debugPrint('Cancel booking failed: $error');
+      showAppSnack(
+        context,
+        'Unable to cancel booking. Please try again.',
+        success: false,
       );
     } finally {
       if (mounted) setState(() => _processing.remove(bookingId));

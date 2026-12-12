@@ -27,6 +27,7 @@ class _DriversPageState extends State<DriversPage> {
   late final _search = TextEditingController(text: widget.query ?? '');
   final Map<String, List<Map<String, dynamic>>> _data = {};
   bool _loading = true;
+  bool _refreshing = false;
   int _tab = 0;
   int _page = 0;
   Map<String, dynamic>? _selected;
@@ -36,7 +37,14 @@ class _DriversPageState extends State<DriversPage> {
   @override
   void initState() {
     super.initState();
-    _load(selectFirst: true);
+    final c = _session.cache['drivers'];
+    if (c is Map<String, List<Map<String, dynamic>>> && widget.query == null) {
+      _data.addAll(c);
+      _loading = false;
+      _refreshing = true;
+      _selected = _rows().firstOrNull;
+    }
+    _load(selectFirst: _selected == null);
   }
 
   @override
@@ -53,6 +61,7 @@ class _DriversPageState extends State<DriversPage> {
       for (var i = 0; i < _statuses.length; i++) {
         _data[_statuses[i]] = r[i];
       }
+      _session.cache['drivers'] = Map.of(_data);
       // With a search from the top bar, open the tab that has a match.
       if (selectFirst && _search.text.isNotEmpty && _rows().isEmpty) {
         for (var i = 0; i < _statuses.length; i++) {
@@ -70,7 +79,12 @@ class _DriversPageState extends State<DriversPage> {
     if (!mounted) return;
     setState(() {
       _loading = false;
-      if (selectFirst) _selected = _rows().firstOrNull;
+      _refreshing = false;
+      if (selectFirst) {
+        _selected = _rows().firstOrNull;
+      } else {
+        _reselect();
+      }
     });
   }
 
@@ -118,12 +132,8 @@ class _DriversPageState extends State<DriversPage> {
     final pageRows = wPage(rows, _page, _pageSize);
     return AdminPage(
       route: AdminRoutes.drivers,
+      refreshing: _refreshing,
       crumbs: const [Crumb('Manage'), Crumb('Driver verifications')],
-      onSearch: (q) => setState(() {
-        _search.text = q;
-        _page = 0;
-        _reselect();
-      }),
       children: [
         WPageHeader(
           title: 'Driver verifications',

@@ -160,7 +160,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
     if (result != null && mounted) {
       await _load();
-      if (mounted) nxSuccess(context, 'Profile updated.');
+      if (mounted) nxSuccess(context, 'Profile updated successfully.');
     }
   }
 

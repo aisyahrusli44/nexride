@@ -333,12 +333,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Could not load dashboard. Did you run admin.sql? ($e)',
-            ),
-          ),
+        debugPrint('Could not load dashboard: $e');
+        showAppSnack(
+          context,
+          'Could not load dashboard. Please try again.',
+          success: false,
         );
       }
     }

@@ -139,7 +139,8 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
-      _showMessage('Could not load your vehicles: $e');
+      debugPrint('Load vehicles failed: $e');
+      _showMessage('Could not load your vehicles. Please try again.');
     }
   }
 
@@ -298,7 +299,8 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
     } on PostgrestException catch (e) {
       _showMessage(e.message);
     } catch (e) {
-      _showMessage('Could not publish: $e');
+      debugPrint('Publish ride failed: $e');
+      _showMessage('Could not publish the ride. Please try again.');
     } finally {
       if (mounted) setState(() => _publishing = false);
     }
@@ -306,9 +308,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
 
   void _showMessage(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    showAppSnack(context, message, success: false); // only errors use this
   }
 
   // --------------------------------------------------------------- build

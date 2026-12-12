@@ -7,6 +7,7 @@ import '../../rides/widgets/location_picker.dart';
 import '../services/verification_service.dart';
 import '../widgets/verification_widgets.dart';
 import 'verify_status_screen.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 // ===========================================================================
 // 0. Become a Driver (intro)
@@ -278,9 +279,7 @@ class _VerifyLicenceScreenState extends State<VerifyLicenceScreen> {
       error = 'Your licence has expired.';
     }
     if (error != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error)));
+      showAppSnack(context, error, success: false);
       return;
     }
     Navigator.of(
@@ -514,9 +513,7 @@ class _VerifyVehicleScreenState extends State<VerifyVehicleScreen> {
       error = "Upload the car's grant (geran).";
     }
     if (error != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(backgroundColor: Nx.red, content: Text(error)));
+      showAppSnack(context, error, success: false);
       return;
     }
     Navigator.of(
@@ -821,6 +818,7 @@ class _VerifyReviewScreenState extends State<VerifyReviewScreen> {
     try {
       await VerificationService().submit(d);
       if (!mounted) return;
+      showAppSnack(context, 'Documents uploaded successfully.');
       // Clear the 3 steps and show the status screen.
       Navigator.of(context).popUntil((r) => r.isFirst);
       Navigator.of(
@@ -829,8 +827,11 @@ class _VerifyReviewScreenState extends State<VerifyReviewScreen> {
     } catch (e) {
       if (!mounted) return;
       // Our own checks (ArgumentError) already read well; show them as-is.
-      final msg = e is ArgumentError ? '${e.message}' : 'Could not submit: $e';
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      debugPrint('Submit verification failed: $e');
+      final msg = e is ArgumentError
+          ? '${e.message}'
+          : 'Could not submit. Please try again.';
+      showAppSnack(context, msg, success: false);
     } finally {
       if (mounted) setState(() => _sending = false);
     }

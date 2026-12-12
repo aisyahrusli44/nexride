@@ -9,6 +9,7 @@ import '../../../core/widgets/nx_snackbar.dart';
 import '../screens/complete_profile_screen.dart';
 import '../screens/forgot_password_screen.dart';
 import '../services/google_auth_service.dart';
+import '../services/remember_me.dart';
 import 'auth_widgets.dart';
 
 /// Email + password sign in.
@@ -28,6 +29,25 @@ class _LoginFormState extends State<LoginForm> {
   final _passwordController = TextEditingController();
   bool _isLoading = false;
   bool _googleLoading = false;
+  bool _remember = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRemember();
+  }
+
+  Future<void> _loadRemember() async {
+    final on = await RememberMe.enabled();
+    final email = on ? await RememberMe.savedEmail() : null;
+    if (!mounted) return;
+    setState(() {
+      _remember = on;
+      if (email != null && _emailController.text.isEmpty) {
+        _emailController.text = email;
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -111,6 +131,7 @@ class _LoginFormState extends State<LoginForm> {
         } catch (_) {}
       }
 
+      await RememberMe.save(remember: _remember, email: _emailController.text);
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute<void>(
@@ -136,6 +157,11 @@ class _LoginFormState extends State<LoginForm> {
     try {
       final outcome = await GoogleAuthService.instance.signIn();
       if (!mounted || outcome == GoogleSignInOutcome.cancelled) return;
+      await RememberMe.save(
+        remember: _remember,
+        email: Supabase.instance.client.auth.currentUser?.email,
+      );
+      if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute<void>(
           builder: (_) => outcome == GoogleSignInOutcome.completeProfile
@@ -223,6 +249,50 @@ class _LoginFormState extends State<LoginForm> {
     );
   }
 
+  Widget _rememberRow() {
+    return MergeSemantics(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => setState(() => _remember = !_remember),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: Checkbox(
+                value: _remember,
+                activeColor: Nx.purple,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+                onChanged: (v) => setState(() => _remember = v ?? true),
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Remember me',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: Nx.ink,
+                    ),
+                  ),
+                  Text(
+                    'Stay signed in on this phone',
+                    style: TextStyle(fontSize: 12, color: Nx.muted),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final admin = widget.adminMode;
@@ -278,7 +348,9 @@ class _LoginFormState extends State<LoginForm> {
                 child: const Text('Forgot password?'),
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 10),
+            _rememberRow(),
+            const SizedBox(height: 14),
             SizedBox(
               height: 52,
               child: ElevatedButton(

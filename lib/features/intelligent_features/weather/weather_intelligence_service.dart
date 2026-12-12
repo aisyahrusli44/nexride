@@ -21,7 +21,7 @@ class WeatherIntelligenceService {
   WeatherIntelligenceService();
 
   static const _maxAge = Duration(minutes: 15);
-  static const _prefsKey = 'weather_cache_v2';
+  static const _prefsKey = 'weather_cache_v3';
   static const _channel = MethodChannel('nexride/google_key');
   static const _base = 'https://weather.googleapis.com/v1';
 
@@ -163,6 +163,7 @@ class WeatherIntelligenceService {
           'wind_kmh': n(m(m(c['wind'])['speed'])['value']),
           'rain_pct': n(m(m(c['precipitation'])['probability'])['percent']),
           'rain_mm': n(m(m(c['precipitation'])['qpf'])['quantity']),
+          'uv': n(c['uvIndex']),
         },
         'hours': [
           for (final x in (h['forecastHours'] as List? ?? const []))
@@ -170,6 +171,8 @@ class WeatherIntelligenceService {
               {
                 'time': m(x['interval'])['startTime'],
                 'type': m(x['weatherCondition'])['type'],
+                'is_day': x['isDaytime'],
+                'uv': n(x['uvIndex']),
                 'temp': n(m(x['temperature'])['degrees']),
                 'rain_pct': n(
                   m(m(x['precipitation'])['probability'])['percent'],
@@ -224,6 +227,10 @@ class WeatherIntelligenceService {
           'precipitation_probability': (h['rain_pct'] as num?)?.toInt() ?? 0,
           'weather_code': googleToWmo(h['type']?.toString()),
           'precipitation': (h['rain_mm'] as num?)?.toDouble() ?? 0,
+          // Raw Google values for weatherImageFor().
+          'type': h['type']?.toString(),
+          'is_day': h['is_day'] is bool ? h['is_day'] : null,
+          'uv': (h['uv'] as num?)?.toDouble(),
         });
       }
 
@@ -247,6 +254,10 @@ class WeatherIntelligenceService {
         'weather_description': _describeWeather(code),
         'condition_text': text.isEmpty ? _describeWeather(code) : text,
         'rain_chance': rainPct,
+        // Raw Google values for weatherImageFor().
+        'condition_type': current['type']?.toString(),
+        'is_daytime': current['is_day'] is bool ? current['is_day'] : null,
+        'uv_index': (current['uv'] as num?)?.toDouble(),
         'hourly_forecast': hourlyForecast,
         'is_rainy': isRainy,
         'advice': _makeAdvice(

@@ -23,10 +23,17 @@ class _SosListPageState extends State<SosListPage> {
   final Map<String, List<Map<String, dynamic>>> _data = {};
   int _tab = 0;
   bool _loading = true;
+  bool _refreshing = false;
 
   @override
   void initState() {
     super.initState();
+    final c = _session.cache['sosList'];
+    if (c is Map<String, List<Map<String, dynamic>>>) {
+      _data.addAll(c);
+      _loading = false;
+      _refreshing = true;
+    }
     _load();
   }
 
@@ -35,12 +42,18 @@ class _SosListPageState extends State<SosListPage> {
       for (final st in _statuses) {
         _data[st] = await _session.service.listSos(status: st);
       }
+      _session.cache['sosList'] = Map.of(_data);
     } catch (e) {
       if (mounted) {
         wError(context, 'Could not load SOS alerts. ${wErrorText(e)}');
       }
     }
-    if (mounted) setState(() => _loading = false);
+    if (mounted) {
+      setState(() {
+        _loading = false;
+        _refreshing = false;
+      });
+    }
   }
 
   @override
@@ -50,6 +63,7 @@ class _SosListPageState extends State<SosListPage> {
     final isActive = _tab == 0;
     return AdminPage(
       route: AdminRoutes.sosList,
+      refreshing: _refreshing,
       crumbs: const [Crumb('Manage'), Crumb('SOS alerts')],
       children: [
         WPageHeader(

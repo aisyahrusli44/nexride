@@ -42,6 +42,7 @@ class _PlacesPageState extends State<PlacesPage> {
   final _formKey = GlobalKey<_PlaceFormState>();
   List<Map<String, dynamic>> _all = [];
   bool _loading = true;
+  bool _refreshing = false;
   int _tab = 0; // 0 = all, then _areas
   int _page = 0;
   Map<String, dynamic>? _editing;
@@ -51,6 +52,12 @@ class _PlacesPageState extends State<PlacesPage> {
   @override
   void initState() {
     super.initState();
+    final c = _session.cache['places'];
+    if (c is List<Map<String, dynamic>>) {
+      _all = c;
+      _loading = false;
+      _refreshing = true;
+    }
     _load();
   }
 
@@ -63,10 +70,16 @@ class _PlacesPageState extends State<PlacesPage> {
   Future<void> _load() async {
     try {
       _all = await _session.service.locations();
+      _session.cache['places'] = _all;
     } catch (e) {
       if (mounted) wError(context, 'Could not load places. ${wErrorText(e)}');
     }
-    if (mounted) setState(() => _loading = false);
+    if (mounted) {
+      setState(() {
+        _loading = false;
+        _refreshing = false;
+      });
+    }
   }
 
   void _edit(Map<String, dynamic>? place) {
@@ -130,6 +143,7 @@ class _PlacesPageState extends State<PlacesPage> {
 
     return AdminPage(
       route: AdminRoutes.places,
+      refreshing: _refreshing,
       crumbs: const [Crumb('Settings'), Crumb('Pickup locations')],
       children: [
         WPageHeader(

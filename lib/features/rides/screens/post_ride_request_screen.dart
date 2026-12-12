@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../widgets/location_picker.dart';
 import 'find_ride_screen.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 /// Rider posts "I need a ride around this time". Drivers see it, and it
 /// counts toward the Smart demand alert for that pickup place.
@@ -128,8 +129,10 @@ class _PostRideRequestScreenState extends State<PostRideRequestScreen> {
           .single();
       if (!mounted) return;
       setState(() => _postedId = row['id'].toString());
+      _showMessage('Ride request posted successfully.', success: true);
     } on PostgrestException catch (e) {
-      _showMessage('Could not post request: ${e.message}');
+      debugPrint('Post ride request failed: ${e.message}');
+      _showMessage('Could not post your request. Please try again.');
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -145,17 +148,16 @@ class _PostRideRequestScreenState extends State<PostRideRequestScreen> {
           .eq('id', id);
       if (!mounted) return;
       setState(() => _postedId = null);
-      _showMessage('Request cancelled.');
+      _showMessage('Request cancelled.', success: true);
     } catch (e) {
-      _showMessage('Could not cancel: $e');
+      debugPrint('Cancel ride request failed: $e');
+      _showMessage('Could not cancel. Please try again.');
     }
   }
 
-  void _showMessage(String message) {
+  void _showMessage(String message, {bool success = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    showAppSnack(context, message, success: success);
   }
 
   @override

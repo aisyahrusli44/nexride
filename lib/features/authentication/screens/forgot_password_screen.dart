@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_dimensions.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 // ============================================================
 // FORGOT PASSWORD SCREEN
@@ -87,18 +88,19 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     } on AuthException catch (error) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Unable to request a password reset: ${error.message}'),
-        ),
+      debugPrint('Password reset request failed: ${error.message}');
+      showAppSnack(
+        context,
+        'Unable to request a password reset. Please try again.',
+        success: false,
       );
     } catch (error) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Something went wrong. Please try again.'),
-        ),
+      showAppSnack(
+        context,
+        'Something went wrong. Please try again.',
+        success: false,
       );
 
       debugPrint('Password reset error: $error');

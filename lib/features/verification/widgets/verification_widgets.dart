@@ -146,11 +146,10 @@ class UploadTile extends StatelessWidget {
 
   void _tooBig(BuildContext context, String what) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: Nx.red,
-        content: Text('That $what is over 5 MB. Try another one.'),
-      ),
+    showAppSnack(
+      context,
+      'That $what is over 5 MB. Try another one.',
+      success: false,
     );
   }
 
@@ -466,11 +465,11 @@ class _FacePhotoCardState extends State<FacePhotoCard> {
         fileName: 'face_photo.jpg',
       );
       widget.onUploaded(url);
-      if (mounted) nxSuccess(context, 'Face photo uploaded.');
+      if (mounted) nxSuccess(context, 'Face photo uploaded successfully.');
     } catch (e) {
       debugPrint('Face photo: $e');
       if (mounted) {
-        nxError(context, 'Could not upload the photo. Please try again.');
+        nxError(context, 'Upload failed. Please try again.');
       }
     } finally {
       if (mounted) setState(() => _uploading = false);

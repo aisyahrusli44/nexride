@@ -10,6 +10,7 @@ import '../../../core/config/cloudinary_config.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/text_format.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 class EditProfileScreen extends StatefulWidget {
   final String currentName;
@@ -76,10 +77,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Unable to select the photo. Please try again.'),
-        ),
+      showAppSnack(
+        context,
+        'Unable to select the photo. Please try again.',
+        success: false,
       );
     }
   }
@@ -133,9 +134,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final user = _supabase.auth.currentUser;
 
     if (user == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Please log in again.')));
+      showAppSnack(context, 'Please log in again.', success: false);
       return;
     }
 
@@ -177,14 +176,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            _isUploadingImage
-                ? 'Unable to upload the photo. Please try again.'
-                : 'Unable to save profile. Please try again.',
-          ),
-        ),
+      showAppSnack(
+        context,
+        _isUploadingImage
+            ? 'Upload failed. Please try again.'
+            : 'Unable to save profile. Please try again.',
+        success: false,
       );
 
       debugPrint('Profile save error: $e');

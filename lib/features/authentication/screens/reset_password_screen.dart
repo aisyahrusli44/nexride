@@ -5,6 +5,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_dimensions.dart';
 import '../../../core/theme/app_text_styles.dart';
 import 'login_screen.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 // ============================================================
 // RESET PASSWORD SCREEN
@@ -146,16 +147,19 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
     } on AuthException catch (error) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Unable to update password: ${error.message}')),
+      debugPrint('Update password failed: ${error.message}');
+      showAppSnack(
+        context,
+        'Unable to update password. Please try again.',
+        success: false,
       );
     } catch (error) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Something went wrong. Please try again.'),
-        ),
+      showAppSnack(
+        context,
+        'Something went wrong. Please try again.',
+        success: false,
       );
 
       debugPrint('Reset password error: $error');

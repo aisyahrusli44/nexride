@@ -42,7 +42,8 @@ class _ConfirmPaymentsScreenState extends State<ConfirmPaymentsScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
-      _toast('Could not load payments: $e', error: true);
+      debugPrint('Could not load payments: $e');
+      _toast('Could not load payments. Please try again.', error: true);
     }
   }
 
@@ -52,8 +53,14 @@ class _ConfirmPaymentsScreenState extends State<ConfirmPaymentsScreen> {
     try {
       await _service.confirmPayment(id, received: received);
       await _load();
+      _toast(
+        received
+            ? 'Payment confirmed successfully.'
+            : 'Marked as not received.',
+      );
     } catch (e) {
-      _toast('Could not update: $e', error: true);
+      debugPrint('Could not update: $e');
+      _toast('Could not update. Please try again.', error: true);
     } finally {
       if (mounted) setState(() => _busy.remove(id));
     }
@@ -139,16 +146,14 @@ class _ConfirmPaymentsScreenState extends State<ConfirmPaymentsScreen> {
       );
       _toast('Report sent. An admin will look into it.');
     } catch (e) {
-      _toast('Could not send report: $e', error: true);
+      debugPrint('Could not send report: $e');
+      _toast('Could not send report. Please try again.', error: true);
     }
   }
 
   void _toast(String m, {bool error = false}) {
     if (!mounted) return;
-    if (!error) return nxSuccess(context, m);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(m), backgroundColor: error ? Nx.red : null),
-    );
+    showAppSnack(context, m, success: !error);
   }
 
   @override

@@ -127,12 +127,10 @@ class _ChatScreenState extends State<ChatScreen> {
     } catch (e) {
       if (quick == null && _input.text.isEmpty) _input.text = text;
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Message not sent. Check your connection and try again.',
-            ),
-          ),
+        showAppSnack(
+          context,
+          'Message not sent. Check your connection and try again.',
+          success: false,
         );
       }
     } finally {
@@ -211,9 +209,12 @@ class _ChatScreenState extends State<ChatScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        debugPrint('Send report failed: $e');
+        showAppSnack(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not send report: $e')));
+          'Could not send report. Please try again.',
+          success: false,
+        );
       }
     }
   }

@@ -13,6 +13,7 @@ import '../../chat/screens/chat_screen.dart';
 import '../../chat/services/chat_service.dart';
 import '../../safety/emergency_contact.dart';
 import '../services/tracking_service.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 /// Rider: see where the driver is, chat, call, share trip, SOS.
 class TrackRideScreen extends StatefulWidget {
@@ -94,10 +95,12 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
       final rideId = info['ride_id']?.toString();
       if (rideId != null) {
         _loadRoute(rideId);
-        _sub = _service.watchDriver(rideId).listen(
-          _applyDriver,
-          onError: (e) => debugPrint('Live driver location: $e'),
-        );
+        _sub = _service
+            .watchDriver(rideId)
+            .listen(
+              _applyDriver,
+              onError: (e) => debugPrint('Live driver location: $e'),
+            );
         // Also read the latest position every 10 s, so the marker still
         // moves if the live connection drops.
         _pollTimer = Timer.periodic(const Duration(seconds: 10), (_) async {
@@ -361,7 +364,7 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
 
   void _toast(String m) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+    showAppSnack(context, m, success: false); // only problems use this
   }
 
   // ------------------------------------------------------------ build

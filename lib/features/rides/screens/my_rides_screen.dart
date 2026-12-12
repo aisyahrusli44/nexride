@@ -215,7 +215,8 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     } on PostgrestException catch (e) {
       _showMessage(e.message, error: true);
     } catch (e) {
-      _showMessage('Something went wrong: $e', error: true);
+      debugPrint('$fn failed: $e');
+      _showMessage('Something went wrong. Please try again.', error: true);
     } finally {
       if (mounted) setState(() => _processing.remove(rideId));
     }
@@ -345,9 +346,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
 
   void _showMessage(String message, {bool error = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: error ? Nx.red : null),
-    );
+    showAppSnack(context, message, success: !error);
   }
 
   // --------------------------------------------------------------- build

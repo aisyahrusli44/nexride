@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../services/rating_service.dart';
 import '../widgets/rating_widgets.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 /// Driver rates each rider after completing a ride.
 /// [ride] is one of my ride rows (needs id, fare, pickup_location, destination, departure_time).
@@ -56,7 +57,8 @@ class _RateRidersScreenState extends State<RateRidersScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
-      _toast('Could not load passengers: $e');
+      debugPrint('Could not load passengers: $e');
+      _toast('Could not load passengers. Please try again.');
     }
   }
 
@@ -74,11 +76,13 @@ class _RateRidersScreenState extends State<RateRidersScreen> {
         );
       }
       if (mounted) setState(() => _done = true);
+      _toast('Ratings sent successfully.', success: true);
     } on PostgrestException catch (e) {
+      debugPrint('Rate passengers failed: ${e.message}');
       _toast(
         e.code == '42501'
             ? 'Ratings close 7 days after the ride.'
-            : 'Could not send ratings: ${e.message}',
+            : 'Could not send ratings. Please try again.',
       );
       await _load();
     } finally {
@@ -86,9 +90,9 @@ class _RateRidersScreenState extends State<RateRidersScreen> {
     }
   }
 
-  void _toast(String m) {
+  void _toast(String m, {bool success = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+    showAppSnack(context, m, success: success);
   }
 
   @override

@@ -136,13 +136,12 @@ class DriverLocationSharer {
     _last = first;
     await _send(force: true);
 
-    _sub =
-        Geolocator.getPositionStream(
-          locationSettings: _settings(),
-        ).listen((p) {
-          _last = p;
-          _send();
-        }, onError: (_) {});
+    _sub = Geolocator.getPositionStream(locationSettings: _settings()).listen((
+      p,
+    ) {
+      _last = p;
+      _send();
+    }, onError: (_) {});
 
     // Keep "updated Xs ago" fresh even when the car is not moving.
     _heartbeat = Timer.periodic(

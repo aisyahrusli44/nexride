@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'admin_web/admin_web_app.dart';
 import 'app.dart';
 import 'core/config/supabase_config.dart';
+import 'features/authentication/services/remember_me.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,6 +24,9 @@ Future<void> main() async {
     url: SupabaseConfig.projectUrl,
     publishableKey: SupabaseConfig.publishableKey,
   );
+
+  // "Remember me" was off last time: start signed out.
+  if (!kIsWeb) await RememberMe.applyOnColdStart();
 
   // Browser: the admin web console. Phone: the student app, as before.
   runApp(kIsWeb ? const AdminWebApp() : const NexRideApp());
