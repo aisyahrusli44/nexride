@@ -1,7 +1,10 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/services/photo_upload.dart';
 import '../../../core/theme/nexride_ui.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 import '../../../core/widgets/nx_icons.dart';
 import '../services/verification_service.dart';
 
@@ -128,6 +131,7 @@ class UploadTile extends StatelessWidget {
     required this.hint,
     required this.doc,
     required this.onPicked,
+    this.allowPdf = false,
   });
 
   final String title;
@@ -135,8 +139,40 @@ class UploadTile extends StatelessWidget {
   final PickedDoc? doc;
   final ValueChanged<PickedDoc?> onPicked;
 
+  /// Also offer "Choose a PDF" (e.g. the vehicle grant).
+  final bool allowPdf;
+
+  static const _maxBytes = 5 * 1024 * 1024;
+
+  void _tooBig(BuildContext context, String what) {
+    if (!context.mounted) return;
+    showAppSnack(
+      context,
+      'That $what is over 5 MB. Try another one.',
+      success: false,
+    );
+  }
+
+  Future<void> _pickPdf(BuildContext context) async {
+    final file = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: const ['pdf'],
+    );
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    if (bytes.lengthInBytes > _maxBytes) {
+      if (context.mounted) _tooBig(context, 'PDF');
+      return;
+    }
+    final name = file.name.toLowerCase().endsWith('.pdf')
+        ? file.name
+        : '${file.name}.pdf';
+    onPicked(PickedDoc(bytes, name));
+  }
+
   Future<void> _pick(BuildContext context) async {
-    final source = await showModalBottomSheet<ImageSource>(
+    const pdf = 'pdf';
+    final source = await showModalBottomSheet<Object>(
       context: context,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
@@ -156,26 +192,30 @@ class UploadTile extends StatelessWidget {
               title: const Text('Choose from gallery'),
               onTap: () => Navigator.pop(sheetContext, ImageSource.gallery),
             ),
+            if (allowPdf)
+              ListTile(
+                leading: const Icon(Icons.picture_as_pdf_outlined),
+                title: const Text('Choose a PDF'),
+                onTap: () => Navigator.pop(sheetContext, pdf),
+              ),
           ],
         ),
       ),
     );
     if (source == null) return;
+    if (source == pdf) {
+      if (context.mounted) await _pickPdf(context);
+      return;
+    }
     final file = await ImagePicker().pickImage(
-      source: source,
+      source: source as ImageSource,
       imageQuality: 80,
       maxWidth: 2000,
     );
     if (file == null) return;
     final bytes = await file.readAsBytes();
-    if (bytes.lengthInBytes > 5 * 1024 * 1024) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('That photo is over 5 MB. Try another one.'),
-          ),
-        );
-      }
+    if (bytes.lengthInBytes > _maxBytes) {
+      if (context.mounted) _tooBig(context, 'photo');
       return;
     }
     onPicked(PickedDoc(bytes, file.name));
@@ -389,6 +429,281 @@ class VerifyNote extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// "Your face photo — Required": round preview, tips, selfie / gallery.
+/// The photo is uploaded right away; [onUploaded] gets its URL.
+class FacePhotoCard extends StatefulWidget {
+  const FacePhotoCard({super.key, required this.url, required this.onUploaded});
+
+  final String? url;
+  final ValueChanged<String> onUploaded;
+
+  @override
+  State<FacePhotoCard> createState() => _FacePhotoCardState();
+}
+
+class _FacePhotoCardState extends State<FacePhotoCard> {
+  bool _uploading = false;
+
+  Future<void> _pick(ImageSource source) async {
+    if (_uploading) return;
+    try {
+      final file = await ImagePicker().pickImage(
+        source: source,
+        preferredCameraDevice: CameraDevice.front,
+        maxWidth: 1080,
+        imageQuality: 85,
+      );
+      if (file == null) return;
+      setState(() => _uploading = true);
+      final url = await uploadProfilePhoto(
+        await file.readAsBytes(),
+        fileName: 'face_photo.jpg',
+      );
+      widget.onUploaded(url);
+      if (mounted) nxSuccess(context, 'Face photo uploaded successfully.');
+    } catch (e) {
+      debugPrint('Face photo: $e');
+      if (mounted) {
+        nxError(context, 'Upload failed. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Widget _tip(bool ok, String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          ok ? Icons.check_rounded : Icons.close_rounded,
+          size: 16,
+          color: ok ? Nx.green : Nx.red,
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(
+              fontSize: 12.5,
+              color: Nx.subtle,
+              height: 1.35,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final url = widget.url;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: Nx.cardBox(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Your face photo',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: Nx.ink,
+                  ),
+                ),
+              ),
+              NxPill('Required', color: Nx.red, background: Nx.redSoft),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 96,
+                height: 96,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Nx.purpleSoft,
+                  border: Border.all(
+                    color: url == null ? Nx.border : Nx.green,
+                    width: 2,
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: _uploading
+                    ? const Center(
+                        child: CircularProgressIndicator(color: Nx.purple),
+                      )
+                    : url == null
+                    ? const Icon(Icons.face_rounded, size: 46, color: Nx.purple)
+                    : Image.network(url, fit: BoxFit.cover),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _tip(true, 'Face the camera, whole face visible'),
+                    _tip(true, 'Good lighting, plain background'),
+                    _tip(true, 'Only you in the photo'),
+                    _tip(false, 'No mask, sunglasses or cap'),
+                    _tip(false, 'No filters, stickers or group photos'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 46,
+                  child: ElevatedButton.icon(
+                    onPressed: _uploading
+                        ? null
+                        : () => _pick(ImageSource.camera),
+                    style: nxPrimaryButton(),
+                    icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                    label: const Text('Take a selfie'),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: SizedBox(
+                  height: 46,
+                  child: OutlinedButton.icon(
+                    onPressed: _uploading
+                        ? null
+                        : () => _pick(ImageSource.gallery),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Nx.purple,
+                      side: const BorderSide(color: Nx.purple, width: 1.5),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.photo_library_outlined, size: 18),
+                    label: const Text('Choose photo'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            "Admin checks that this photo matches the face on your licence. You can't offer rides without it.",
+            style: TextStyle(fontSize: 12, color: Nx.muted, height: 1.4),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Verified drivers with no face photo: "Add a clear face photo to keep
+/// offering rides". Returns true once a photo is saved. They can close it
+/// with "Not now" and still use NexRide as a passenger.
+Future<bool> showFacePhotoRequiredSheet(BuildContext context) async {
+  final saved = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    isDismissible: false,
+    enableDrag: false,
+    backgroundColor: Nx.page,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (sheetContext) => const _FacePhotoRequiredSheet(),
+  );
+  return saved == true;
+}
+
+class _FacePhotoRequiredSheet extends StatefulWidget {
+  const _FacePhotoRequiredSheet();
+
+  @override
+  State<_FacePhotoRequiredSheet> createState() =>
+      _FacePhotoRequiredSheetState();
+}
+
+class _FacePhotoRequiredSheetState extends State<_FacePhotoRequiredSheet> {
+  String? _url;
+  bool _saving = false;
+
+  Future<void> _save(String url) async {
+    setState(() {
+      _url = url;
+      _saving = true;
+    });
+    try {
+      await VerificationService().saveFacePhoto(url);
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } catch (e) {
+      debugPrint('Save face photo: $e');
+      if (mounted) {
+        nxError(context, 'Could not save your face photo. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 22, 16, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Add a clear face photo to keep offering rides',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: Nx.ink,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Passengers need to recognise their driver. Until you add one, '
+              'you can still book rides as a passenger, but Offer ride is locked.',
+              style: TextStyle(fontSize: 13.5, color: Nx.subtle, height: 1.5),
+            ),
+            const SizedBox(height: 14),
+            FacePhotoCard(url: _url, onUploaded: _save),
+            if (_saving) ...[
+              const SizedBox(height: 10),
+              const LinearProgressIndicator(color: Nx.purple),
+            ],
+            TextButton(
+              onPressed: _saving ? null : () => Navigator.pop(context, false),
+              style: TextButton.styleFrom(
+                foregroundColor: Nx.subtle,
+                minimumSize: const Size.fromHeight(46),
+              ),
+              child: const Text(
+                'Not now',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -9,7 +9,7 @@ import '../../rides/screens/find_ride_screen.dart';
 import '../../rides/screens/post_ride_request_screen.dart';
 import 'demand_alert_service.dart';
 
-/// Smart Demand Alert: where students are waiting today, per pickup place.
+/// Smart Demand Alert: open ride requests today, per route and 2-hour slot.
 class DemandAlertScreen extends StatefulWidget {
   const DemandAlertScreen({super.key});
 
@@ -29,7 +29,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
   DateTime? _updated;
   int _tab = 0; // 0 drivers · 1 riders
   bool _tabChosen = false;
-  bool _howOpen = false; // "How demand work?" dropdown
+  bool _howOpen = false; // "How demand works" dropdown
   Timer? _timer;
 
   @override
@@ -75,10 +75,10 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
   // ------------------------------------------------------------ helpers
 
   List<DemandSlot> get _upcomingWaiting {
-    final list = _all.where((d) => d.upcoming && d.waiting > 0).toList()
+    final list = _all.where((d) => d.upcoming && d.requests > 0).toList()
       ..sort((a, b) {
-        final c = b.ratio.compareTo(a.ratio);
-        return c != 0 ? c : b.waiting.compareTo(a.waiting);
+        final c = b.requests.compareTo(a.requests);
+        return c != 0 ? c : a.slot.compareTo(b.slot);
       });
     return list;
   }
@@ -186,7 +186,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
                       children: [
                         for (final (i, label) in const [
                           (0, 'For drivers'),
-                          (1, 'For riders'),
+                          (1, 'For passengers'),
                         ]) ...[
                           if (i == 1) const SizedBox(width: 4),
                           Expanded(
@@ -278,8 +278,8 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
           Icons.check_circle_outline_rounded,
           Nx.green,
           Nx.greenSoft,
-          'No students waiting right now',
-          'When riders book or post requests for today, the busiest pickup places will show here.',
+          'No ride requests right now',
+          'When passengers post ride requests for today, the busiest routes will show here.',
         ),
       ];
     }
@@ -289,7 +289,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
       _driverHero(top),
       if (rest.isNotEmpty) ...[
         const SizedBox(height: 16),
-        _sectionTitle('Other pickup places today'),
+        _sectionTitle('Other routes today'),
         const SizedBox(height: 10),
         for (final d in rest) ...[_placeCard(d), const SizedBox(height: 12)],
       ],
@@ -306,7 +306,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
     final tag = switch (d.level) {
       3 => 'HIGH DEMAND TODAY',
       2 => 'MODERATE DEMAND TODAY',
-      _ => 'STUDENTS WAITING TODAY',
+      _ => 'LOW DEMAND TODAY',
     };
 
     return Container(
@@ -343,7 +343,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${d.place} · ${d.areaLabel}',
+                      d.route,
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
@@ -351,7 +351,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
                       ),
                     ),
                     Text(
-                      '${slotLabel(d.slot)} today',
+                      '${d.areaLabel} · ${slotLabel(d.slot)} today',
                       style: TextStyle(fontSize: 12.5, color: mid),
                     ),
                   ],
@@ -365,32 +365,15 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
               style: TextStyle(fontSize: 13.5, color: mid, height: 1.45),
               children: [
                 TextSpan(
-                  text: '${d.waiting} student${d.waiting == 1 ? '' : 's'}',
+                  text:
+                      '${d.requests} ride request${d.requests == 1 ? '' : 's'}',
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
-                TextSpan(
-                  text: d.waiting == 1
-                      ? ' is waiting for a ride here, but '
-                      : ' are waiting for a ride here, but ',
+                const TextSpan(
+                  text: ' for this route today. Offer a ride to take them.',
                 ),
-                TextSpan(
-                  text: d.seats == 0
-                      ? 'no seats'
-                      : 'only ${d.seats} seat${d.seats == 1 ? '' : 's'}',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-                const TextSpan(text: ' are offered.'),
               ],
             ),
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: _bars(d),
           ),
           const SizedBox(height: 12),
           SizedBox(
@@ -436,7 +419,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      d.place,
+                      d.route,
                       style: const TextStyle(
                         fontSize: 14.5,
                         fontWeight: FontWeight.w700,
@@ -454,7 +437,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
             ],
           ),
           const SizedBox(height: 10),
-          _bars(d),
+          _count(d),
           if (d.level >= 2) ...[
             const SizedBox(height: 10),
             SizedBox(
@@ -483,68 +466,24 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
     );
   }
 
-  Widget _bars(DemandSlot d) {
-    final max = d.waiting > d.seats ? d.waiting : d.seats;
-    Widget bar(String label, int v, Color c) => Row(
-      children: [
-        SizedBox(
-          width: 86,
-          child: Text(
-            label,
-            style: const TextStyle(fontSize: 12, color: Nx.subtle),
-          ),
-        ),
-        Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: max == 0 ? 0 : v / max,
-              minHeight: 8,
-              color: c,
-              backgroundColor: const Color(0xFFF4F4F5),
-            ),
-          ),
-        ),
-        SizedBox(
-          width: 26,
-          child: Text(
-            '$v',
-            textAlign: TextAlign.right,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: Nx.ink,
-            ),
-          ),
-        ),
-      ],
-    );
-    return Semantics(
-      label: '${d.waiting} need a seat, ${d.seats} seats offered',
-      excludeSemantics: true,
-      child: Column(
-        children: [
-          bar('Need a seat', d.waiting, Nx.orange),
-          const SizedBox(height: 6),
-          bar('Seats offered', d.seats, Nx.teal),
-        ],
-      ),
-    );
-  }
+  /// Request count line (no seats, no ratio).
+  Widget _count(DemandSlot d) => Text(
+    '${d.requests} open ride request${d.requests == 1 ? '' : 's'}',
+    style: const TextStyle(
+      fontSize: 12.5,
+      fontWeight: FontWeight.w700,
+      color: Nx.subtle,
+    ),
+  );
 
   // ------------------------------------------------------------ riders
 
   List<Widget> _riderView() {
-    final filling =
-        _all
-            .where(
-              (d) => d.upcoming && d.seats > 0 && d.waiting > 0 && d.ratio >= 1,
-            )
-            .toList()
-          ..sort((a, b) => b.ratio.compareTo(a.ratio));
+    final filling = _all.where((d) => d.upcoming && d.level == 3).toList()
+      ..sort((a, b) => b.requests.compareTo(a.requests));
     final open = _all
-        .where((d) => d.upcoming && d.seats > 0)
-        .fold(0, (a, d) => a + d.seats);
+        .where((d) => d.upcoming)
+        .fold(0, (a, d) => a + d.requests);
 
     return [
       if (filling.isNotEmpty)
@@ -559,7 +498,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'SEATS FILLING FAST',
+                'BUSY ROUTE TODAY',
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w800,
@@ -569,7 +508,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                '${filling.first.place} · ${filling.first.areaLabel} · ${slotLabel(filling.first.slot)}',
+                '${filling.first.route} · ${slotLabel(filling.first.slot)}',
                 style: const TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
@@ -585,15 +524,13 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
                     height: 1.45,
                   ),
                   children: [
-                    const TextSpan(text: 'Only '),
                     TextSpan(
-                      text:
-                          '${filling.first.seats} seat${filling.first.seats == 1 ? '' : 's'}',
+                      text: '${filling.first.requests} students',
                       style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
-                    TextSpan(
+                    const TextSpan(
                       text:
-                          " left for ${filling.first.waiting} students. Book now so you're not left behind.",
+                          " asked for this route. Book now so you're not left behind.",
                     ),
                   ],
                 ),
@@ -638,8 +575,8 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
                       children: [
                         Text(
                           open > 0
-                              ? 'Seats are available today'
-                              : 'No rides offered yet today',
+                              ? 'Students are asking for rides today'
+                              : 'No ride requests yet today',
                           style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
@@ -649,7 +586,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
                         const SizedBox(height: 2),
                         Text(
                           open > 0
-                              ? '$open empty seat${open == 1 ? '' : 's'} on rides still to leave today.'
+                              ? '$open open ride request${open == 1 ? '' : 's'} still to leave today.'
                               : 'Post a ride request so drivers know where you are.',
                           style: const TextStyle(
                             fontSize: 12.5,
@@ -751,6 +688,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
 
   Widget _chart() {
     final slots = DemandAlertService.combine(_all);
+    final most = slots.fold(0, (a, s) => s.requests > a ? s.requests : a);
     final busy = slots
         .where((s) => s.level == 3)
         .map((s) => slotLabel(s.slot))
@@ -770,7 +708,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
               children: [
                 for (var i = 0; i < slots.length; i++) ...[
                   if (i > 0) const SizedBox(width: 6),
-                  Expanded(child: _chartBar(slots[i])),
+                  Expanded(child: _chartBar(slots[i], most)),
                 ],
               ],
             ),
@@ -788,8 +726,8 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
           const SizedBox(height: 8),
           Text(
             busy.isEmpty
-                ? 'All pickup places combined. No time slot has more students than seats so far.'
-                : 'All pickup places combined. Busiest at ${busy.join(' and ')}.',
+                ? 'Open ride requests per time slot, all routes combined. No busy slot so far.'
+                : 'Open ride requests per time slot, all routes combined. Busiest at ${busy.join(' and ')}.',
             style: const TextStyle(fontSize: 12, color: Nx.subtle),
           ),
         ],
@@ -797,13 +735,17 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
     );
   }
 
-  Widget _chartBar(DemandSlot s) {
-    final (h, color, opacity) = switch (s.level) {
-      3 => (1.0, _hiFg, 1.0),
-      2 => (0.6, _modFg, 1.0),
-      1 => (0.28, _lowFg, 0.6),
-      _ => (0.08, Nx.border, 1.0),
+  /// Bar height = request count in this slot (tallest slot = full height).
+  Widget _chartBar(DemandSlot s, int most) {
+    final (color, opacity) = switch (s.level) {
+      3 => (_hiFg, 1.0),
+      2 => (_modFg, 1.0),
+      1 => (_lowFg, 0.6),
+      _ => (Nx.border, 1.0),
     };
+    final h = most == 0 || s.requests == 0
+        ? 0.08
+        : (s.requests / most).clamp(0.12, 1.0);
     return Column(
       children: [
         SizedBox(
@@ -817,7 +759,16 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
                     color: Nx.purple,
                   ),
                 )
-              : null,
+              : (s.requests > 0
+                    ? Text(
+                        '${s.requests}',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: Nx.subtle,
+                        ),
+                      )
+                    : null),
         ),
         const SizedBox(height: 4),
         SizedBox(
@@ -896,7 +847,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
             const SizedBox(width: 12),
             const Expanded(
               child: Text(
-                'How demand works?',
+                'How demand works',
                 style: TextStyle(
                   fontSize: 14.5,
                   fontWeight: FontWeight.w700,
@@ -932,7 +883,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
             borderRadius: BorderRadius.circular(12),
           ),
           child: const Text(
-            'Demand = students waiting ÷ seats offered',
+            'Demand = open ride requests today',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 13.5,
@@ -948,7 +899,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
             children: [
               TextSpan(
                 text:
-                    'Students waiting = pending bookings + open ride requests, for each pickup place and 2-hour slot, ',
+                    'Counted for each route (pickup → destination) and 2-hour slot, ',
               ),
               TextSpan(
                 text: 'today only',
@@ -965,14 +916,11 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             NxPill('High', color: _hiFg, background: Nx.redSoft),
-            Text(
-              '1.0 or more',
-              style: TextStyle(fontSize: 12, color: Nx.subtle),
-            ),
+            Text('6 or more', style: TextStyle(fontSize: 12, color: Nx.subtle)),
             NxPill('Moderate', color: _modFg, background: Nx.orangeSoft),
-            Text('0.5–1.0', style: TextStyle(fontSize: 12, color: Nx.subtle)),
+            Text('3–5', style: TextStyle(fontSize: 12, color: Nx.subtle)),
             NxPill('Low', color: _lowFg, background: Nx.greenSoft),
-            Text('Under 0.5', style: TextStyle(fontSize: 12, color: Nx.subtle)),
+            Text('1–2', style: TextStyle(fontSize: 12, color: Nx.subtle)),
           ],
         ),
       ],

@@ -5,12 +5,14 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'pages/account_page.dart';
 import 'pages/announcement_page.dart';
+import 'pages/notifications_page.dart';
 import 'pages/dashboard_page.dart';
 import 'pages/drivers_page.dart';
 import 'pages/login_page.dart';
 import 'pages/places_page.dart';
 import 'pages/reports_page.dart';
 import 'pages/reset_password_page.dart';
+import 'pages/sos_list_page.dart';
 import 'pages/sos_page.dart';
 import 'services/admin_session.dart';
 import 'theme/admin_theme.dart';
@@ -26,7 +28,6 @@ class AdminWebApp extends StatefulWidget {
 }
 
 class _AdminWebAppState extends State<AdminWebApp> {
-  final _nav = GlobalKey<NavigatorState>();
   StreamSubscription<AuthState>? _auth;
 
   @override
@@ -36,14 +37,14 @@ class _AdminWebAppState extends State<AdminWebApp> {
     _auth = Supabase.instance.client.auth.onAuthStateChange.listen((s) {
       // Link from a "Forgot password?" email -> set a new password.
       if (s.event == AuthChangeEvent.passwordRecovery) {
-        _nav.currentState?.pushNamedAndRemoveUntil(
+        adminNavKey.currentState?.pushNamedAndRemoveUntil(
           AdminRoutes.reset,
           (_) => false,
         );
         return;
       }
       if (s.event == AuthChangeEvent.signedOut) {
-        _nav.currentState?.pushNamedAndRemoveUntil(
+        adminNavKey.currentState?.pushNamedAndRemoveUntil(
           AdminRoutes.login,
           (_) => false,
         );
@@ -78,6 +79,10 @@ class _AdminWebAppState extends State<AdminWebApp> {
       page = const AnnouncementPage();
     } else if (path == AdminRoutes.account) {
       page = const AccountPage();
+    } else if (path == AdminRoutes.notifications) {
+      page = const NotificationsPage();
+    } else if (path == AdminRoutes.sosList) {
+      page = const SosListPage();
     } else if (uri.pathSegments.length == 2 && uri.pathSegments[0] == 'sos') {
       page = SosPage(id: uri.pathSegments[1]);
     } else {
@@ -97,7 +102,10 @@ class _AdminWebAppState extends State<AdminWebApp> {
     return MaterialApp(
       title: 'NexRide Admin',
       debugShowCheckedModeBanner: false,
-      navigatorKey: _nav,
+      navigatorKey: adminNavKey,
+      navigatorObservers: [AdminRouteObserver()],
+      // Sidebar sits above the Navigator: menu clicks swap only the page.
+      builder: (context, child) => AdminFrame(child: child!),
       theme: W.theme(),
       initialRoute: AdminRoutes.dashboard,
       onGenerateRoute: _route,
@@ -134,6 +142,8 @@ class _AdminGuardState extends State<AdminGuard> {
 
   @override
   Widget build(BuildContext context) {
+    // Already confirmed: show the page in the first frame (no spinner).
+    if (AdminSession.instance.adminConfirmed) return widget.child;
     return FutureBuilder<bool>(
       future: _ok,
       builder: (context, snap) {

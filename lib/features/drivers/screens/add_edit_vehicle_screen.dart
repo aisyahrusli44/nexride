@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/utils/text_format.dart';
 import '../vehicle_service.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 const Color _nexRidePurple = Color(0xFF6A2C91);
 
@@ -93,15 +94,16 @@ class _AddEditVehicleScreenState extends State<AddEditVehicleScreen> {
 
       if (!mounted) return;
 
+      showAppSnack(context, 'Vehicle saved successfully.');
       Navigator.of(context).pop(true);
     } catch (error) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Unable to save vehicle. ${_friendlyError(error)}'),
-          backgroundColor: Colors.red.shade700,
-        ),
+      debugPrint('Save vehicle failed: $error');
+      showAppSnack(
+        context,
+        'Unable to save vehicle. ${_friendlyError(error)}',
+        success: false,
       );
     } finally {
       if (mounted) {

@@ -1,39 +1,49 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// One pickup place in one 2-hour slot today.
+/// One route (pickup → destination) in one 2-hour slot today.
+/// Demand = how many OPEN ride requests there are. No seats, no division.
 class DemandSlot {
   DemandSlot.fromRow(Map<String, dynamic> r)
     : locationId = r['location_id']?.toString() ?? '',
       place = r['place']?.toString() ?? 'Pickup place',
       locationCode = r['location_code']?.toString(),
       campus = r['campus']?.toString() ?? '',
+      destinationId = r['destination_id']?.toString() ?? '',
+      destination = r['destination']?.toString() ?? '',
       slot = (r['slot'] as num?)?.toInt() ?? 0,
-      waiting = (r['waiting'] as num?)?.toInt() ?? 0,
-      seats = (r['seats'] as num?)?.toInt() ?? 0;
+      requests = (r['requests'] as num?)?.toInt() ?? 0;
 
-  DemandSlot.combined(this.slot, this.waiting, this.seats)
+  DemandSlot.combined(this.slot, this.requests)
     : locationId = '',
       place = '',
       locationCode = null,
-      campus = '';
+      campus = '',
+      destinationId = '',
+      destination = '';
 
-  final String locationId;
-  final String place;
+  final String locationId; // pickup
+  final String place; // pickup name
   final String? locationCode;
   final String campus;
+  final String destinationId;
+  final String destination;
   final int slot; // start hour: 7 = 7–9 AM
-  final int waiting; // students who need a seat
-  final int seats; // empty seats offered
+  final int requests; // open ride requests today
 
-  /// students waiting ÷ seats offered
-  double get ratio => seats == 0 ? (waiting > 0 ? 99 : 0) : waiting / seats;
+  /// Same number, kept for older callers (busy places on the web admin).
+  int get waiting => requests;
 
-  /// 3 high · 2 moderate · 1 low · 0 nothing
-  int get level {
-    if (waiting == 0 && seats == 0) return 0;
-    if (waiting > 0 && ratio >= 1) return 3;
-    if (ratio >= 0.5) return 2;
-    return 1;
+  /// "KSAS Library → KSAJS Main Gate"
+  String get route => destination.isEmpty ? place : '$place → $destination';
+
+  /// 3 high (6+) · 2 moderate (3–5) · 1 low (1–2) · 0 nothing
+  int get level => levelFor(requests);
+
+  static int levelFor(int n) {
+    if (n >= 6) return 3;
+    if (n >= 3) return 2;
+    if (n >= 1) return 1;
+    return 0;
   }
 
   /// Slot not over yet.
@@ -68,7 +78,9 @@ class DemandAlertService {
     if (_supabase.auth.currentUser == null) {
       throw const AuthException('Please sign in to view demand alerts.');
     }
-    final rows = await _supabase.rpc('demand_today');
+    // demand_requests_today(): counts open ride requests only
+    // (supabase/migrations/2026_12_12_c_reports_and_demand.sql).
+    final rows = await _supabase.rpc('demand_requests_today');
     return (rows as List)
         .map((r) => DemandSlot.fromRow(Map<String, dynamic>.from(r as Map)))
         .toList();
@@ -85,13 +97,12 @@ class DemandAlertService {
     return p?['is_verified_driver'] == true;
   }
 
-  /// All places added together, per chart slot.
+  /// All routes added together: request count per chart slot.
   static List<DemandSlot> combine(List<DemandSlot> all) => [
     for (final s in chartSlots)
       DemandSlot.combined(
         s,
-        all.where((d) => d.slot == s).fold(0, (a, d) => a + d.waiting),
-        all.where((d) => d.slot == s).fold(0, (a, d) => a + d.seats),
+        all.where((d) => d.slot == s).fold(0, (a, d) => a + d.requests),
       ),
   ];
 }

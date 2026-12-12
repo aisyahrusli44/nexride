@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/nexride_ui.dart';
@@ -6,6 +7,11 @@ import '../../home/screens/home_screen.dart';
 import '../../profile/screens/profile_screen.dart';
 import '../../rides/services/booking_request_count.dart';
 import '../../safety/emergency_contact.dart';
+import '../../tracking/services/tracking_service.dart';
+import '../../../core/widgets/nx_snackbar.dart';
+import '../../verification/services/verification_service.dart';
+import '../../verification/widgets/verification_widgets.dart';
+import '../nav_badges.dart';
 import '../ride_actions.dart';
 import 'activity_screen.dart';
 
@@ -25,23 +31,42 @@ class MainNavigationScreen extends StatefulWidget {
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   late int _index = widget.initialIndex;
 
-  void _go(int index) => setState(() => _index = index);
+  void _go(int index) {
+    setState(() => _index = index);
+    // Opening Activity marks booking news as seen.
+    if (index == 1) NavBadges.instance.markBookingUpdatesSeen();
+  }
 
   @override
   void initState() {
     super.initState();
     mainTab.addListener(_onMainTab);
     BookingRequestCount.instance.start();
+    NavBadges.instance.start();
+    if (_index == 1) NavBadges.instance.markBookingUpdatesSeen();
+    // A driver with a ride in progress keeps sharing their location.
+    DriverLocationSharer.instance.resumeIfDriving();
     // Emergency contact is required before using NexRide.
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => ensureEmergencyContact(context),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await ensureEmergencyContact(context);
+      if (!mounted) return;
+      // Verified driver with no face photo: ask once per app open.
+      try {
+        if (await VerificationService().needsFacePhoto() && mounted) {
+          final added = await showFacePhotoRequiredSheet(context);
+          if (added && mounted) {
+            nxSuccess(context, 'Face photo added. You can offer rides again.');
+          }
+        }
+      } catch (_) {}
+    });
   }
 
   @override
   void dispose() {
     mainTab.removeListener(_onMainTab);
     BookingRequestCount.instance.stop();
+    NavBadges.instance.stop();
     super.dispose();
   }
 
@@ -109,7 +134,7 @@ class _NexRideNavBar extends StatelessWidget {
                 Icons.calendar_today_rounded,
                 'Activity',
                 1,
-                badge: true,
+                badge: _activityCount,
               ),
               Expanded(
                 child: Center(
@@ -151,6 +176,7 @@ class _NexRideNavBar extends StatelessWidget {
                 Icons.chat_bubble_rounded,
                 'Messages',
                 2,
+                badge: NavBadges.instance.messages,
               ),
               _item(
                 Icons.person_outline_rounded,
@@ -170,7 +196,7 @@ class _NexRideNavBar extends StatelessWidget {
     IconData activeIcon,
     String label,
     int i, {
-    bool badge = false,
+    ValueListenable<int>? badge,
   }) {
     final selected = index == i;
     final color = selected ? Nx.purple : Nx.muted;
@@ -187,10 +213,10 @@ class _NexRideNavBar extends StatelessWidget {
                   clipBehavior: Clip.none,
                   children: [
                     Icon(selected ? activeIcon : icon, color: color, size: 24),
-                    if (badge)
+                    if (badge != null)
                       ValueListenableBuilder<int>(
-                        valueListenable: BookingRequestCount.instance.count,
-                        builder: (_, n, _) => n == 0
+                        valueListenable: badge,
+                        builder: (_, n, _) => n <= 0
                             ? const SizedBox.shrink()
                             : Positioned(
                                 top: -6,
@@ -216,4 +242,20 @@ class _NexRideNavBar extends StatelessWidget {
       ),
     );
   }
+}
+
+final _activityCount = _ActivityCount();
+
+/// Activity badge: new booking requests (driver) + unseen booking news
+/// (passenger).
+class _ActivityCount extends ChangeNotifier implements ValueListenable<int> {
+  _ActivityCount() {
+    BookingRequestCount.instance.count.addListener(notifyListeners);
+    NavBadges.instance.bookingUpdates.addListener(notifyListeners);
+  }
+
+  @override
+  int get value =>
+      BookingRequestCount.instance.count.value +
+      NavBadges.instance.bookingUpdates.value;
 }

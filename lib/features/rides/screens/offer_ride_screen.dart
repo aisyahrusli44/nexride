@@ -139,7 +139,8 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
-      _showMessage('Could not load your vehicles: $e');
+      debugPrint('Load vehicles failed: $e');
+      _showMessage('Could not load your vehicles. Please try again.');
     }
   }
 
@@ -149,9 +150,15 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
     return ((v.first['seat_capacity'] as num?)?.toInt() ?? 4).clamp(1, 8);
   }
 
+  /// km × RM 1.00, to 2 decimals, between RM 1 and RM 50 (same as the fare box).
   double? get _suggested => _distance == null
       ? null
-      : (_distance!.km * farePerKm * 100).round() / 100;
+      : ((_distance!.km * farePerKm * 100).round() / 100)
+            .clamp(1.0, 50.0)
+            .toDouble();
+
+  /// Bumped on every new calculation so an older, slower answer is ignored.
+  int _calcSeq = 0;
 
   // ------------------------------------------------------------- actions
 
@@ -181,14 +188,18 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
 
   Future<void> _calculate() async {
     if (_pickup == null || _destination == null) return;
-    setState(() => _calculating = true);
+    final seq = ++_calcSeq;
+    setState(() {
+      _calculating = true;
+      _distance = null; // never show the old route's km for the new places
+    });
     final d = await _distanceService.between(_pickup!, _destination!);
-    if (!mounted) return;
+    if (!mounted || seq != _calcSeq) return;
     setState(() {
       _distance = d;
       _calculating = false;
     });
-    _setFare((d.km * farePerKm * 100).round() / 100);
+    _setFare(_suggested!);
   }
 
   /// Sets the fare and shows it in the fare box.
@@ -288,7 +299,8 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
     } on PostgrestException catch (e) {
       _showMessage(e.message);
     } catch (e) {
-      _showMessage('Could not publish: $e');
+      debugPrint('Publish ride failed: $e');
+      _showMessage('Could not publish the ride. Please try again.');
     } finally {
       if (mounted) setState(() => _publishing = false);
     }
@@ -296,9 +308,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
 
   void _showMessage(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    showAppSnack(context, message, success: false); // only errors use this
   }
 
   // --------------------------------------------------------------- build
@@ -622,7 +632,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
     final leaves = _wait == 0
         ? 'Leaves ${hm(dep)}'
         : 'Leaves ${hm(dep)} – ${hm(dep.add(Duration(minutes: _wait)))}';
-    return 'Riders see: $leaves · Booking closes at ${hm(dep.subtract(const Duration(minutes: 10)))}';
+    return 'Passengers see: $leaves · Booking closes at ${hm(dep.subtract(const Duration(minutes: 10)))}';
   }
 
   Widget _seatsAndFareCard() {
@@ -840,7 +850,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
             !changed
                 ? 'Same as suggested fare.'
                 : _fare! > suggested
-                ? 'RM ${(_fare! - suggested).toStringAsFixed(2)} above suggested. Riders see your fare, not the suggestion.'
+                ? 'RM ${(_fare! - suggested).toStringAsFixed(2)} above suggested. Passengers see your fare, not the suggestion.'
                 : 'RM ${(suggested - _fare!).toStringAsFixed(2)} below suggested. Lower fares fill seats faster.',
             style: TextStyle(
               fontSize: 12,
@@ -966,7 +976,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
         option(false, 'Everyone', 'Any UPSI student can book'),
         option(
           true,
-          'Women riders only',
+          'Women passengers only',
           'Only female students can see and book',
         ),
         const Align(

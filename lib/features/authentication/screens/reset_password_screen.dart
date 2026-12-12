@@ -5,6 +5,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_dimensions.dart';
 import '../../../core/theme/app_text_styles.dart';
 import 'login_screen.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 // ============================================================
 // RESET PASSWORD SCREEN
@@ -146,16 +147,19 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
     } on AuthException catch (error) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Unable to update password: ${error.message}')),
+      debugPrint('Update password failed: ${error.message}');
+      showAppSnack(
+        context,
+        'Unable to update password. Please try again.',
+        success: false,
       );
     } catch (error) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Something went wrong. Please try again.'),
-        ),
+      showAppSnack(
+        context,
+        'Something went wrong. Please try again.',
+        success: false,
       );
 
       debugPrint('Reset password error: $error');
@@ -192,156 +196,151 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(AppDimensions.screenPadding),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: AppDimensions.contentMaxWidth,
-              ),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Reset password icon.
-                    const Icon(
-                      Icons.lock_reset_rounded,
-                      size: 72,
-                      color: AppColors.primary,
-                    ),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Reset password icon.
+                  const Icon(
+                    Icons.lock_reset_rounded,
+                    size: 72,
+                    color: AppColors.primary,
+                  ),
 
-                    const SizedBox(height: AppDimensions.space24),
+                  const SizedBox(height: AppDimensions.space24),
 
-                    // Heading.
-                    const Text(
-                      'Create New Password',
-                      textAlign: TextAlign.center,
-                      style: AppTextStyles.heading,
-                    ),
+                  // Heading.
+                  const Text(
+                    'Create New Password',
+                    textAlign: TextAlign.center,
+                    style: AppTextStyles.heading,
+                  ),
 
-                    const SizedBox(height: AppDimensions.space12),
+                  const SizedBox(height: AppDimensions.space12),
 
-                    // Description.
-                    const Text(
-                      'Your new password must be different '
-                      'from your previous password. Enter '
-                      'and confirm your new password below.',
-                      textAlign: TextAlign.center,
-                      style: AppTextStyles.secondary,
-                    ),
+                  // Description.
+                  const Text(
+                    'Your new password must be different '
+                    'from your previous password. Enter '
+                    'and confirm your new password below.',
+                    textAlign: TextAlign.center,
+                    style: AppTextStyles.secondary,
+                  ),
 
-                    const SizedBox(height: AppDimensions.space32),
+                  const SizedBox(height: AppDimensions.space32),
 
-                    // New password label.
-                    const Text('New Password', style: AppTextStyles.label),
+                  // New password label.
+                  const Text('New Password', style: AppTextStyles.label),
 
-                    const SizedBox(height: AppDimensions.space8),
+                  const SizedBox(height: AppDimensions.space8),
 
-                    // New password field.
-                    TextFormField(
-                      controller: _passwordController,
-                      obscureText: !_isPasswordVisible,
-                      textInputAction: TextInputAction.next,
-                      autocorrect: false,
-                      validator: _validatePassword,
-                      onChanged: (_) {
-                        if (_confirmPasswordController.text.isNotEmpty) {
-                          _formKey.currentState?.validate();
-                        }
-                      },
-                      decoration: InputDecoration(
-                        hintText: 'Enter your new password',
-                        prefixIcon: const Icon(Icons.lock_outline_rounded),
-                        suffixIcon: IconButton(
-                          onPressed: () {
-                            setState(() {
-                              _isPasswordVisible = !_isPasswordVisible;
-                            });
-                          },
-                          icon: Icon(
-                            _isPasswordVisible
-                                ? Icons.visibility_off_outlined
-                                : Icons.visibility_outlined,
-                          ),
+                  // New password field.
+                  TextFormField(
+                    controller: _passwordController,
+                    obscureText: !_isPasswordVisible,
+                    textInputAction: TextInputAction.next,
+                    autocorrect: false,
+                    validator: _validatePassword,
+                    onChanged: (_) {
+                      if (_confirmPasswordController.text.isNotEmpty) {
+                        _formKey.currentState?.validate();
+                      }
+                    },
+                    decoration: InputDecoration(
+                      hintText: 'Enter your new password',
+                      prefixIcon: const Icon(Icons.lock_outline_rounded),
+                      suffixIcon: IconButton(
+                        onPressed: () {
+                          setState(() {
+                            _isPasswordVisible = !_isPasswordVisible;
+                          });
+                        },
+                        icon: Icon(
+                          _isPasswordVisible
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
                         ),
                       ),
                     ),
+                  ),
 
-                    const SizedBox(height: AppDimensions.space24),
+                  const SizedBox(height: AppDimensions.space24),
 
-                    // Confirm password label.
-                    const Text('Confirm Password', style: AppTextStyles.label),
+                  // Confirm password label.
+                  const Text('Confirm Password', style: AppTextStyles.label),
 
-                    const SizedBox(height: AppDimensions.space8),
+                  const SizedBox(height: AppDimensions.space8),
 
-                    // Confirm password field.
-                    TextFormField(
-                      controller: _confirmPasswordController,
-                      obscureText: !_isConfirmPasswordVisible,
-                      textInputAction: TextInputAction.done,
-                      autocorrect: false,
-                      validator: _validateConfirmPassword,
-                      onFieldSubmitted: (_) {
-                        if (!_isLoading) {
-                          _handleResetPassword();
-                        }
-                      },
-                      decoration: InputDecoration(
-                        hintText: 'Re-enter your new password',
-                        prefixIcon: const Icon(Icons.lock_outline_rounded),
-                        suffixIcon: IconButton(
-                          onPressed: () {
-                            setState(() {
-                              _isConfirmPasswordVisible =
-                                  !_isConfirmPasswordVisible;
-                            });
-                          },
-                          icon: Icon(
-                            _isConfirmPasswordVisible
-                                ? Icons.visibility_off_outlined
-                                : Icons.visibility_outlined,
-                          ),
+                  // Confirm password field.
+                  TextFormField(
+                    controller: _confirmPasswordController,
+                    obscureText: !_isConfirmPasswordVisible,
+                    textInputAction: TextInputAction.done,
+                    autocorrect: false,
+                    validator: _validateConfirmPassword,
+                    onFieldSubmitted: (_) {
+                      if (!_isLoading) {
+                        _handleResetPassword();
+                      }
+                    },
+                    decoration: InputDecoration(
+                      hintText: 'Re-enter your new password',
+                      prefixIcon: const Icon(Icons.lock_outline_rounded),
+                      suffixIcon: IconButton(
+                        onPressed: () {
+                          setState(() {
+                            _isConfirmPasswordVisible =
+                                !_isConfirmPasswordVisible;
+                          });
+                        },
+                        icon: Icon(
+                          _isConfirmPasswordVisible
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
                         ),
                       ),
                     ),
+                  ),
 
-                    const SizedBox(height: AppDimensions.space16),
+                  const SizedBox(height: AppDimensions.space16),
 
-                    // Password requirements.
-                    const Text(
-                      'Password requirements:',
-                      style: AppTextStyles.label,
+                  // Password requirements.
+                  const Text(
+                    'Password requirements:',
+                    style: AppTextStyles.label,
+                  ),
+
+                  const SizedBox(height: AppDimensions.space8),
+
+                  const Text(
+                    '• At least 8 characters\n'
+                    '• At least one uppercase letter\n'
+                    '• At least one lowercase letter\n'
+                    '• At least one number',
+                    style: AppTextStyles.secondary,
+                  ),
+
+                  const SizedBox(height: AppDimensions.space32),
+
+                  // Update password button.
+                  SizedBox(
+                    height: AppDimensions.buttonHeight,
+                    child: ElevatedButton(
+                      onPressed: _isLoading ? null : _handleResetPassword,
+                      child: _isLoading
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text('Update Password'),
                     ),
-
-                    const SizedBox(height: AppDimensions.space8),
-
-                    const Text(
-                      '• At least 8 characters\n'
-                      '• At least one uppercase letter\n'
-                      '• At least one lowercase letter\n'
-                      '• At least one number',
-                      style: AppTextStyles.secondary,
-                    ),
-
-                    const SizedBox(height: AppDimensions.space32),
-
-                    // Update password button.
-                    SizedBox(
-                      height: AppDimensions.buttonHeight,
-                      child: ElevatedButton(
-                        onPressed: _isLoading ? null : _handleResetPassword,
-                        child: _isLoading
-                            ? const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.5,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Text('Update Password'),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),

@@ -94,7 +94,7 @@ class _SosPageState extends State<SosPage> {
       await _session.refresh();
       if (!mounted) return;
       wSuccess(context, 'SOS alert marked as handled.');
-      wGo(context, AdminRoutes.dashboard);
+      wGo(context, AdminRoutes.sosList);
     } catch (e) {
       if (mounted) wError(context, 'Could not save. ${wErrorText(e)}');
     } finally {
@@ -124,10 +124,10 @@ class _SosPageState extends State<SosPage> {
     final a = _a;
     final sent = wParse(a?['created_at']);
     return AdminPage(
-      route: AdminRoutes.dashboard,
-      crumbs: const [
-        Crumb('Dashboard', AdminRoutes.dashboard),
-        Crumb('SOS alert'),
+      route: AdminRoutes.sos(widget.id),
+      crumbs: [
+        const Crumb('SOS alerts', AdminRoutes.sosList),
+        Crumb(_a == null ? 'SOS alert' : _name),
       ],
       children: [
         WPageHeader(
@@ -146,16 +146,8 @@ class _SosPageState extends State<SosPage> {
               'Back',
               icon: Icons.arrow_back_rounded,
               kind: WButtonKind.secondary,
-              onPressed: () => wGo(context, AdminRoutes.dashboard),
+              onPressed: () => wGo(context, AdminRoutes.sosList),
             ),
-            if (_active)
-              WButton(
-                'Mark as handled',
-                icon: Icons.check_rounded,
-                kind: WButtonKind.success,
-                busy: _busy,
-                onPressed: _handle,
-              ),
           ],
         ),
         if (_loading)
@@ -211,7 +203,6 @@ class _SosPageState extends State<SosPage> {
         'Ride status',
         _record?.status ?? (_s(a['ride_id']).isEmpty ? 'No ride' : '-'),
       ),
-      ('SMS sent', 'Not recorded'),
     ];
     return WCard(
       header: Row(
@@ -222,7 +213,7 @@ class _SosPageState extends State<SosPage> {
             child: WTwoLine(
               _name,
               [
-                _presserIsDriver ? 'Driver' : 'Rider',
+                _presserIsDriver ? 'Driver' : 'Passenger',
                 if (matric.isNotEmpty) matric,
                 phone.isEmpty ? 'no phone saved' : phone,
               ].join(' · '),
@@ -277,17 +268,13 @@ class _SosPageState extends State<SosPage> {
   Widget _rideRecord(Map<String, dynamic> a) {
     final r = _record;
     final rideId = _s(a['ride_id']);
-    final shortId = rideId.length > 8
-        ? rideId.substring(0, 8).toUpperCase()
-        : rideId;
 
     if (r == null) {
       return WCard(
         title: 'Ride record',
         subtitle: rideId.isEmpty
             ? 'No ride linked to this SOS'
-            : 'Saved for safety · Ride ID $shortId',
-        trailing: const WBadge('Read only', Tone.info, dot: false),
+            : 'Saved for safety',
         child: _recordError != null
             ? WResultBox(_recordError!, success: false)
             : WEmpty(
@@ -314,8 +301,7 @@ class _SosPageState extends State<SosPage> {
 
     return WCard(
       title: 'Ride record',
-      subtitle: 'Saved for safety · Ride ID $shortId',
-      trailing: const WBadge('Read only', Tone.info, dot: false),
+      subtitle: 'Saved for safety',
       padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -410,7 +396,7 @@ class _SosPageState extends State<SosPage> {
           // Riders
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
-            child: WCaption('Riders in this car (${r.riders.length})'),
+            child: WCaption('Passengers in this car (${r.riders.length})'),
           ),
           Container(
             decoration: const BoxDecoration(
@@ -418,9 +404,9 @@ class _SosPageState extends State<SosPage> {
             ),
             child: WTable(
               minWidth: 480,
-              empty: 'No accepted riders on this ride.',
+              empty: 'No accepted passengers on this ride.',
               columns: const [
-                WColumn('Rider', flex: 5),
+                WColumn('Passenger', flex: 5),
                 WColumn('Phone', flex: 3),
                 WColumn('Picked up at', flex: 4),
               ],

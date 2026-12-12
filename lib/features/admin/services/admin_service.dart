@@ -107,6 +107,28 @@ class AdminService {
     return r == null ? {} : Map<String, dynamic>.from(r as Map);
   }
 
+  /// Extra facts for the web report panel: passengers on the ride and the
+  /// reported user's ride count (supabase/migrations/2026_12_12_c_*.sql).
+  Future<Map<String, dynamic>> reportExtra(String reportId) async {
+    try {
+      final r = await _supabase.rpc(
+        'admin_report_extra',
+        params: {'p_report_id': reportId},
+      );
+      return r == null ? {} : Map<String, dynamic>.from(r as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Sends the admin's optional note with the decision as a notification.
+  Future<void> reportNote(String reportId, String action, String note) async {
+    await _supabase.rpc(
+      'admin_report_note',
+      params: {'p_report_id': reportId, 'p_action': action, 'p_note': note},
+    );
+  }
+
   /// action: dismissed | warned | suspended. days null = permanent (suspend only).
   Future<void> resolveReport(
     String reportId,
@@ -143,6 +165,22 @@ class AdminService {
   }
 
   /// Temporary link to a private document in the "verifications" bucket.
+  /// Driver's face photo (Cloudinary URL) for a verification request.
+  Future<String?> facePhotoUrl(Map<String, dynamic> v) async {
+    final direct = v['face_photo_url']?.toString().trim() ?? '';
+    if (direct.isNotEmpty) return direct;
+    try {
+      final r = await _supabase.rpc(
+        'admin_get_face_photo',
+        params: {'p_id': v['id']},
+      );
+      final url = r?.toString().trim() ?? '';
+      return url.isEmpty ? null : url;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<String?> docUrl(String? path) async {
     if (path == null || path.isEmpty) return null;
     try {

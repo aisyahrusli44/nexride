@@ -12,7 +12,11 @@ abstract final class W {
   static const plumBar = Color(0xFFB993D3);
 
   // ---------------------------------------------------------- surfaces
-  static const sidebar = Color(0xFF1F1029);
+  static const sidebar = Color(0xFF3B1852); // sidebar + sign-in panel
+  static const banner = Color(0xFF55207A); // page header banners
+  static const bannerShadow = Color(0x4D55207A); // rgba(85,32,122,0.30)
+  /// Dark text on yellow (count badges, yellow buttons). Was W.sidebar.
+  static const inkDark = Color(0xFF1F1029);
   static const page = Color(0xFFF7F7F9);
   static const card = Colors.white;
 
@@ -57,11 +61,12 @@ abstract final class W {
 
   // ----------------------------------------------------------- sidebar
   static const yellow = Color(0xFFFDE68A);
-  static const sideLabel = Color(0xFF7D6A8E);
-  static const sideText = Color(0xFFBBA9C9);
-  static const sideIcon = Color(0xFF9C88AD);
+  static const sideLabel = Color(0xFFBFA6D2);
+  static const sideText = Color(0xFFE3D3EE);
+  static const sideIcon = Color(0xFFE3D3EE);
+  static const sideSecondary = Color(0xFFCDB6DD); // admin email, small text
   static const sideActiveIcon = Color(0xFFD8B4F0);
-  static const sideActiveBg = Color(0x17FFFFFF); // white 9%
+  static const sideActiveBg = Color(0x29FFFFFF); // white 16%
   static const sideLine = Color(0x14FFFFFF); // white 8%
 
   // ------------------------------------------------------------ sign in

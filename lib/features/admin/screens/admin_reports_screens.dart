@@ -4,6 +4,7 @@ import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
 import '../services/admin_service.dart';
 import '../widgets/admin_widgets.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 String _categoryTitle(Map<String, dynamic> r) {
   final details = r['details']?.toString().toLowerCase() ?? '';
@@ -57,9 +58,12 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
       if (mounted) setState(() => _rows = rows);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        debugPrint('Could not load reports: $e');
+        showAppSnack(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not load reports: $e')));
+          'Could not load reports. Please try again.',
+          success: false,
+        );
       }
     }
     if (mounted) setState(() => _loading = false);
@@ -206,7 +210,7 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
               background: Color(0xFFF4F4F5),
             ),
           };
-    final role = r['reported_is_driver'] == true ? 'driver' : 'rider';
+    final role = r['reported_is_driver'] == true ? 'driver' : 'passenger';
 
     return Material(
       color: Colors.white,
@@ -351,9 +355,12 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
       if (mounted) setState(() => _done = true);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        debugPrint('Could not save: $e');
+        showAppSnack(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not save: $e')));
+          'Could not save. Please try again.',
+          success: false,
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -457,7 +464,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                               ),
                               TextSpan(
                                 text: r['reported_is_driver'] == true
-                                    ? ' · rider on this ride'
+                                    ? ' · passenger on this ride'
                                     : ' · on this ride',
                               ),
                             ],

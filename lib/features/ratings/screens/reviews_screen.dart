@@ -151,7 +151,7 @@ class _ReviewsScreenState extends State<ReviewsScreen> {
                     children: [
                       _tab('As driver', true),
                       const SizedBox(width: 4),
-                      _tab('As rider', false),
+                      _tab('As passenger', false),
                     ],
                   ),
                 ),
@@ -322,7 +322,7 @@ class _ReviewsScreenState extends State<ReviewsScreen> {
                           child: Text(
                             _asDriver
                                 ? 'No reviews as a driver yet.'
-                                : 'No reviews as a rider yet.',
+                                : 'No reviews as a passenger yet.',
                             textAlign: TextAlign.center,
                             style: const TextStyle(color: Nx.muted),
                           ),
@@ -427,7 +427,7 @@ class _ReviewsScreenState extends State<ReviewsScreen> {
               StarRow(stars: (r['stars'] as num).toInt()),
               const SizedBox(width: 8),
               Text(
-                '${_asDriver ? 'UPSI rider' : 'UPSI driver'}${t != null ? ' · ${_ago(t)}' : ''}',
+                '${_asDriver ? 'UPSI passenger' : 'UPSI driver'}${t != null ? ' · ${_ago(t)}' : ''}',
                 style: const TextStyle(fontSize: 12, color: Nx.muted),
               ),
             ],

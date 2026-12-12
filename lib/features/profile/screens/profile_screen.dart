@@ -47,9 +47,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _load();
   }
 
+  /// Changes on every reload so the eco medal reads the latest level.
+  int _ecoReload = 0;
+
   Future<void> _load() async {
     final me = _supabase.auth.currentUser?.id;
     if (me == null) return;
+    EcoMedalAvatar.forget(me);
+    if (mounted) setState(() => _ecoReload++);
     try {
       final profile = await _supabase
           .from('profiles')
@@ -155,7 +160,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
     if (result != null && mounted) {
       await _load();
-      if (mounted) nxSuccess(context, 'Profile updated.');
+      if (mounted) nxSuccess(context, 'Profile updated successfully.');
     }
   }
 
@@ -345,7 +350,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 16),
                   Row(
                     children: [
-                      _avatar(),
+                      EcoMedalAvatar(
+                        key: ValueKey('eco-$_ecoReload'),
+                        driverId: _supabase.auth.currentUser?.id,
+                        medalWidth: 30,
+                        medalHeight: 36,
+                        child: _avatar(),
+                      ),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Column(
@@ -537,7 +548,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         NxIcons.cal,
                         Nx.blue,
                         Nx.blueSoft,
-                        'Activity · As rider',
+                        'Activity · As passenger',
                         'Rides you booked',
                         () => widget.onOpenActivity?.call(0),
                       ),

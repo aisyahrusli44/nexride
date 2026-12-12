@@ -4,11 +4,16 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../widgets/location_picker.dart';
 import 'find_ride_screen.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 /// Rider posts "I need a ride around this time". Drivers see it, and it
 /// counts toward the Smart demand alert for that pickup place.
 class PostRideRequestScreen extends StatefulWidget {
-  const PostRideRequestScreen({super.key});
+  const PostRideRequestScreen({super.key, this.destination, this.wanted});
+
+  /// Optional: prefilled destination place and wanted time.
+  final Map<String, dynamic>? destination;
+  final DateTime? wanted;
 
   @override
   State<PostRideRequestScreen> createState() => _PostRideRequestScreenState();
@@ -31,8 +36,14 @@ class _PostRideRequestScreenState extends State<PostRideRequestScreen> {
   void initState() {
     super.initState();
     final soon = DateTime.now().add(const Duration(minutes: 30));
-    _date = DateTime(soon.year, soon.month, soon.day);
-    _time = TimeOfDay(hour: soon.hour, minute: (soon.minute ~/ 15) * 15);
+    final w = widget.wanted != null && widget.wanted!.isAfter(DateTime.now())
+        ? widget.wanted!
+        : null;
+    _date = DateTime((w ?? soon).year, (w ?? soon).month, (w ?? soon).day);
+    _time = w != null
+        ? TimeOfDay(hour: w.hour, minute: w.minute)
+        : TimeOfDay(hour: soon.hour, minute: (soon.minute ~/ 15) * 15);
+    _destination = widget.destination;
   }
 
   @override
@@ -118,8 +129,10 @@ class _PostRideRequestScreenState extends State<PostRideRequestScreen> {
           .single();
       if (!mounted) return;
       setState(() => _postedId = row['id'].toString());
+      _showMessage('Ride request posted successfully.', success: true);
     } on PostgrestException catch (e) {
-      _showMessage('Could not post request: ${e.message}');
+      debugPrint('Post ride request failed: ${e.message}');
+      _showMessage('Could not post your request. Please try again.');
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -135,17 +148,16 @@ class _PostRideRequestScreenState extends State<PostRideRequestScreen> {
           .eq('id', id);
       if (!mounted) return;
       setState(() => _postedId = null);
-      _showMessage('Request cancelled.');
+      _showMessage('Request cancelled.', success: true);
     } catch (e) {
-      _showMessage('Could not cancel: $e');
+      debugPrint('Cancel ride request failed: $e');
+      _showMessage('Could not cancel. Please try again.');
     }
   }
 
-  void _showMessage(String message) {
+  void _showMessage(String message, {bool success = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    showAppSnack(context, message, success: success);
   }
 
   @override

@@ -50,6 +50,11 @@ class _BusyPlacesCardState extends State<BusyPlacesCard> {
   @override
   void initState() {
     super.initState();
+    final c = AdminSession.instance.cache['busyPlaces'];
+    if (c is List<_Hotspot>) {
+      _spots = c;
+      _loading = false;
+    }
     _load();
   }
 
@@ -77,6 +82,8 @@ class _BusyPlacesCardState extends State<BusyPlacesCard> {
       }
       _spots = byPlace.values.toList()
         ..sort((a, b) => b.requests.compareTo(a.requests));
+      _error = null;
+      AdminSession.instance.cache['busyPlaces'] = _spots;
     } catch (e) {
       _error = 'Could not load busy places. ${wErrorText(e)}';
     }
@@ -251,7 +258,7 @@ class _BusyPlacesCardState extends State<BusyPlacesCard> {
                       widthFactor: max == 0 ? 0 : top[i].requests / max,
                       child: Container(
                         decoration: BoxDecoration(
-                          color: i == 0 ? W.plum : W.plumBar,
+                          color: _level(max == 0 ? 0 : top[i].requests / max),
                           borderRadius: BorderRadius.circular(3),
                         ),
                       ),
@@ -272,4 +279,13 @@ class _BusyPlacesCardState extends State<BusyPlacesCard> {
       ),
     );
   }
+}
+
+/// Bar colour by how busy a place is (share of the busiest place):
+/// red very busy, orange busy, amber moderate, green quiet.
+Color _level(double share) {
+  if (share >= 0.8) return const Color(0xFFEF4444);
+  if (share >= 0.55) return const Color(0xFFF97316);
+  if (share >= 0.35) return const Color(0xFFF59E0B);
+  return const Color(0xFF22C55E);
 }

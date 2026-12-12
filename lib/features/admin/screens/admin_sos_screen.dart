@@ -60,7 +60,7 @@ class AdminSosBanner extends StatelessWidget {
         : _s(alert['student_name']);
     final route = sosRoute(alert);
     final ago = adminAgo(alert['created_at']).toLowerCase();
-    final sub = route == 'No ride linked' ? 'Sent $ago' : '$route · sent $ago';
+    final sub = route == 'No ride linked' ? 'Sent $ago' : '$route · Sent $ago';
 
     return Semantics(
       button: true,
@@ -198,9 +198,7 @@ class _AdminSosScreenState extends State<AdminSosScreen> {
   Future<void> _handle() async {
     final note = _note.text.trim();
     if (note.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Write a short note first.')),
-      );
+      showAppSnack(context, 'Write a short note first.', success: false);
       return;
     }
     setState(() => _busy = true);
@@ -212,9 +210,12 @@ class _AdminSosScreenState extends State<AdminSosScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _busy = false);
-        ScaffoldMessenger.of(
+        debugPrint('Could not save: $e');
+        showAppSnack(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not save: $e')));
+          'Could not save. Please try again.',
+          success: false,
+        );
       }
     }
   }
@@ -244,7 +245,7 @@ class _AdminSosScreenState extends State<AdminSosScreen> {
         'Sent',
         sent == null
             ? '-'
-            : '${nxFriendlyDateTime(sent)} · ${adminAgo(a['created_at']).toLowerCase()}',
+            : '${nxFriendlyDateTime(sent)} · ${adminAgo(a['created_at'])}',
       ),
       ('Ride', sosRoute(a)),
       if (!isDriver && driverName.isNotEmpty)
@@ -314,7 +315,7 @@ class _AdminSosScreenState extends State<AdminSosScreen> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                '${isDriver ? 'Driver' : 'Rider'} · ${phone.isEmpty ? 'No phone saved' : phone}',
+                                '${isDriver ? 'Driver' : 'Passenger'} · ${phone.isEmpty ? 'No phone saved' : phone}',
                                 style: const TextStyle(
                                   fontSize: 12.5,
                                   color: Nx.muted,

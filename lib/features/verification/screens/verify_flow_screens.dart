@@ -7,6 +7,7 @@ import '../../rides/widgets/location_picker.dart';
 import '../services/verification_service.dart';
 import '../widgets/verification_widgets.dart';
 import 'verify_status_screen.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 // ===========================================================================
 // 0. Become a Driver (intro)
@@ -159,6 +160,13 @@ class VerifyIntroScreen extends StatelessWidget {
                     child: Column(
                       children: [
                         need(
+                          NxIcons.person,
+                          Nx.pink,
+                          Nx.pinkSoft,
+                          'Clear face photo (required)',
+                          'A selfie or photo of your face. Admin checks it matches your licence.',
+                        ),
+                        need(
                           NxIcons.doc,
                           Nx.blue,
                           Nx.blueSoft,
@@ -261,7 +269,9 @@ class _VerifyLicenceScreenState extends State<VerifyLicenceScreen> {
 
   void _continue() {
     String? error;
-    if (d.licenceFront == null) {
+    if (d.facePhotoUrl == null) {
+      error = 'Add a clear face photo first.';
+    } else if (d.licenceFront == null) {
       error = 'Upload a photo of the front of your licence.';
     } else if (d.licenceExpiry == null) {
       error = 'Choose your licence expiry date.';
@@ -269,9 +279,7 @@ class _VerifyLicenceScreenState extends State<VerifyLicenceScreen> {
       error = 'Your licence has expired.';
     }
     if (error != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error)));
+      showAppSnack(context, error, success: false);
       return;
     }
     Navigator.of(
@@ -295,6 +303,11 @@ class _VerifyLicenceScreenState extends State<VerifyLicenceScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  FacePhotoCard(
+                    url: d.facePhotoUrl,
+                    onUploaded: (url) => setState(() => d.facePhotoUrl = url),
+                  ),
+                  const SizedBox(height: 14),
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: Nx.cardBox(),
@@ -416,7 +429,8 @@ class _VerifyLicenceScreenState extends State<VerifyLicenceScreen> {
       ),
       bottomNavigationBar: NxBottomBar(
         child: ElevatedButton(
-          onPressed: _continue,
+          // Disabled until the face photo is uploaded.
+          onPressed: d.facePhotoUrl == null ? null : _continue,
           style: nxPrimaryButton(),
           child: const Text('Continue'),
         ),
@@ -471,16 +485,12 @@ class _VerifyVehicleScreenState extends State<VerifyVehicleScreen> {
   late final _plate = TextEditingController(text: d.plate);
   late final _model = TextEditingController(text: d.model);
   late final _colour = TextEditingController(text: d.colour);
-  late final _ownerName = TextEditingController(text: d.ownerName);
-  late final _ownerPhone = TextEditingController(text: d.ownerPhone);
 
   @override
   void dispose() {
     _plate.dispose();
     _model.dispose();
     _colour.dispose();
-    _ownerName.dispose();
-    _ownerPhone.dispose();
     super.dispose();
   }
 
@@ -488,8 +498,6 @@ class _VerifyVehicleScreenState extends State<VerifyVehicleScreen> {
     d.plate = nxPlate(_plate.text);
     d.model = nxTitleCase(_model.text);
     d.colour = nxTitleCase(_colour.text);
-    d.ownerName = _ownerName.text.trim();
-    d.ownerPhone = _ownerPhone.text.trim();
   }
 
   void _continue() {
@@ -499,19 +507,13 @@ class _VerifyVehicleScreenState extends State<VerifyVehicleScreen> {
       error = 'Enter your plate number.';
     } else if (d.colour.length < 3) {
       error = 'Enter the colour.';
+    } else if (d.vehicleOwner == null) {
+      error = 'Choose who owns this car.';
     } else if (d.vehicleDoc == null) {
-      error = 'Upload your geran or MyJPJ screenshot.';
-    } else if (!d.ownsCar && d.ownerName.length < 3) {
-      error = "Enter the car owner's name as on the geran.";
-    } else if (!d.ownsCar && !nxValidPhone(d.ownerPhone)) {
-      error = "Enter the car owner's phone number.";
-    } else if (!d.ownsCar && !d.ownerAgrees) {
-      error = 'Confirm the owner allows you to use the car.';
+      error = "Upload the car's grant (geran).";
     }
     if (error != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error)));
+      showAppSnack(context, error, success: false);
       return;
     }
     Navigator.of(
@@ -552,7 +554,7 @@ class _VerifyVehicleScreenState extends State<VerifyVehicleScreen> {
                           ),
                           const SizedBox(height: 3),
                           const Text(
-                            'Riders use this to recognise your car at pickup.',
+                            'Passengers use this to recognise your car at pickup.',
                             style: TextStyle(fontSize: 12.5, color: Nx.muted),
                           ),
                           const SizedBox(height: 14),
@@ -628,7 +630,9 @@ class _VerifyVehicleScreenState extends State<VerifyVehicleScreen> {
                       ),
                     ),
                     const SizedBox(height: 14),
-                    _ownershipCard(),
+                    _ownerCard(),
+                    const SizedBox(height: 14),
+                    _grantCard(),
                     const SizedBox(height: 14),
                     Container(
                       padding: const EdgeInsets.all(16),
@@ -657,7 +661,7 @@ class _VerifyVehicleScreenState extends State<VerifyVehicleScreen> {
                           ),
                           const SizedBox(height: 3),
                           const Text(
-                            'Helps riders find your car at pickup.',
+                            'Helps passengers find your car at pickup.',
                             style: TextStyle(fontSize: 12.5, color: Nx.muted),
                           ),
                           const SizedBox(height: 12),
@@ -673,7 +677,7 @@ class _VerifyVehicleScreenState extends State<VerifyVehicleScreen> {
                     ),
                     const SizedBox(height: 14),
                     const VerifyNote(
-                      "Cover the IC number on the geran before uploading. The admin only needs the owner's name and the plate.",
+                      "Using your parent's car? That's fine. Just pick who owns it and upload the car's grant.",
                     ),
                     const SizedBox(height: 24),
                   ],
@@ -693,145 +697,90 @@ class _VerifyVehicleScreenState extends State<VerifyVehicleScreen> {
     );
   }
 
-  /// "Who owns this car?" + geran upload + owner details when not the student.
-  Widget _ownershipCard() {
+  Widget _cardTitle(String title, String subtitle) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        title,
+        style: const TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+          color: Nx.ink,
+        ),
+      ),
+      const SizedBox(height: 3),
+      Text(subtitle, style: const TextStyle(fontSize: 12.5, color: Nx.muted)),
+    ],
+  );
+
+  /// "Who owns this car?": Me / Parent / Sibling / Other family (required).
+  Widget _ownerCard() {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: Nx.cardBox(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'Proof of ownership',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: Nx.ink,
-            ),
-          ),
-          const SizedBox(height: 3),
-          const Text(
-            'The admin checks the plate and owner name on the geran.',
-            style: TextStyle(fontSize: 12.5, color: Nx.muted),
-          ),
-          const SizedBox(height: 14),
-          const Text(
+          _cardTitle(
             'Who owns this car?',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF3F3F46),
-            ),
+            'The name on the grant can be a family member.',
           ),
-          const SizedBox(height: 6),
-          Row(
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Expanded(child: _ownerButton('self')),
-              const SizedBox(width: 8),
-              Expanded(child: _ownerButton('father')),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(child: _ownerButton('mother')),
-              const SizedBox(width: 8),
-              Expanded(child: _ownerButton('family')),
-            ],
-          ),
-          const SizedBox(height: 14),
-          UploadTile(
-            title: 'Upload geran or MyJPJ screenshot',
-            hint: 'Plate and owner name must be readable · JPG or PNG',
-            doc: d.vehicleDoc,
-            onPicked: (doc) => setState(() => d.vehicleDoc = doc),
-          ),
-          if (!d.ownsCar) ...[
-            const SizedBox(height: 14),
-            VerifyField(
-              label: "Owner's full name (as on geran)",
-              controller: _ownerName,
-              hint: 'e.g. Ahmad bin Ismail',
-              icon: Icons.person_outline,
-              caps: TextCapitalization.words,
-            ),
-            const SizedBox(height: 14),
-            VerifyField(
-              label: "Owner's phone number",
-              controller: _ownerPhone,
-              hint: 'e.g. 012-345 6789',
-              icon: Icons.phone_outlined,
-              keyboard: TextInputType.phone,
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'The admin may call or WhatsApp the owner to confirm.',
-              style: TextStyle(fontSize: 12, color: Nx.muted),
-            ),
-            const SizedBox(height: 10),
-            InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () => setState(() => d.ownerAgrees = !d.ownerAgrees),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Checkbox(
-                      value: d.ownerAgrees,
-                      activeColor: Nx.purple,
-                      visualDensity: VisualDensity.compact,
-                      onChanged: (v) =>
-                          setState(() => d.ownerAgrees = v ?? false),
-                    ),
-                    const SizedBox(width: 4),
-                    const Expanded(
-                      child: Padding(
-                        padding: EdgeInsets.only(top: 10),
-                        child: Text(
-                          'The owner knows and allows me to use this car for NexRide carpooling.',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: Color(0xFF3F3F46),
-                            height: 1.4,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+              for (final e in kVehicleOwners.entries)
+                ChoiceChip(
+                  label: Text(e.value),
+                  selected: d.vehicleOwner == e.key,
+                  onSelected: (_) => setState(() => d.vehicleOwner = e.key),
+                  showCheckmark: false,
+                  backgroundColor: Colors.white,
+                  selectedColor: Nx.purpleSoft,
+                  side: BorderSide(
+                    color: d.vehicleOwner == e.key ? Nx.purple : Nx.border,
+                    width: 1.5,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  labelStyle: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: d.vehicleOwner == e.key
+                        ? Nx.purpleDark
+                        : const Color(0xFF3F3F46),
+                  ),
                 ),
-              ),
-            ),
-          ],
+            ],
+          ),
         ],
       ),
     );
   }
 
-  Widget _ownerButton(String value) {
-    final on = d.ownerRelation == value;
-    return Material(
-      color: on ? Nx.purpleSoft : Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: on ? Nx.purple : Nx.border, width: 1.5),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => setState(() => d.ownerRelation = value),
-        child: SizedBox(
-          height: 44,
-          child: Center(
-            child: Text(
-              kOwnerRelations[value]!,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-                color: on ? Nx.purpleDark : const Color(0xFF3F3F46),
-              ),
-            ),
+  /// Vehicle grant (geran): photo or PDF, max 5 MB (required).
+  Widget _grantCard() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: Nx.cardBox(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _cardTitle(
+            'Vehicle grant (geran)',
+            'Admin checks the plate and model match. Only admins can see it.',
           ),
-        ),
+          const SizedBox(height: 12),
+          UploadTile(
+            title: 'Upload the grant',
+            hint: 'Photo or PDF · max 5 MB',
+            doc: d.vehicleDoc,
+            allowPdf: true,
+            onPicked: (doc) => setState(() => d.vehicleDoc = doc),
+          ),
+        ],
       ),
     );
   }
@@ -869,6 +818,7 @@ class _VerifyReviewScreenState extends State<VerifyReviewScreen> {
     try {
       await VerificationService().submit(d);
       if (!mounted) return;
+      showAppSnack(context, 'Documents uploaded successfully.');
       // Clear the 3 steps and show the status screen.
       Navigator.of(context).popUntil((r) => r.isFirst);
       Navigator.of(
@@ -877,8 +827,11 @@ class _VerifyReviewScreenState extends State<VerifyReviewScreen> {
     } catch (e) {
       if (!mounted) return;
       // Our own checks (ArgumentError) already read well; show them as-is.
-      final msg = e is ArgumentError ? '${e.message}' : 'Could not submit: $e';
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      debugPrint('Submit verification failed: $e');
+      final msg = e is ArgumentError
+          ? '${e.message}'
+          : 'Could not submit. Please try again.';
+      showAppSnack(context, msg, success: false);
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -927,6 +880,12 @@ class _VerifyReviewScreenState extends State<VerifyReviewScreen> {
                       ..pop()
                       ..pop(),
                     rows: [
+                      (
+                        'Face photo',
+                        d.facePhotoUrl == null
+                            ? 'Missing'
+                            : 'Uploaded · face clear',
+                      ),
                       ('Class', d.classLabel),
                       ('Expiry date', _date(d.licenceExpiry)),
                       (
@@ -946,10 +905,7 @@ class _VerifyReviewScreenState extends State<VerifyReviewScreen> {
                       ('Plate number', d.plate),
                       ('Vehicle', '${d.model} · ${d.colour}'),
                       ('Passenger seats', '${d.seats}'),
-                      (
-                        'Owner',
-                        d.ownsCar ? 'Me' : '${d.ownerLabel} · ${d.ownerName}',
-                      ),
+                      ('Owner', d.ownerLabel),
                       (
                         'Geran / MyJPJ',
                         d.vehicleDoc == null ? 'Missing' : '1 file uploaded',

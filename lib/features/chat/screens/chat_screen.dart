@@ -4,6 +4,9 @@ import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
 import '../../../core/widgets/nx_snackbar.dart';
 import '../../payments/services/payment_service.dart';
+import '../../navigation/nav_badges.dart';
+import '../../drivers/screens/driver_profile_screen.dart';
+import '../../sustainability/widgets/eco_verified_badge.dart';
 import '../services/chat_service.dart';
 
 /// Chat for one booking, with quick replies.
@@ -24,8 +27,15 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final _service = ChatService();
   final _input = TextEditingController();
-  late final Stream<List<Map<String, dynamic>>> _stream = _service
-      .watchMessages(widget.bookingId);
+  final _scroll = ScrollController();
+
+  /// All bookings of this passenger on this ride = one chat.
+  late final Future<({List<String> ids, String current})> _thread = _service
+      .thread(widget.bookingId);
+  late final Stream<List<Map<String, dynamic>>> _stream = Stream.fromFuture(
+    _thread,
+  ).asyncExpand((t) => _service.watchMessages(t.ids));
+  int _shown = 0;
 
   Map<String, dynamic> _ctx = {};
   bool _sending = false;
@@ -41,20 +51,57 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     _loadContext();
-    _service.markRead(widget.bookingId);
+    _markAll();
+  }
+
+  Future<void> _markAll() async {
+    final t = await _thread;
+    for (final id in t.ids) {
+      await _service.markRead(id);
+    }
+  }
+
+  /// Newest message is at the bottom (offset 0 of the reversed list).
+  void _scrollToNewest() {
+    if (!_scroll.hasClients) return;
+    _scroll.animateTo(
+      0,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
   }
 
   @override
   void dispose() {
+    NavBadges.instance.refreshMessages(); // update the Messages badge
+    _scroll.dispose();
     _input.dispose();
     super.dispose();
   }
+
+  String? _photo; // other person's profile photo
+  String? _ecoName; // driver's eco badge name, if any
 
   Future<void> _loadContext() async {
     try {
       final c = await _service.context(widget.bookingId);
       if (mounted) setState(() => _ctx = c);
+      final other = c['other_id']?.toString();
+      if (other == null) return;
+      final photo = await _service.photoOf(other);
+      if (mounted) setState(() => _photo = photo);
+      if (c['i_am_driver'] != true) {
+        final level = await EcoMedalAvatar.levelOf(other);
+        if (mounted) setState(() => _ecoName = EcoMedalAvatar.levelName(level));
+      }
     } catch (_) {}
+  }
+
+  /// The other person is the driver: open their profile.
+  void _openDriver() {
+    final id = _ctx['other_id']?.toString();
+    if (id == null || _ctx['i_am_driver'] == true) return;
+    openDriverProfile(context, id);
   }
 
   /// Mark incoming messages as read whenever a new one arrives.
@@ -66,7 +113,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final id = incoming.last['id']?.toString();
     if (id == _lastMarked) return;
     _lastMarked = id;
-    _service.markRead(widget.bookingId);
+    _markAll();
   }
 
   Future<void> _send([String? quick]) async {
@@ -75,16 +122,15 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() => _sending = true);
     if (quick == null) _input.clear();
     try {
-      await _service.sendMessage(bookingId: widget.bookingId, content: text);
+      final t = await _thread;
+      await _service.sendMessage(bookingId: t.current, content: text);
     } catch (e) {
       if (quick == null && _input.text.isEmpty) _input.text = text;
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Message not sent. Check your connection and try again.',
-            ),
-          ),
+        showAppSnack(
+          context,
+          'Message not sent. Check your connection and try again.',
+          success: false,
         );
       }
     } finally {
@@ -163,9 +209,12 @@ class _ChatScreenState extends State<ChatScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        debugPrint('Send report failed: $e');
+        showAppSnack(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not send report: $e')));
+          'Could not send report. Please try again.',
+          success: false,
+        );
       }
     }
   }
@@ -206,10 +255,12 @@ class _ChatScreenState extends State<ChatScreen> {
     final role = _ctx.isEmpty
         ? ''
         : iAmDriver
-        ? 'Rider · UPSI student'
-        : (_ctx['other_verified'] == true
-              ? 'Driver · Verified UPSI student'
-              : 'Driver · UPSI student');
+        ? 'Passenger · UPSI student'
+        : [
+            'Driver',
+            ?_ecoName,
+            if (_ctx['other_verified'] == true) 'Verified',
+          ].join(' · ');
 
     return Scaffold(
       backgroundColor: Nx.page,
@@ -227,36 +278,54 @@ class _ChatScreenState extends State<ChatScreen> {
                   () => Navigator.of(context).maybePop(),
                 ),
                 const SizedBox(width: 12),
-                NxAvatar(
-                  name: _name,
-                  size: 40,
-                  background: tint.$1,
-                  color: tint.$2,
-                ),
-                const SizedBox(width: 12),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      ),
-                      if (role.isNotEmpty)
-                        Text(
-                          role,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: Nx.onPurpleMuted,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: iAmDriver ? null : _openDriver,
+                    child: Row(
+                      children: [
+                        EcoMedalAvatar(
+                          driverId: !iAmDriver && _ctx.isNotEmpty
+                              ? _ctx['other_id']?.toString()
+                              : null,
+                          medalWidth: 18,
+                          medalHeight: 22,
+                          child: NxAvatar(
+                            name: _name,
+                            size: 40,
+                            background: tint.$1,
+                            color: tint.$2,
+                            photoUrl: _photo,
                           ),
                         ),
-                    ],
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              if (role.isNotEmpty)
+                                Text(
+                                  role,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: Nx.onPurpleMuted,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 PopupMenuButton<String>(
@@ -310,9 +379,12 @@ class _ChatScreenState extends State<ChatScreen> {
                   );
                 }
                 final msgs = snap.data!;
-                WidgetsBinding.instance.addPostFrameCallback(
-                  (_) => _markIfNeeded(msgs),
-                );
+                final grew = msgs.length > _shown;
+                _shown = msgs.length;
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  _markIfNeeded(msgs);
+                  if (grew) _scrollToNewest();
+                });
                 if (msgs.isEmpty) {
                   return Center(
                     child: Padding(
@@ -368,6 +440,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
     // reverse: true keeps the newest message at the bottom and in view.
     return ListView.separated(
+      controller: _scroll,
       reverse: true,
       padding: const EdgeInsets.all(16),
       itemCount: items.length,

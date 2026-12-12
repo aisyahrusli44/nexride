@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
 import '../services/payment_service.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 /// Driver sets how riders pay them: DuitNow QR image and/or cash.
 class PaymentMethodsScreen extends StatefulWidget {
@@ -62,7 +63,8 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
-      _toast('Could not load payment methods: $e', error: true);
+      debugPrint('Could not load payment methods: $e');
+      _toast('Could not load payment methods. Please try again.', error: true);
     }
   }
 
@@ -79,9 +81,10 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
       final ext = file.name.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
       await _service.uploadMyQr(bytes, extension: ext);
       await _load();
-      _toast('DuitNow QR saved.');
+      _toast('QR uploaded successfully.');
     } catch (e) {
-      _toast('Could not upload QR: $e', error: true);
+      debugPrint('QR upload failed: $e');
+      _toast('Upload failed. Please try again.', error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -92,7 +95,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Remove DuitNow QR?'),
-        content: const Text('Riders will only be able to pay you in cash.'),
+        content: const Text('Passengers will only be able to pay you in cash.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -111,8 +114,10 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
     try {
       await _service.removeMyQr();
       await _load();
+      _toast('QR removed successfully.');
     } catch (e) {
-      _toast('Could not remove QR: $e', error: true);
+      debugPrint('Could not remove QR: $e');
+      _toast('Could not remove QR. Please try again.', error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -123,17 +128,17 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
     setState(() => _cash = next);
     try {
       await _service.setAcceptsCash(next);
+      _toast('Payment methods saved successfully.');
     } catch (e) {
       if (mounted) setState(() => _cash = !next);
-      _toast('Could not save: $e', error: true);
+      debugPrint('Could not save: $e');
+      _toast('Could not save. Please try again.', error: true);
     }
   }
 
   void _toast(String m, {bool error = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(m), backgroundColor: error ? Nx.red : null),
-    );
+    showAppSnack(context, m, success: !error);
   }
 
   String get _accepts {
@@ -155,7 +160,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
         children: [
           const NxPageHeader(
             title: 'Payment Methods',
-            subtitle: 'How riders pay you after a ride.',
+            subtitle: 'How passengers pay you after a ride.',
           ),
           Transform.translate(
             offset: const Offset(0, -24),
@@ -199,7 +204,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
                                           ),
                                         ),
                                         Text(
-                                          'Riders scan this in their banking app',
+                                          'Passengers scan this in their banking app',
                                           style: TextStyle(
                                             fontSize: 12.5,
                                             color: Nx.muted,
@@ -254,7 +259,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
                                             CrossAxisAlignment.stretch,
                                         children: [
                                           const Text(
-                                            'Riders can see it once you accept their booking and the ride starts.',
+                                            'Passengers can see it once you accept their booking and the ride starts.',
                                             style: TextStyle(
                                               fontSize: 13,
                                               color: Color(0xFF3F3F46),
@@ -380,7 +385,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
                                         ),
                                         SizedBox(height: 2),
                                         Text(
-                                          'Riders can pay you by hand after the ride',
+                                          'Passengers can pay you by hand after the ride',
                                           style: TextStyle(
                                             fontSize: 12.5,
                                             color: Nx.muted,
@@ -401,7 +406,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
                           ),
                         ),
                         const SizedBox(height: 14),
-                        const NxSectionTitle('What riders see'),
+                        const NxSectionTitle('What passengers see'),
                         const SizedBox(height: 10),
                         Container(
                           padding: const EdgeInsets.all(14),
@@ -467,7 +472,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
                               SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  'NexRide never holds your money. Riders pay you directly, and you confirm when you receive it.',
+                                  'NexRide never holds your money. Passengers pay you directly, and you confirm when you receive it.',
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     color: Nx.subtle,

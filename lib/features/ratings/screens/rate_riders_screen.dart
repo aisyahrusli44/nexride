@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../services/rating_service.dart';
 import '../widgets/rating_widgets.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 /// Driver rates each rider after completing a ride.
 /// [ride] is one of my ride rows (needs id, fare, pickup_location, destination, departure_time).
@@ -56,7 +57,8 @@ class _RateRidersScreenState extends State<RateRidersScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
-      _toast('Could not load riders: $e');
+      debugPrint('Could not load passengers: $e');
+      _toast('Could not load passengers. Please try again.');
     }
   }
 
@@ -74,11 +76,13 @@ class _RateRidersScreenState extends State<RateRidersScreen> {
         );
       }
       if (mounted) setState(() => _done = true);
+      _toast('Ratings sent successfully.', success: true);
     } on PostgrestException catch (e) {
+      debugPrint('Rate passengers failed: ${e.message}');
       _toast(
         e.code == '42501'
             ? 'Ratings close 7 days after the ride.'
-            : 'Could not send ratings: ${e.message}',
+            : 'Could not send ratings. Please try again.',
       );
       await _load();
     } finally {
@@ -86,9 +90,9 @@ class _RateRidersScreenState extends State<RateRidersScreen> {
     }
   }
 
-  void _toast(String m) {
+  void _toast(String m, {bool success = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+    showAppSnack(context, m, success: success);
   }
 
   @override
@@ -106,7 +110,7 @@ class _RateRidersScreenState extends State<RateRidersScreen> {
         padding: EdgeInsets.zero,
         children: [
           const NxPageHeader(
-            title: 'Rate Your Riders',
+            title: 'Rate Your Passengers',
             subtitle: 'Your ride is complete. How were your passengers?',
           ),
           Transform.translate(
@@ -128,7 +132,7 @@ class _RateRidersScreenState extends State<RateRidersScreen> {
                         if (t != null) _kv('Date', nxFriendlyDateTime(t)),
                         _kv(
                           'Fuel shared',
-                          'RM ${(fare * n).toStringAsFixed(2)} from $n rider${n == 1 ? '' : 's'}',
+                          'RM ${(fare * n).toStringAsFixed(2)} from $n passenger${n == 1 ? '' : 's'}',
                         ),
                       ],
                     ),
@@ -146,7 +150,7 @@ class _RateRidersScreenState extends State<RateRidersScreen> {
                       padding: const EdgeInsets.all(18),
                       decoration: Nx.cardBox(),
                       child: const Text(
-                        'No riders on this ride.',
+                        'No passengers on this ride.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: Nx.muted),
                       ),
@@ -201,10 +205,10 @@ class _RateRidersScreenState extends State<RateRidersScreen> {
                             : _ready
                             ? 'Submit ratings'
                             : left == 1
-                            ? 'Rate your rider to submit'
+                            ? 'Rate your passenger to submit'
                             : left == 2
-                            ? 'Rate both riders to submit'
-                            : 'Rate all $left riders to submit',
+                            ? 'Rate both passengers to submit'
+                            : 'Rate all $left passengers to submit',
                       ),
               ),
             ),
@@ -213,7 +217,7 @@ class _RateRidersScreenState extends State<RateRidersScreen> {
 
   Widget _riderCard(Map<String, dynamic> r) {
     final id = r['id'].toString();
-    final name = r['full_name']?.toString() ?? 'Rider';
+    final name = r['full_name']?.toString() ?? 'Passenger';
     final female = r['gender'] == 'female';
     final rated = _rated.contains(id);
     final tags = _tags.putIfAbsent(id, () => <String>{});

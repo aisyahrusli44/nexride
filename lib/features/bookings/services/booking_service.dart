@@ -21,10 +21,7 @@ class BookingService {
 
     final response = await _supabase
         .from('bookings')
-        .select(
-          'id, ride_id, passenger_id, status, created_at, updated_at, '
-          'payment_status, payment_method',
-        )
+        .select() // all columns, incl. cancel_reason once it exists
         .eq('passenger_id', userId)
         .order('created_at', ascending: false);
 
@@ -43,11 +40,7 @@ class BookingService {
 
     final ridesResponse = await _supabase
         .from('rides')
-        .select(
-          'id, driver_id, vehicle_id, pickup_location, destination, '
-          'departure_time, available_seats, fare, notes, status, '
-          'women_only, wait_minutes, started_at, completed_at',
-        )
+        .select() // all columns, incl. cancel_reason once it exists
         .inFilter('id', rideIds);
 
     final rides = List<Map<String, dynamic>>.from(ridesResponse);
@@ -55,6 +48,40 @@ class BookingService {
     final ridesById = <String, Map<String, dynamic>>{
       for (final ride in rides) ride['id'].toString(): ride,
     };
+
+    // A ride the passenger cannot read directly (e.g. it became full after
+    // the driver accepted) is loaded through track_info for this booking.
+    final fromTrackInfo = <String, Map<String, dynamic>>{};
+    for (final booking in bookings) {
+      final rideId = booking['ride_id']?.toString();
+      final status = booking['status']?.toString();
+      if (rideId == null ||
+          ridesById.containsKey(rideId) ||
+          (status != 'accepted' && status != 'pending')) {
+        continue;
+      }
+      try {
+        final r = await _supabase.rpc(
+          'track_info',
+          params: {'p_booking_id': booking['id']},
+        );
+        if (r is! Map || r.isEmpty) continue;
+        final t = Map<String, dynamic>.from(r);
+        fromTrackInfo[rideId] = t;
+        ridesById[rideId] = {
+          'id': rideId,
+          'pickup_location': t['pickup'],
+          'destination': t['destination'],
+          'departure_time': t['departure_time'],
+          'fare': t['fare'],
+          'wait_minutes': t['wait_minutes'],
+          'started_at': t['started_at'],
+          'completed_at': t['completed_at'],
+        };
+      } catch (_) {
+        // Keep the booking even if the ride cannot load.
+      }
+    }
 
     final driverIds = rides
         .map((ride) => ride['driver_id']?.toString())
@@ -103,7 +130,7 @@ class BookingService {
       }
     }
 
-    // Car details (model, colour, plate) so riders get into the right car.
+    // Car details (model, colour, plate) so passengers get into the right car.
     final vehicleIds = rides
         .map((ride) => ride['vehicle_id']?.toString())
         .whereType<String>()
@@ -137,6 +164,19 @@ class BookingService {
       item['driver_name'] = driverNames[driverId] ?? 'Driver name unavailable';
       item['driver_rating'] = driverRatings[driverId];
       item['vehicle'] = vehicles[ride?['vehicle_id']?.toString()];
+      final t = fromTrackInfo[rideId];
+      if (t != null) {
+        item['driver_name'] = t['driver_name']?.toString() ?? 'Driver';
+        item['driver_rating'] = {
+          'avg_stars': t['avg_stars'],
+          'rating_count': t['rating_count'],
+        };
+        item['vehicle'] = {
+          'vehicle_model': t['vehicle_model'],
+          'registration_number': t['plate'],
+          'color': t['vehicle_color'],
+        };
+      }
 
       return item;
     }).toList();

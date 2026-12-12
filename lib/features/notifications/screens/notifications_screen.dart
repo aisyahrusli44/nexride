@@ -10,6 +10,7 @@ import '../../rides/screens/booking_requests_screen.dart';
 import '../../tracking/screens/track_ride_screen.dart';
 import '../../verification/verification_entry.dart';
 import '../services/notification_service.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 /// Notifications grouped into Today and Earlier. Tap a row to open what it is about.
 class NotificationsScreen extends StatefulWidget {
@@ -175,7 +176,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       case 'pay_received':
         _goActivity(1);
       case 'rate':
-        _goActivity(msg.contains('rider') ? 1 : 0);
+        _goActivity(
+          (msg.contains('rider') || msg.contains('passenger')) ? 1 : 0,
+        );
       case 'track':
         if (bookingId != null) {
           await Navigator.of(context).push(
@@ -204,9 +207,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       await _service.markAllAsRead();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        debugPrint('Mark all read failed: $e');
+        showAppSnack(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not update: $e')));
+          'Could not update. Please try again.',
+          success: false,
+        );
       }
     }
   }

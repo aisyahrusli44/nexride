@@ -52,9 +52,12 @@ class _AdminLocationsScreenState extends State<AdminLocationsScreen> {
       if (mounted) setState(() => _all = rows);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        debugPrint('Could not load places: $e');
+        showAppSnack(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not load places: $e')));
+          'Could not load places. Please try again.',
+          success: false,
+        );
       }
     }
     if (mounted) setState(() => _loading = false);
@@ -107,12 +110,13 @@ class _AdminLocationsScreenState extends State<AdminLocationsScreen> {
       await _load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Could not delete. It may be used by rides or saved spots. ($e)',
-            ),
-          ),
+        debugPrint(
+          'Could not delete. It may be used by rides or saved spots: $e',
+        );
+        showAppSnack(
+          context,
+          'Could not delete. It may be used by rides or saved spots. Please try again.',
+          success: false,
         );
       }
     }

@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../features/admin/services/admin_service.dart';
 import '../constants/upsi_contacts.dart';
+import 'admin_notifications.dart';
 
 /// Shared state for the web console: who is signed in, the counts shown in
 /// the sidebar and the active SOS alerts. Reuses the mobile AdminService.
@@ -26,11 +27,71 @@ class AdminSession extends ChangeNotifier {
   Timer? _timer;
 
   User? get user => _db.auth.currentUser;
+
+  /// Admin role already confirmed for this user (no network needed).
+  bool get adminConfirmed =>
+      _isAdmin == true && _checkedFor != null && _checkedFor == user?.id;
+
+  /// Last data of each page, so going back to a page shows it at once and
+  /// refreshes in the background. Cleared on sign out.
+  final Map<String, Object?> cache = {};
   bool get signedIn => user != null;
 
   int get pending => (stats['pending_verifications'] as num?)?.toInt() ?? 0;
-  int get openReports => (stats['open_reports'] as num?)?.toInt() ?? 0;
-  int get urgentReports => (stats['urgent_reports'] as num?)?.toInt() ?? 0;
+  /// All reports from admin_list_reports, minus SOS rows (see [isSosReport]).
+  /// The sidebar badge, the bell, the Dashboard and the Reports page all
+  /// count from this one list, so they always agree.
+  List<Map<String, dynamic>> reports = [];
+  bool reportsLoaded = false;
+  RealtimeChannel? _reportsChannel;
+
+  /// Old SOS alerts that were saved in the reports table. They live on the
+  /// SOS alerts page now and never count as reports.
+  static bool isSosReport(Map<String, dynamic> r) {
+    final details = r['details']?.toString().trim().toLowerCase() ?? '';
+    final status = r['status']?.toString() ?? '';
+    final category = r['category']?.toString() ?? '';
+    return details.startsWith('sos alert') ||
+        status == 'moved_to_sos' ||
+        category == 'sos';
+  }
+
+  /// Same rule as the Reports page "Open" tab.
+  static bool isOpenReport(Map<String, dynamic> r) =>
+      !isSosReport(r) && r['status'] == 'open';
+
+  List<Map<String, dynamic>> get openReportList =>
+      reports.where(isOpenReport).toList();
+
+  int get openReports => reportsLoaded
+      ? openReportList.length
+      : (stats['open_reports'] as num?)?.toInt() ?? 0;
+  int get urgentReports => reportsLoaded
+      ? openReportList.where((r) => r['urgent'] == true).length
+      : (stats['urgent_reports'] as num?)?.toInt() ?? 0;
+
+  /// Load the reports list (Reports page, badge, bell, Dashboard).
+  Future<List<Map<String, dynamic>>> loadReports() async {
+    final rows = await service.reports();
+    reports = rows.where((r) => !isSosReport(r)).toList();
+    reportsLoaded = true;
+    notifyListeners();
+    return reports;
+  }
+
+  /// Realtime: any change to the reports table reloads the counts at once.
+  void _listenReports() {
+    _reportsChannel?.unsubscribe();
+    _reportsChannel = _db
+        .channel('admin-reports')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'reports',
+          callback: (_) => loadReports().catchError((_) => reports),
+        )
+        .subscribe();
+  }
   int get students => (stats['students'] as num?)?.toInt() ?? 0;
   bool get hasNews => sos.isNotEmpty || pending > 0 || openReports > 0;
 
@@ -49,7 +110,10 @@ class AdminSession extends ChangeNotifier {
     final ok = await service.isAdmin();
     _isAdmin = ok;
     _checkedFor = u.id;
-    if (ok) await _start();
+    if (ok) {
+      notifyListeners(); // show the sidebar
+      await _start();
+    }
     return ok;
   }
 
@@ -68,6 +132,8 @@ class AdminSession extends ChangeNotifier {
       )?.toLocal();
     } catch (_) {}
     await refresh();
+    _listenReports();
+    AdminNotifications.instance.start();
     _timer?.cancel();
     // New SOS alerts and counts every 30 seconds, like the mobile dashboard.
     _timer = Timer.periodic(const Duration(seconds: 30), (_) => refresh());
@@ -82,15 +148,24 @@ class AdminSession extends ChangeNotifier {
     try {
       sos = await service.listSos();
     } catch (_) {}
+    try {
+      await loadReports();
+    } catch (_) {}
     notifyListeners();
   }
 
   Future<void> signOut() async {
     _timer?.cancel();
+    _reportsChannel?.unsubscribe();
+    _reportsChannel = null;
+    AdminNotifications.instance.stop();
+    reports = [];
+    reportsLoaded = false;
     _isAdmin = null;
     _checkedFor = null;
     stats = {};
     sos = [];
+    cache.clear();
     await _db.auth.signOut();
     notifyListeners();
   }

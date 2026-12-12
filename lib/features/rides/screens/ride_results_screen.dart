@@ -5,6 +5,7 @@ import '../../../core/widgets/nx_icons.dart';
 import '../../sustainability/widgets/eco_verified_badge.dart';
 import 'post_ride_request_screen.dart';
 import 'ride_details_screen.dart';
+import '../../drivers/screens/driver_profile_screen.dart';
 
 enum _Sort { match, earliest, fare }
 
@@ -33,6 +34,13 @@ class RideResultsScreen extends StatefulWidget {
 }
 
 class _RideResultsScreenState extends State<RideResultsScreen> {
+  @override
+  void dispose() {
+    // Eco medal levels are cached only while this screen is open.
+    EcoMedalAvatar.clearCache();
+    super.dispose();
+  }
+
   _Sort _sort = _Sort.match;
   late bool _womenDrivers = widget.womenOnlyFirst;
 
@@ -514,15 +522,28 @@ class _RideCard extends StatelessWidget {
                     ),
                     Row(
                       children: [
-                        CircleAvatar(
-                          radius: 19,
-                          backgroundColor: female ? Nx.pinkSoft : Nx.purpleSoft,
-                          child: Text(
-                            initials.isEmpty ? 'D' : initials,
-                            style: TextStyle(
-                              color: female ? Nx.pink : Nx.purple,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13,
+                        GestureDetector(
+                          onTap: () => openDriverProfile(
+                            context,
+                            ride['driver_id']?.toString(),
+                          ),
+                          child: EcoMedalAvatar(
+                            driverId: ride['driver_id']?.toString(),
+                            medalWidth: 18,
+                            medalHeight: 22,
+                            child: CircleAvatar(
+                              radius: 19,
+                              backgroundColor: female
+                                  ? Nx.pinkSoft
+                                  : Nx.purpleSoft,
+                              child: Text(
+                                initials.isEmpty ? 'D' : initials,
+                                style: TextStyle(
+                                  color: female ? Nx.pink : Nx.purple,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                ),
+                              ),
                             ),
                           ),
                         ),

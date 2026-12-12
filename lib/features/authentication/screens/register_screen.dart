@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../safety/emergency_contact.dart' show cleanPhone, isValidMyPhone;
 import '../widgets/auth_widgets.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 /// Create student account (UPSI emails only).
 class RegisterScreen extends StatefulWidget {
@@ -32,7 +33,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   static const _rules = (
     'Community rules',
-    '• Be on time. Riders wait at the pickup point; drivers leave within their waiting time.\n'
+    '• Be on time. Passengers wait at the pickup point; drivers leave within their waiting time.\n'
         '• Be respectful in chat and in the car.\n'
         '• Pay the agreed fare by DuitNow QR or cash. NexRide never holds your money.\n'
         '• Drive safely and follow road laws.\n'
@@ -43,7 +44,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     'Privacy policy',
     '• We only use your UPSI email, name and phone number to run NexRide.\n'
         '• Your phone number is shown only to people on the same ride.\n'
-        '• A driver\'s live location is shared only with riders on that ride, until it ends.\n'
+        '• A driver\'s live location is shared only with passengers on that ride, until it ends.\n'
         '• Driver documents are seen only by NexRide admins for verification.\n'
         '• Ratings are anonymous.',
   );
@@ -140,15 +141,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
       final text = m.contains('already') || m.contains('registered')
           ? 'This email already has an account. Sign in instead.'
           : e.message;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+      showAppSnack(context, text, success: false);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Unable to create account. Check your connection and try again.',
-            ),
-          ),
+        showAppSnack(
+          context,
+          'Unable to create account. Check your connection and try again.',
+          success: false,
         );
       }
     } finally {
@@ -228,7 +227,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                       ? null
                                       : 'Enter a valid Malaysian number, e.g. 012-345 6789.',
                                   helper: const AuthHelper(
-                                    'So your driver or riders can reach you.',
+                                    'So your driver or passengers can reach you.',
                                   ),
                                 ),
                                 const SizedBox(height: 14),
@@ -386,7 +385,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             children: [
                               TextSpan(
                                 text:
-                                    'Everyone starts as a rider. Want to drive? Verify your licence later in ',
+                                    'Everyone starts as a passenger. Want to drive? Verify your licence later in ',
                               ),
                               TextSpan(
                                 text: 'Profile → Driver verification',

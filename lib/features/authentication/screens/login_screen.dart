@@ -55,7 +55,7 @@ class LoginScreen extends StatelessWidget {
                         icon: Icons.verified_user_outlined,
                         color: Nx.green,
                         child: Text(
-                          'Only UPSI student emails can sign up, so every rider and driver is a verified student.',
+                          'Only UPSI student emails can sign up, so every passenger and driver is a verified student.',
                         ),
                       ),
                       const SizedBox(height: 10),

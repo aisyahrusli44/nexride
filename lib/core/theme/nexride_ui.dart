@@ -312,12 +312,16 @@ class NxAvatar extends StatelessWidget {
     this.size = 44,
     this.color = Nx.purple,
     this.background = Nx.purpleSoft,
+    this.photoUrl,
   });
 
   final String name;
   final double size;
   final Color color;
   final Color background;
+
+  /// Profile photo. Initials show while it loads or if there is none.
+  final String? photoUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -327,7 +331,7 @@ class NxAvatar extends StatelessWidget {
         .take(2)
         .map((p) => p[0].toUpperCase())
         .join();
-    return Container(
+    final letters = Container(
       width: size,
       height: size,
       alignment: Alignment.center,
@@ -339,6 +343,19 @@ class NxAvatar extends StatelessWidget {
           fontWeight: FontWeight.w700,
           fontSize: size * 0.34,
         ),
+      ),
+    );
+    final url = photoUrl?.trim() ?? '';
+    if (url.isEmpty) return letters;
+    return ClipOval(
+      child: Image.network(
+        url,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        loadingBuilder: (_, child, progress) =>
+            progress == null ? child : letters,
+        errorBuilder: (_, _, _) => letters,
       ),
     );
   }

@@ -55,13 +55,8 @@ class BookingRequestCount {
           .select('id')
           .eq('driver_id', me)
           .eq('status', 'available')
-          .gte(
-            'departure_time',
-            DateTime.now()
-                .subtract(const Duration(hours: 1))
-                .toUtc()
-                .toIso8601String(),
-          );
+          // Requests expire when the ride leaves.
+          .gte('departure_time', DateTime.now().toUtc().toIso8601String());
       final ids = (rides as List).map((r) => r['id'].toString()).toList();
       if (ids.isEmpty) {
         count.value = 0;

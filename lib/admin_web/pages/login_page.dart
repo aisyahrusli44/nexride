@@ -317,22 +317,21 @@ class AuthFrame extends StatelessWidget {
         height: 28,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.08),
+          color: W.yellow,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
         ),
         child: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.lock_outline_rounded, size: 14, color: W.loginPill),
+            Icon(Icons.lock_outline_rounded, size: 14, color: _pillInk),
             SizedBox(width: 6),
             Text(
               'ADMIN CONSOLE',
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
                 letterSpacing: 0.72,
-                color: W.loginPill,
+                color: _pillInk,
               ),
             ),
           ],
@@ -344,9 +343,17 @@ class AuthFrame extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           spacing: 8,
           children: [
-            _Chip(Icons.verified_user_outlined, 'Driver verification'),
-            _Chip(Icons.flag_outlined, 'Reports & SOS'),
-            _Chip(Icons.location_on_outlined, 'Pickup places'),
+            _Chip(
+              Icons.verified_user_outlined,
+              'Driver verification',
+              Color(0xFFF59E0B),
+            ),
+            _Chip(Icons.flag_outlined, 'Reports & SOS', Color(0xFFEF4444)),
+            _Chip(
+              Icons.location_on_outlined,
+              'Pickup places',
+              Color(0xFF14B8A6),
+            ),
           ],
         ),
       ),
@@ -377,25 +384,34 @@ class AuthCardFooter extends StatelessWidget {
   );
 }
 
+/// Dark plum text on the yellow "ADMIN CONSOLE" pill.
+const _pillInk = Color(0xFF3D1A3F);
+
+/// Tinted feature chip: colour at 22% with a 45% border, white icon + text.
 class _Chip extends StatelessWidget {
-  const _Chip(this.icon, this.label);
+  const _Chip(this.icon, this.label, this.color);
   final IconData icon;
   final String label;
+  final Color color;
 
   @override
   Widget build(BuildContext context) => Container(
     height: 32,
     padding: const EdgeInsets.symmetric(horizontal: 12),
     decoration: BoxDecoration(
-      color: Colors.white.withValues(alpha: 0.05),
+      color: color.withValues(alpha: 0.22),
       borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: color.withValues(alpha: 0.45)),
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 15, color: W.sideIcon),
+        Icon(icon, size: 15, color: Colors.white),
         const SizedBox(width: 7),
-        Text(label, style: const TextStyle(fontSize: 12.5, color: W.loginChip)),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 12.5, color: Colors.white),
+        ),
       ],
     ),
   );
@@ -407,7 +423,7 @@ class _DotsPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final p = Paint()..color = const Color(0x12FFFFFF);
+    final p = Paint()..color = const Color(0x14FFFFFF); // white ~8%
     for (double y = 11; y < size.height; y += 22) {
       for (double x = 11; x < size.width; x += 22) {
         canvas.drawCircle(Offset(x, y), 1, p);

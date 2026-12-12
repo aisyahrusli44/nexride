@@ -6,6 +6,7 @@ import '../../../core/widgets/nx_icons.dart';
 import '../../payments/services/payment_service.dart';
 import '../services/rating_service.dart';
 import '../widgets/rating_widgets.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 /// Rider rates the driver after a completed ride.
 /// [booking] is a booking from BookingService.getMyBookings().
@@ -81,13 +82,15 @@ class _RateDriverScreenState extends State<RateDriverScreen> {
         comment: _comment.text,
       );
       if (mounted) setState(() => _done = true);
+      _toast('Rating sent successfully.', success: true);
     } on PostgrestException catch (e) {
+      debugPrint('Rate driver failed: ${e.message}');
       _toast(
         e.code == '23505'
             ? 'You already rated this ride.'
             : e.code == '42501'
             ? 'Ratings close 7 days after the ride.'
-            : 'Could not send rating: ${e.message}',
+            : 'Could not send rating. Please try again.',
       );
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -129,15 +132,19 @@ class _RateDriverScreenState extends State<RateDriverScreen> {
         bookingId: widget.booking['id']?.toString(),
         details: details,
       );
-      _toast('Report sent. An admin will contact you if needed.');
+      _toast(
+        'Report sent. An admin will contact you if needed.',
+        success: true,
+      );
     } catch (e) {
-      _toast('Could not send report: $e');
+      debugPrint('Could not send report: $e');
+      _toast('Could not send report. Please try again.');
     }
   }
 
-  void _toast(String m) {
+  void _toast(String m, {bool success = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+    showAppSnack(context, m, success: success);
   }
 
   @override

@@ -44,4 +44,10 @@ drop policy if exists "weather_cache read" on public.weather_cache;
 create policy "weather_cache read" on public.weather_cache
   for select to authenticated using (true);
 
+-- Signed-in users may read (this project does not grant tables by default).
+grant select on public.route_cache to authenticated;
+grant select on public.weather_cache to authenticated;
+grant all on public.route_cache to service_role;
+grant all on public.weather_cache to service_role;
+
 -- No insert / update / delete policies on purpose: the app cannot write.

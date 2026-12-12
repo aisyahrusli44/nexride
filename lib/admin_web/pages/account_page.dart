@@ -87,17 +87,14 @@ class AccountPage extends StatelessWidget {
 
   Widget _profile(BuildContext context, AdminSession s) {
     final since = s.adminSince;
-    final last = wParse(s.user?.lastSignInAt);
     final rows = [
       ('Role', 'Administrator'),
-      ('Signed in with', 'UPSI email · verified'),
       (
         'Admin since',
         since == null
             ? '-'
             : '${since.day} ${wMonths[since.month - 1]} ${since.year}',
       ),
-      ('Last sign in', last == null ? '-' : wDateTime(last.toIso8601String())),
     ];
     return WCard(
       padding: EdgeInsets.zero,
@@ -178,7 +175,7 @@ class AccountPage extends StatelessWidget {
   }
 }
 
-/// Accordion: one row open at a time, the first open at the start.
+/// Accordion: one row open at a time, all closed at the start.
 class _Faq extends StatefulWidget {
   const _Faq();
 
@@ -187,7 +184,7 @@ class _Faq extends StatefulWidget {
 }
 
 class _FaqState extends State<_Faq> {
-  int? _open = 0;
+  int? _open; // all closed at the start
 
   @override
   Widget build(BuildContext context) => Column(

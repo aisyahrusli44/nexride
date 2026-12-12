@@ -69,11 +69,9 @@ class _AdminShellState extends State<AdminShell> {
 
   @override
   Widget build(BuildContext context) {
-    return NxFullWidth(
-      child: LayoutBuilder(
-        builder: (context, c) =>
-            c.maxWidth >= kNxDesktopWidth ? _desktop(c.maxWidth) : _mobile(),
-      ),
+    return LayoutBuilder(
+      builder: (context, c) =>
+          c.maxWidth >= kNxDesktopWidth ? _desktop(c.maxWidth) : _mobile(),
     );
   }
 
@@ -335,12 +333,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Could not load dashboard. Did you run admin.sql? ($e)',
-            ),
-          ),
+        debugPrint('Could not load dashboard: $e');
+        showAppSnack(
+          context,
+          'Could not load dashboard. Please try again.',
+          success: false,
         );
       }
     }
@@ -606,7 +603,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             title: 'Driver verifications',
             sub: pending == 0
                 ? 'All caught up'
-                : 'Waiting for review · oldest ${adminAgo(_s['oldest_pending']).toLowerCase()}',
+                : 'Waiting for review · Oldest ${adminAgo(_s['oldest_pending']).toLowerCase()}',
             count: pending,
             onTap: widget.onOpenDrivers,
           ),

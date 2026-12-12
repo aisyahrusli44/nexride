@@ -6,6 +6,7 @@ import '../../../core/widgets/nx_icons.dart';
 import '../../chat/screens/chat_screen.dart';
 import '../../chat/services/chat_service.dart';
 import '../services/booking_request_count.dart';
+import '../../../core/widgets/nx_snackbar.dart';
 
 /// Driver: passenger requests for my rides, grouped by ride. Accept or reject.
 class BookingRequestsScreen extends StatefulWidget {
@@ -105,6 +106,16 @@ class _BookingRequestsScreenState extends State<BookingRequestsScreen> {
           } else if (b['status'] == 'rejected') {
             if (decided == 'rejected') (_requests[rid] ??= []).add(item);
           } else {
+            // Pending request on a ride that already left: expired.
+            final dep = DateTime.tryParse(
+              rides
+                      .firstWhere(
+                        (r) => r['id'].toString() == rid,
+                      )['departure_time']
+                      ?.toString() ??
+                  '',
+            );
+            if (dep != null && dep.isBefore(DateTime.now())) continue;
             (_requests[rid] ??= []).add(item);
           }
         }
@@ -155,10 +166,16 @@ class _BookingRequestsScreenState extends State<BookingRequestsScreen> {
       _decided[id] = accept ? 'accepted' : 'rejected';
       await _load();
       BookingRequestCount.instance.refresh();
+      _toast(
+        accept ? 'Booking accepted successfully.' : 'Booking declined.',
+        success: true,
+      );
     } on PostgrestException catch (e) {
+      debugPrint('Booking decision failed: ${e.message}');
       _toast(e.message);
       await _load();
     } catch (e) {
+      debugPrint('Booking decision failed: $e');
       _toast(e.toString().replaceFirst('Exception: ', ''));
       await _load();
     } finally {
@@ -166,9 +183,9 @@ class _BookingRequestsScreenState extends State<BookingRequestsScreen> {
     }
   }
 
-  void _toast(String m) {
+  void _toast(String m, {bool success = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+    showAppSnack(context, m, success: success);
   }
 
   @override
