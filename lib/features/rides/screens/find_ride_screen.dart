@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/widgets/women_only_icon.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
 import '../../intelligent_features/smart_matching/smart_matching_service.dart';
@@ -361,10 +362,10 @@ class _FindRideScreenState extends State<FindRideScreen> {
                     const SizedBox(height: 0)
                   else
                     const Padding(
-                      padding: EdgeInsets.fromLTRB(2, 10, 2, 0),
-                      child: Text(
-                        'Women-only rides appear for students who set their gender to Female in Ride preferences.',
-                        style: TextStyle(fontSize: 12, color: Nx.muted),
+                      padding: EdgeInsets.only(top: 10),
+                      child: WomenOnlyNote(
+                        text:
+                            'Women-only rides appear for students who set their gender to Female in Ride preferences.',
                       ),
                     ),
                   const SizedBox(height: 18),
@@ -496,7 +497,7 @@ class _FindRideScreenState extends State<FindRideScreen> {
                   child: const Nx3d(NxIcons.woman, size: 30),
                 ),
                 title: const Text(
-                  'Women drivers only',
+                  'Women Drivers Only',
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,

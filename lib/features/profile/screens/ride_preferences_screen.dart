@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/widgets/women_only_icon.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
 import '../../safety/emergency_contact.dart';
@@ -158,7 +159,7 @@ class _RidePreferencesScreenState extends State<RidePreferencesScreen> {
                       children: [
                         _aboutCard(),
                         const SizedBox(height: 18),
-                        const NxSectionTitle('Women-only rides'),
+                        const NxSectionTitle('Women-only Rides'),
                         if (_gender == null) ...[
                           const SizedBox(height: 10),
                           _note(
@@ -168,10 +169,10 @@ class _RidePreferencesScreenState extends State<RidePreferencesScreen> {
                         ],
                         if (isFemale) ...[
                           const SizedBox(height: 10),
-                          _caption('AS A RIDER'),
+                          _caption('AS A PASSENGER'),
                           _switchTile(
                             icon: NxIcons.woman,
-                            title: 'Prefer women-only rides',
+                            title: 'Prefer Women-only Rides',
                             sub:
                                 'Show rides by female drivers first, and turn on the filter automatically',
                             value: _preferWomen,
@@ -185,7 +186,7 @@ class _RidePreferencesScreenState extends State<RidePreferencesScreen> {
                           _caption('AS A DRIVER'),
                           _switchTile(
                             icon: NxIcons.steeringPink,
-                            title: 'Offer to women passengers only',
+                            title: 'Offer to Women Passengers Only',
                             sub:
                                 'Default for rides you offer. You can still change it per ride',
                             value: _offerWomen,
@@ -204,9 +205,9 @@ class _RidePreferencesScreenState extends State<RidePreferencesScreen> {
                           ),
                         ],
                         const SizedBox(height: 14),
-                        _note(
-                          NxIcons.shield,
-                          "Women-only rides are only visible to female students. This is enforced by NexRide's server, not just hidden in the app.",
+                        const WomenOnlyNote(
+                          text:
+                              "Women-only rides are only visible to female students. This is enforced by NexRide's server, not just hidden in the app.",
                         ),
                         const SizedBox(height: 16),
                         const NxSectionTitle('Safety'),

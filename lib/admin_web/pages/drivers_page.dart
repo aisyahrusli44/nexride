@@ -238,7 +238,7 @@ class _DriversPageState extends State<DriversPage> {
             v['registration_number'],
           ].where((x) => x != null && '$x'.isNotEmpty).join(' · '),
         ),
-        WCell(wAgoShort(v['created_at'])),
+        WCell(formatSubmitted(v['submitted_at'] ?? v['created_at'])),
         WBadge.status(v['status']?.toString()),
       ],
     );

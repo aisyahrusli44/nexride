@@ -170,7 +170,7 @@ class _SosListPageState extends State<SosListPage> {
           ],
         ),
         WButton(
-          active ? 'Open alert' : 'View record',
+          active ? 'Open alert' : 'View',
           kind: active ? WButtonKind.red : WButtonKind.secondary,
           height: 32,
           onPressed: open,

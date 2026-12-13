@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+    <!-- Push notifications (Android 13+ asks the user) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
     <application
         android:label="NexRide"
@@ -45,6 +47,18 @@
         <meta-data
             android:name="com.google.android.geo.API_KEY"
             android:value="${ANDROID_MAPS_KEY}" />
+
+        <!-- Push notifications: white NexRide logo in the status bar, purple
+             accent, "NexRide" channel (created by the app on start). -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_nexride" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/nexride_accent" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="nexride" />
 
         <!-- Don't delete: used by Flutter to generate GeneratedPluginRegistrant.java -->
         <meta-data

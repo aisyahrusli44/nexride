@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/services/route_distance_service.dart';
+import '../../../core/widgets/women_only_icon.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/utils/text_format.dart';
 import '../../../core/widgets/nx_icons.dart';
@@ -736,7 +737,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                             ),
                           ),
                           Text(
-                            '${_distance!.km.toStringAsFixed(1)} km · about ${_distance!.minutes} min',
+                            '${_distance!.km.toStringAsFixed(1)} KM · about ${_distance!.minutes} min',
                             style: const TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
@@ -776,7 +777,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
         if (_distance != null && !_calculating) ...[
           const SizedBox(height: 6),
           Text(
-            'Formula: ${_distance!.km.toStringAsFixed(1)} km × RM 1.00 per km = RM ${suggested!.toStringAsFixed(2)} for the whole trip',
+            'Formula: ${_distance!.km.toStringAsFixed(1)} KM × RM 1.00 per KM = RM ${suggested!.toStringAsFixed(2)} for the whole trip',
             style: const TextStyle(fontSize: 12, color: Nx.muted),
           ),
         ],
@@ -976,16 +977,12 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
         option(false, 'Everyone', 'Any UPSI student can book'),
         option(
           true,
-          'Women passengers only',
+          'Women Passengers Only',
           'Only female students can see and book',
         ),
-        const Align(
-          alignment: Alignment.centerLeft,
-          child: NxPill(
-            'Only shown to verified female drivers',
-            color: Nx.pink,
-            background: Nx.pinkSoft,
-          ),
+        const WomenOnlyNote(
+          text:
+              'Only female students can see and book a Women Passengers Only ride. Shown to verified female drivers.',
         ),
       ],
     );

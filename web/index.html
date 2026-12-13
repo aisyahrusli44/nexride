@@ -47,6 +47,9 @@
     Maps loads with loading=async, then Flutter starts. If the key file is
     missing, Flutter still starts and the maps show "Map unavailable".
   -->
+  <!-- Firebase web config for push notifications (git-ignored; copy
+       web/firebase_config.example.js). Missing file = no push, app still works. -->
+  <script src="firebase_config.js" onerror="void 0"></script>
   <script>
     (function () {
       var started = false;

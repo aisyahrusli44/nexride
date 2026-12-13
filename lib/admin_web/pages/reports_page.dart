@@ -355,7 +355,7 @@ class _ReportPanelState extends State<_ReportPanel> {
     try {
       final days = _act != 'suspended'
           ? null
-          : (_len == '7 days' ? 7 : (_len == '30 days' ? 30 : null));
+          : (_len == '7 days' ? 7 : (_len == '30 Days' ? 30 : null));
       await _service.resolveReport(r['id'].toString(), _act, days: days);
       final note = _note.text.trim();
       if (note.isNotEmpty) {
@@ -555,7 +555,7 @@ class _ReportPanelState extends State<_ReportPanel> {
         spacing: 6,
         runSpacing: 6,
         children: [
-          for (final l in ['7 days', '30 days', 'Permanent'])
+          for (final l in ['7 days', '30 Days', 'Permanent'])
             WChip(
               l,
               selected: _len == l,

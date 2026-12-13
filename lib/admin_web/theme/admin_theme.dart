@@ -13,8 +13,8 @@ abstract final class W {
 
   // ---------------------------------------------------------- surfaces
   static const sidebar = Color(0xFF3B1852); // sidebar + sign-in panel
-  static const banner = Color(0xFF55207A); // page header banners
-  static const bannerShadow = Color(0x4D55207A); // rgba(85,32,122,0.30)
+  static const banner = Color(0xFF3B1852); // page header banners (same as sidebar)
+  static const bannerShadow = Color(0x4D3B1852); // rgba(59,24,82,0.30)
   /// Dark text on yellow (count badges, yellow buttons). Was W.sidebar.
   static const inkDark = Color(0xFF1F1029);
   static const page = Color(0xFFF7F7F9);

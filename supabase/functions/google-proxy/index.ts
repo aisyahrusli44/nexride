@@ -4,6 +4,12 @@
 // POST body:
 //   { "action": "route", "from_id": "...", "to_id": "..." }
 //   { "action": "weather" }
+//   { "action": "eta", "ride_id": "...", "to": "pickup" | "destination" }
+//
+// eta: driving time from the driver's live position (ride_locations) to the
+// ride's pickup or destination. Only the ride's driver or its accepted
+// passengers may ask. Not cached (the car moves); the app asks at most every
+// 90 s or after the car moved 300 m.
 //
 // Both answers are cached in Supabase (route_cache, weather_cache), so Google
 // is only called on a cache miss:
@@ -67,6 +73,11 @@ Deno.serve(async (req) => {
       return json(await route(String(body.from_id ?? ""), String(body.to_id ?? "")));
     }
     if (body.action === "weather") return json(await weather());
+    if (body.action === "eta") {
+      return json(
+        await eta(auth.user.id, String(body.ride_id ?? ""), String(body.to ?? "")),
+      );
+    }
     return json({ error: "Unknown action." }, 400);
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : String(e) }, 502);
@@ -141,6 +152,76 @@ async function route(fromId: string, toId: string) {
   };
   await db.from("route_cache").upsert(row);
   return { ...row, cached: false };
+}
+
+// --------------------------------------------------------------- eta
+async function eta(userId: string, rideId: string, to: string) {
+  if (!rideId || (to !== "pickup" && to !== "destination")) {
+    throw new Error("Bad eta request.");
+  }
+  const { data: ride, error } = await db
+    .from("rides")
+    .select("id, driver_id, pickup_location_id, destination_location_id")
+    .eq("id", rideId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!ride) throw new Error("Ride not found.");
+
+  // Only the driver or an accepted passenger of this ride.
+  if (String(ride.driver_id) !== userId) {
+    const { data: b } = await db
+      .from("bookings")
+      .select("id")
+      .eq("ride_id", rideId)
+      .eq("passenger_id", userId)
+      .in("status", ["accepted", "completed"])
+      .limit(1);
+    if (!b?.length) throw new Error("You are not on this ride.");
+  }
+
+  // Positions come from our own tables, never from the request.
+  const { data: loc } = await db
+    .from("ride_locations")
+    .select("lat, lng")
+    .eq("ride_id", rideId)
+    .maybeSingle();
+  if (loc?.lat == null || loc?.lng == null) throw new Error("No live location yet.");
+  const placeId = to === "pickup" ? ride.pickup_location_id : ride.destination_location_id;
+  const { data: place } = await db
+    .from("campus_locations")
+    .select("latitude, longitude")
+    .eq("id", placeId)
+    .maybeSingle();
+  if (place?.latitude == null || place?.longitude == null) {
+    throw new Error("No pin for this place.");
+  }
+
+  const res = await fetch(
+    "https://routes.googleapis.com/directions/v2:computeRoutes",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": GOOGLE_KEY,
+        "X-Goog-FieldMask": "routes.distanceMeters,routes.duration",
+      },
+      body: JSON.stringify({
+        origin: { location: { latLng: { latitude: loc.lat, longitude: loc.lng } } },
+        destination: {
+          location: { latLng: { latitude: place.latitude, longitude: place.longitude } },
+        },
+        travelMode: "DRIVE",
+        routingPreference: "TRAFFIC_UNAWARE",
+      }),
+    },
+  );
+  if (!res.ok) throw new Error(`Routes API ${res.status}: ${await res.text()}`);
+  const r = (await res.json()).routes?.[0];
+  if (r?.distanceMeters == null) throw new Error("No route found.");
+  return {
+    distance_m: Math.round(r.distanceMeters),
+    duration_s: parseInt(String(r.duration ?? "0").replace("s", "")) || 0,
+  };
 }
 
 // --------------------------------------------------------------- weather

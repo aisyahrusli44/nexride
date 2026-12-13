@@ -3,13 +3,16 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/widgets/women_only_icon.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
 import '../../../core/widgets/nx_snackbar.dart';
 import '../../navigation/ride_actions.dart';
 import '../../navigation/widgets/activity_widgets.dart';
 import '../../payments/screens/confirm_payments_screen.dart';
-import '../../ratings/screens/rate_riders_screen.dart';
+import '../../trip/screens/driver_live_trip_screen.dart';
+import '../../trip/screens/trip_completed_screen.dart';
+import '../../trip/trip_service.dart';
 import '../../ratings/services/rating_service.dart';
 import '../../safety/emergency_contact.dart';
 import '../../tracking/services/tracking_service.dart';
@@ -222,16 +225,38 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     }
   }
 
+  /// Start Trip: trip_status → on_the_way, then the driver Live trip screen
+  /// (which shares the location every 5 s / 20 m).
   Future<void> _startRide(Map<String, dynamic> ride) async {
     final id = ride['id']?.toString();
+    if (id == null || _processing.contains(id)) return;
+    setState(() => _processing.add(id));
+    try {
+      await TripService().setStatus(id, TripStage.onTheWay);
+      if (!mounted) return;
+      nxSuccess(context, 'Trip started. Your passengers have been told.');
+      await _openLiveTrip(ride);
+    } on PostgrestException catch (e) {
+      debugPrint('Start trip: ${e.message}');
+      _showMessage(
+        e.message.isEmpty ? 'Could not start the trip. Please try again.' : e.message,
+        error: true,
+      );
+    } catch (e) {
+      debugPrint('Start trip: $e');
+      _showMessage('Could not start the trip. Please try again.', error: true);
+    } finally {
+      if (mounted) setState(() => _processing.remove(id));
+    }
+  }
+
+  Future<void> _openLiveTrip(Map<String, dynamic> ride) async {
+    final id = ride['id']?.toString();
     if (id == null) return;
-    await _runRpc(
-      id,
-      'start_ride',
-      'You are on your way. Your passengers have been told.',
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => DriverLiveTripScreen(rideId: id)),
     );
-    final started = _rides.any((r) => r['id']?.toString() == id && _isNow(r));
-    if (started) await _shareLocation(id);
+    if (mounted) await _loadMyRides();
   }
 
   Future<void> _shareLocation(String id) async {
@@ -324,10 +349,14 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     if (updated == true && mounted) await _loadMyRides();
   }
 
+  /// Rate passengers now lives on Trip completed.
   Future<void> _openRateRiders(Map<String, dynamic> ride) async {
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => RateRidersScreen(ride: ride)));
+    final id = ride['id']?.toString();
+    if (id == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => TripCompletedScreen(rideId: id)),
+    );
+    if (mounted) await _loadMyRides();
   }
 
   Future<void> _openRequests() async {
@@ -337,9 +366,17 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     if (mounted) await _loadMyRides();
   }
 
+  /// After the trip: Trip completed (payments + ratings). During the trip
+  /// the payments list stays where it was.
   Future<void> _openPayments(Map<String, dynamic> ride) async {
+    final id = ride['id']?.toString();
+    final done = tripStageOf(ride) == TripStage.completed;
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => ConfirmPaymentsScreen(ride: ride)),
+      MaterialPageRoute(
+        builder: (_) => done && id != null
+            ? TripCompletedScreen(rideId: id)
+            : ConfirmPaymentsScreen(ride: ride),
+      ),
     );
     if (mounted) await _loadMyRides();
   }
@@ -459,11 +496,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
         ActivityNowSection(
           label: 'Trip',
           trailing: ride['women_only'] == true
-              ? const NxPill(
-                  'Women passengers only',
-                  color: Colors.white,
-                  background: Nx.pink,
-                )
+              ? const WomenOnlyChip('Women Passengers Only')
               : null,
           children: [
             ActivityRoute(
@@ -541,11 +574,11 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
           label: 'Actions',
           children: [
             ActivityButton(
-              label: 'Mark ride completed',
-              icon: Icons.check_rounded,
+              label: 'Open Live Trip',
+              icon: Icons.play_arrow_rounded,
               primary: true,
               busy: busy,
-              onPressed: () => _completeRide(ride),
+              onPressed: () => _openLiveTrip(ride),
             ),
             ValueListenableBuilder<String?>(
               valueListenable: DriverLocationSharer.instance.sharingRide,
@@ -657,11 +690,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
             pill,
             if (ride['women_only'] == true) ...[
               const SizedBox(width: 6),
-              const NxPill(
-                'Women passengers only',
-                color: Colors.white,
-                background: Nx.pink,
-              ),
+              const WomenOnlyChip('Women Passengers Only'),
             ],
             const Spacer(),
             if (time != null)
@@ -751,8 +780,8 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
         if (isUpcoming) ...[
           const SizedBox(height: 12),
           ActivityButton(
-            label: "I'm on my way",
-            icon: Icons.near_me_rounded,
+            label: 'Start Trip',
+            icon: Icons.play_arrow_rounded,
             primary: true,
             busy: busy,
             onPressed: accepted > 0 ? () => _startRide(ride) : null,
@@ -797,11 +826,12 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
         if (isNow || notCompletedPast) ...[
           const SizedBox(height: 12),
           ActivityButton(
-            label: 'Mark ride completed',
-            icon: Icons.check_rounded,
+            label: isNow ? 'Open Live Trip' : 'Mark ride completed',
+            icon: isNow ? Icons.play_arrow_rounded : Icons.check_rounded,
             primary: true,
             busy: busy,
-            onPressed: () => _completeRide(ride),
+            onPressed: () =>
+                isNow ? _openLiveTrip(ride) : _completeRide(ride),
           ),
           if (isNow)
             ValueListenableBuilder<String?>(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/push/push_service.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../authentication/screens/login_screen.dart';
 import '../services/admin_service.dart';
@@ -74,6 +75,7 @@ class _AdminAccountScreenState extends State<AdminAccountScreen> {
       ),
     );
     if (ok != true) return;
+    await PushService.instance.unregister();
     await _supabase.auth.signOut();
     if (!mounted) return;
     Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(

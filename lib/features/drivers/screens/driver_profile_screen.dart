@@ -180,10 +180,7 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
     final avg = (p['avg_rating'] as num?)?.toDouble();
     final count = (p['rating_count'] as num?)?.toInt() ?? 0;
     final rides = (p['rides_given'] as num?)?.toInt() ?? 0;
-    final people = (p['avg_people'] as num?)?.toDouble();
-    final peopleText = rides == 0 || people == null
-        ? '-'
-        : people.toStringAsFixed(1);
+    final points = ecoPointsText((p['eco_points_30d'] as num?) ?? 0);
 
     final model = p['car_model']?.toString().trim() ?? '';
     final color = p['car_color']?.toString().trim() ?? '';
@@ -281,7 +278,7 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
                       '$count rating${count == 1 ? '' : 's'}',
                     ),
                     _stat('$rides', 'Rides given'),
-                    _stat(peopleText, 'Avg people'),
+                    _stat(points, 'Eco Points'),
                   ],
                 ),
               ),
@@ -316,8 +313,8 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Usually shares the car with $peopleText people per '
-                        'trip, so fewer cars on campus roads.',
+                        '$points Eco Points in the Last 30 Days from Sharing '
+                        'Seats, so fewer cars on campus roads.',
                         style: const TextStyle(
                           color: Color(0xFFD1FAE5),
                           fontSize: 12.5,

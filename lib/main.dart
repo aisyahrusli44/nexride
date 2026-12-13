@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'admin_web/admin_web_app.dart';
 import 'app.dart';
 import 'core/config/supabase_config.dart';
+import 'core/push/push_service.dart';
 import 'features/authentication/services/remember_me.dart';
 
 Future<void> main() async {
@@ -24,6 +25,9 @@ Future<void> main() async {
     url: SupabaseConfig.projectUrl,
     publishableKey: SupabaseConfig.publishableKey,
   );
+
+  // Push notifications (Firebase). Never blocks the app if it fails.
+  await PushService.instance.init();
 
   // "Remember me" was off last time: start signed out.
   if (!kIsWeb) await RememberMe.applyOnColdStart();

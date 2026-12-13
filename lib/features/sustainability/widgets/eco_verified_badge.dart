@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../services/eco_service.dart';
 
@@ -11,9 +10,10 @@ const List<Color> kEcoTickColors = [
 ];
 
 /// Small "verified"-style tick shown after a driver's name when they hold an
-/// Eco Driver Badge. The level is worked out from their trips every time it
-/// loads, so the tick changes colour when they level up and disappears if
-/// they lose the badge. Shows nothing while loading or with no badge.
+/// Eco Driver Badge. The level comes from driver_eco_stats() (Eco Points in
+/// the last 30 days), so the tick changes colour when they level up and
+/// disappears if they lose the badge. Shows nothing while loading or with
+/// no badge.
 class EcoVerifiedBadge extends StatefulWidget {
   const EcoVerifiedBadge({super.key, required this.driverId, this.size = 18});
 
@@ -58,7 +58,7 @@ class _EcoVerifiedBadgeState extends State<EcoVerifiedBadge> {
     return Padding(
       padding: const EdgeInsets.only(left: 4),
       child: Tooltip(
-        message: '${level.name}: usually drives with ${level.people}+ people',
+        message: '${level.name}: ${level.points}+ Eco Points in the Last 30 Days',
         triggerMode: TooltipTriggerMode.tap,
         child: Semantics(
           label: level.name,
@@ -77,9 +77,9 @@ class _EcoVerifiedBadgeState extends State<EcoVerifiedBadge> {
 /// slightly outside the circle, with a small shadow. Same images as the
 /// Eco badge page. Drivers with no badge show just the picture.
 ///
-/// The level comes from the `eco_level` database function
-/// (supabase/migrations/2026_12_09_updates.sql) and is cached per driver,
-/// so a list with the same driver many times asks only once.
+/// The level comes from driver_eco_stats() (Eco Points in the last 30 days)
+/// and is cached per driver, so a list with the same driver many times asks
+/// only once.
 class EcoMedalAvatar extends StatefulWidget {
   const EcoMedalAvatar({
     super.key,
@@ -130,17 +130,8 @@ class EcoMedalAvatar extends StatefulWidget {
   }
 
   static Future<int> _load(String id) async {
-    try {
-      final r = await Supabase.instance.client.rpc(
-        'eco_level',
-        params: {'p_driver': id},
-      );
-      return (r as num?)?.toInt() ?? 0;
-    } catch (_) {
-      // eco_level not installed yet: use the existing stats function.
-      final stats = await EcoService().statsFor(id);
-      return (stats?.level ?? -1) + 1;
-    }
+    final stats = await EcoService().statsFor(id);
+    return (stats?.level ?? -1) + 1;
   }
 
   @override

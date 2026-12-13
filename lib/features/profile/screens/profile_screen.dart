@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/push/push_service.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
 import '../../../core/widgets/nx_snackbar.dart';
@@ -13,6 +14,7 @@ import '../../sustainability/screens/eco_driver_badge_screen.dart';
 import '../../sustainability/widgets/eco_icon.dart';
 import '../../sustainability/widgets/eco_verified_badge.dart';
 import '../../verification/verification_entry.dart';
+import '../../notifications/screens/notification_settings_screen.dart';
 import 'edit_profile_screen.dart';
 import 'ride_preferences_screen.dart';
 
@@ -184,6 +186,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
     if (ok != true) return;
+    await PushService.instance.unregister();
     await _supabase.auth.signOut();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
@@ -538,6 +541,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         'Payment methods',
                         _payText,
                         () => _push(const PaymentMethodsScreen()),
+                      ),
+                      _row(
+                        NxIcons.bell,
+                        Nx.purple,
+                        Nx.purpleSoft,
+                        'Notifications',
+                        'Bookings, messages, reminders',
+                        () => _push(const NotificationSettingsScreen()),
                       ),
                     ]),
                     const SizedBox(height: 16),

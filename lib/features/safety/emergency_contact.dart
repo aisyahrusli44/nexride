@@ -4,6 +4,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/push/push_service.dart';
 import '../../core/theme/nexride_ui.dart';
 import '../../core/widgets/nx_snackbar.dart';
 import '../authentication/screens/login_screen.dart';
@@ -179,6 +180,7 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
   }
 
   Future<void> _logout() async {
+    await PushService.instance.unregister();
     await _supabase.auth.signOut();
     _cached = null;
     if (!mounted) return;

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/women_only_icon.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
 import '../../sustainability/widgets/eco_verified_badge.dart';
@@ -233,7 +234,7 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
                             size: 16,
                             color: _womenDrivers ? Colors.white : Nx.subtle,
                           ),
-                          label: const Text('Women drivers only'),
+                          label: const Text('Women Drivers Only'),
                           labelStyle: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
@@ -615,11 +616,7 @@ class _RideCard extends StatelessWidget {
                               if (womenOnly || female) ...[
                                 const SizedBox(height: 4),
                                 womenOnly
-                                    ? const NxPill(
-                                        'Women only',
-                                        color: Colors.white,
-                                        background: Nx.pink,
-                                      )
+                                    ? const WomenOnlyChip('Women Only')
                                     : const NxPill(
                                         'Female driver',
                                         color: Nx.pink,

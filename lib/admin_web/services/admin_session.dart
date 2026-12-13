@@ -5,7 +5,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../features/admin/services/admin_service.dart';
 import '../constants/upsi_contacts.dart';
+import '../../core/push/push_service.dart';
 import 'admin_notifications.dart';
+import 'admin_push.dart';
 
 /// Shared state for the web console: who is signed in, the counts shown in
 /// the sidebar and the active SOS alerts. Reuses the mobile AdminService.
@@ -134,6 +136,7 @@ class AdminSession extends ChangeNotifier {
     await refresh();
     _listenReports();
     AdminNotifications.instance.start();
+    AdminPush.instance.start();
     _timer?.cancel();
     // New SOS alerts and counts every 30 seconds, like the mobile dashboard.
     _timer = Timer.periodic(const Duration(seconds: 30), (_) => refresh());
@@ -155,6 +158,7 @@ class AdminSession extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    await PushService.instance.unregister();
     _timer?.cancel();
     _reportsChannel?.unsubscribe();
     _reportsChannel = null;

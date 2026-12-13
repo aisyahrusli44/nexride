@@ -147,6 +147,43 @@ class _NotifRowState extends State<NotifRow> {
   }
 }
 
+/// Red unread-count badge for the bell: "9+" above 9, nothing at 0.
+class NotifCountBadge extends StatelessWidget {
+  const NotifCountBadge(this.count, {super.key});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    if (count <= 0) return const SizedBox.shrink();
+    return Container(
+      height: 18,
+      constraints: const BoxConstraints(minWidth: 18),
+      padding: const EdgeInsets.symmetric(horizontal: 5),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: const Color(0xFFDC2626),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: Colors.white, width: 2),
+      ),
+      child: Text(
+        count > 9 ? '9+' : '$count',
+        textAlign: TextAlign.center,
+        textHeightBehavior: const TextHeightBehavior(
+          applyHeightToFirstAscent: false,
+          applyHeightToLastDescent: false,
+        ),
+        style: const TextStyle(
+          fontSize: 10.5,
+          height: 1.0,
+          fontWeight: FontWeight.w800,
+          color: Colors.white,
+        ),
+      ),
+    );
+  }
+}
+
 // ===========================================================================
 // Bell (top bar)
 // ===========================================================================
@@ -168,59 +205,42 @@ class _NotifBellState extends State<NotifBell> {
       listenable: Listenable.merge([nt, AdminSession.instance]),
       builder: (context, _) {
         final count = nt.unread;
-        return Tooltip(
-          message: 'Notifications',
-          child: Material(
-            color: _open ? W.plum50 : Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(W.rControl),
-              side: BorderSide(color: _open ? W.plum : W.border),
-            ),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(W.rControl),
-              onTap: () => _show(context),
-              child: SizedBox(
-                width: 34,
-                height: 34,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  alignment: Alignment.center,
-                  children: [
-                    Icon(
+        // The badge sits OUTSIDE the button's Material/InkWell, in a Stack
+        // that never clips, so its top-right part is always visible.
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Tooltip(
+              message: 'Notifications',
+              child: Material(
+                color: _open ? W.plum50 : Colors.white,
+                clipBehavior: Clip.none,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(W.rControl),
+                  side: BorderSide(color: _open ? W.plum : W.border),
+                ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(W.rControl),
+                  onTap: () => _show(context),
+                  child: SizedBox(
+                    width: 34,
+                    height: 34,
+                    child: Icon(
                       Icons.notifications_none_rounded,
                       size: 18,
                       color: _open ? W.plum : W.text2,
                     ),
-                    if (count > 0)
-                      Positioned(
-                        top: -6,
-                        right: -6,
-                        child: Container(
-                          height: 18,
-                          constraints: const BoxConstraints(minWidth: 18),
-                          padding: const EdgeInsets.symmetric(horizontal: 5),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: W.red,
-                            borderRadius: BorderRadius.circular(9),
-                            border: Border.all(color: Colors.white, width: 2),
-                          ),
-                          child: Text(
-                            count > 9 ? '9+' : '$count',
-                            style: const TextStyle(
-                              fontSize: 10,
-                              height: 1,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
+            if (count > 0)
+              Positioned(
+                top: -6,
+                right: -6,
+                child: IgnorePointer(child: NotifCountBadge(count)),
+              ),
+          ],
         );
       },
     );

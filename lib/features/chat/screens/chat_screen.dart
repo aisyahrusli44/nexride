@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/push/push_service.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
 import '../../../core/widgets/nx_snackbar.dart';
@@ -50,6 +51,8 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    // No push banner for this chat while it is open.
+    PushService.instance.openChatId = widget.bookingId;
     _loadContext();
     _markAll();
   }
@@ -73,6 +76,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    if (PushService.instance.openChatId == widget.bookingId) {
+      PushService.instance.openChatId = null;
+    }
     NavBadges.instance.refreshMessages(); // update the Messages badge
     _scroll.dispose();
     _input.dispose();

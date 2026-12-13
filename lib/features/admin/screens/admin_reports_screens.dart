@@ -350,7 +350,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     try {
       final days = _act != 'suspended'
           ? null
-          : (_len == '7 days' ? 7 : (_len == '30 days' ? 30 : null));
+          : (_len == '7 days' ? 7 : (_len == '30 Days' ? 30 : null));
       await _service.resolveReport(r['id'].toString(), _act, days: days);
       if (mounted) setState(() => _done = true);
     } catch (e) {
@@ -642,7 +642,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                         children: [
                           for (final l in const [
                             '7 days',
-                            '30 days',
+                            '30 Days',
                             'Permanent',
                           ]) ...[
                             if (l != '7 days') const SizedBox(width: 8),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/widgets/women_only_icon.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
 import '../../drivers/screens/driver_profile_screen.dart';
@@ -247,11 +248,7 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
                         Row(
                           children: [
                             _ride['women_only'] == true
-                                ? const NxPill(
-                                    'Women only',
-                                    color: Colors.white,
-                                    background: Nx.pink,
-                                  )
+                                ? const WomenOnlyChip('Women Only')
                                 : const NxPill(
                                     'UPSI ride',
                                     color: Nx.purple,
@@ -327,6 +324,13 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
+                  if (_ride['women_only'] == true) ...[
+                    const WomenOnlyNote(
+                      title: 'Women-only Ride',
+                      text: 'Only female students can see and book this ride.',
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   // Seats + fare
                   Row(
                     children: [
@@ -352,7 +356,7 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
                               : '--',
                           valueColor: Nx.teal,
                           label: distance != null
-                              ? 'Trip fare · ${distance.toStringAsFixed(1)} km'
+                              ? 'Trip fare · ${distance.toStringAsFixed(1)} KM'
                               : 'Trip fare',
                         ),
                       ),

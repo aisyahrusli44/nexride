@@ -23,3 +23,21 @@
    1. `flutter build web --release` (default entry `lib/main.dart`, no `-t` target; Flutter is at `C:\flutter_windows_3.41.6-stable\flutter\bin`).
    2. `firebase deploy --only hosting:nexride-admin`
    3. Confirm the output says `Hosting URL: https://nexride-admin.web.app`. If it shows any other URL, STOP and tell the user. Do not continue.
+
+## UI text rules (mobile app + web admin)
+
+Follow these for every change from now on:
+
+1. Every UI text starts with a capital letter, and important words in labels,
+   titles, badges, chips and buttons are capitalised too: "Eco Points",
+   "Last 30 Days", "Highest Level", "Women Only", "Women Passengers Only",
+   "Women-only Ride". Full sentences (hints, descriptions, messages) keep
+   normal sentence case.
+2. The distance unit is always "KM" in UI text: "8.2 KM", "1,284 KM",
+   "RM 1.00 per KM". Speed stays "km/h".
+3. Say "Passenger" (never "Rider") for the person who books a seat. "Driver"
+   stays "Driver". Only change user-visible text: never rename database
+   columns, enum values (e.g. `rider_marked_paid`), JSON keys, routes,
+   classes or variables.
+4. Success popups/snackbars are green (#15803D), error popups are red
+   (#DC2626). Use the shared `showAppSnack` helper.

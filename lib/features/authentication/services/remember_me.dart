@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/push/push_service.dart';
+
 /// "Remember me" on the sign-in page.
 /// On: the Supabase session is kept (auto sign-in next time) and the email
 /// is filled in. Off: no email saved, and the session is cleared on the next
@@ -52,6 +54,7 @@ class RememberMe {
       final auth = Supabase.instance.client.auth;
       if (auth.currentSession == null) return;
       if (await enabled()) return;
+      await PushService.instance.unregister();
       await auth.signOut(scope: SignOutScope.local);
     } catch (e) {
       debugPrint('Remember me cold start: $e');

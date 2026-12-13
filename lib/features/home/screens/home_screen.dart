@@ -58,6 +58,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   String? _ecoTitle;
   String? _ecoSub;
+  String? _ecoAsset; // current level's badge image
 
   final _cardsScroll = ScrollController();
 
@@ -127,20 +128,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     try {
       final s = await EcoService().myStats();
       if (!mounted) return;
-      final next = s.next;
+      final cur = s.current;
       setState(() {
-        _ecoTitle = s.trips == 0
-            ? 'No eco badge yet'
-            : '${s.current?.name ?? 'No badge yet'} · ${s.peopleText} people per trip';
-        _ecoSub = s.trips == 0
-            ? 'Offer a ride to start earning.'
-            : s.atRisk
-            ? 'Close to dropping a level. Fill your car!'
-            : next == null
-            ? 'Keep your car full to stay ${s.current!.name}.'
-            : s.tripsLeft > 0
-            ? '${s.tripsLeft} more trips to ${next.name}.'
-            : 'Carry more passengers to reach ${next.name}.';
+        _ecoAsset = cur?.asset;
+        _ecoTitle =
+            '${cur?.name ?? 'No Badge Yet'} · ${ecoPointsText(s.points30d)} Eco Points';
+        _ecoSub = s.nextHint;
       });
     } catch (_) {
       if (!mounted) return;
@@ -712,7 +705,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onTap: () => _push(const WeatherIntelligenceScreen()),
       ),
       _Tile(
-        label: 'Eco badges',
+        label: 'Eco Badges',
         svg: kEcoIconSvg,
         background: const Color(0xFFDCFCE7),
         onTap: _openEco,
@@ -744,7 +737,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         title: _ecoTitle ?? 'Checking your eco badge…',
         sub: _ecoSub,
         subColor: const Color(0xFFD1FAE5),
-        icon: const Nx3d(kEcoIconSvg, size: 52),
+        icon: _ecoAsset == null
+            ? const Nx3d(kEcoIconSvg, size: 52)
+            : Image.asset(_ecoAsset!, fit: BoxFit.contain),
         onTap: _openEco,
       ),
       HomeInfoCard(

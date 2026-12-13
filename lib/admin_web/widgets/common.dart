@@ -1650,6 +1650,28 @@ String wDateTime(dynamic value) {
   return '${wDayMonth(t)} ${t.year}, ${wTime(t)}';
 }
 
+/// Submitted time, in Malaysia time (Asia/Kuala_Lumpur, UTC+8):
+/// "Just now", "5 min ago", "1 hour ago", "3 hours ago", "Yesterday",
+/// "6 Dec", or "6 Dec 2025" when not this year.
+String formatSubmitted(dynamic value, {DateTime? now}) {
+  final raw = DateTime.tryParse(value?.toString() ?? '');
+  if (raw == null) return '-';
+  final t = raw.toUtc();
+  final n = (now ?? DateTime.now()).toUtc();
+  final d = n.difference(t);
+  if (d.inMinutes < 1) return 'Just now';
+  if (d.inHours < 1) return '${d.inMinutes} min ago';
+  if (d.inHours < 24) {
+    return d.inHours == 1 ? '1 hour ago' : '${d.inHours} hours ago';
+  }
+  if (d.inHours < 48) return 'Yesterday';
+  const kl = Duration(hours: 8);
+  final local = t.add(kl);
+  final thisYear = n.add(kl).year;
+  final day = wDayMonth(local);
+  return local.year == thisYear ? day : '$day ${local.year}';
+}
+
 /// "3h ago", "12m ago", "2d ago"
 String wAgoShort(dynamic value) {
   final t = wParse(value);

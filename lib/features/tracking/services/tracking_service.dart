@@ -36,7 +36,7 @@ class TrackingService {
   /// Driver's latest position for this ride. Emits null until the driver shares.
   Stream<Map<String, dynamic>?> watchDriver(String rideId) {
     return _supabase
-        .from('driver_locations')
+        .from('ride_locations')
         .stream(primaryKey: ['ride_id'])
         .eq('ride_id', rideId)
         .map(
@@ -47,7 +47,7 @@ class TrackingService {
   /// Driver's latest position, read once (used when live updates are slow).
   Future<Map<String, dynamic>?> latestDriver(String rideId) async {
     final r = await _supabase
-        .from('driver_locations')
+        .from('ride_locations')
         .select()
         .eq('ride_id', rideId)
         .order('updated_at', ascending: false)
@@ -103,7 +103,7 @@ int etaMinutes(double metres) {
 
 /// "1.2 km" or "350 m"
 String distanceLabel(double metres) => metres >= 1000
-    ? '${(metres / 1000).toStringAsFixed(1)} km'
+    ? '${(metres / 1000).toStringAsFixed(1)} KM'
     : '${(metres / 10).round() * 10} m';
 
 /// Driver side: shares the phone's location while a ride is in progress.
@@ -116,6 +116,9 @@ class DriverLocationSharer {
 
   /// Ride being shared now, or null.
   final sharingRide = ValueNotifier<String?>(null);
+
+  /// This phone's latest position while sharing (driver live trip screen).
+  final lastPosition = ValueNotifier<Position?>(null);
 
   StreamSubscription<Position>? _sub;
   Timer? _heartbeat;
@@ -134,18 +137,21 @@ class DriverLocationSharer {
 
     sharingRide.value = rideId;
     _last = first;
+    lastPosition.value = first;
     await _send(force: true);
 
+    // Every 20 m moved is sent at once ...
     _sub = Geolocator.getPositionStream(locationSettings: _settings()).listen((
       p,
     ) {
       _last = p;
-      _send();
+      lastPosition.value = p;
+      _send(force: true);
     }, onError: (_) {});
 
-    // Keep "updated Xs ago" fresh even when the car is not moving.
+    // ... and every 5 s anyway, whichever comes first.
     _heartbeat = Timer.periodic(
-      const Duration(seconds: 20),
+      const Duration(seconds: 5),
       (_) => _send(force: true),
     );
     return true;
@@ -157,7 +163,7 @@ class DriverLocationSharer {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 15,
+        distanceFilter: 20,
         intervalDuration: const Duration(seconds: 5),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'NexRide is sharing your location',
@@ -170,7 +176,7 @@ class DriverLocationSharer {
     }
     return const LocationSettings(
       accuracy: LocationAccuracy.high,
-      distanceFilter: 15,
+      distanceFilter: 20,
     );
   }
 
@@ -198,13 +204,10 @@ class DriverLocationSharer {
     _sub = null;
     _heartbeat?.cancel();
     _heartbeat = null;
-    final ride = sharingRide.value;
     sharingRide.value = null;
-    if (clear && ride != null) {
-      try {
-        await _supabase.from('driver_locations').delete().eq('ride_id', ride);
-      } catch (_) {}
-    }
+    lastPosition.value = null;
+    // The trip location row stays until the auto-expire job deletes it
+    // 24 h after the trip (passengers see the last position meanwhile).
   }
 
   Future<void> _send({bool force = false}) async {
@@ -216,15 +219,21 @@ class DriverLocationSharer {
         DateTime.now().difference(_lastSent) < const Duration(seconds: 5)) {
       return;
     }
+    // Never two writes within 1 s (stream + timer at the same moment).
+    if (DateTime.now().difference(_lastSent) < const Duration(seconds: 1)) {
+      return;
+    }
     _lastSent = DateTime.now();
     try {
       // One row per ride: update it in place.
-      await _supabase.from('driver_locations').upsert({
+      await _supabase.from('ride_locations').upsert({
         'ride_id': ride,
         'driver_id': uid,
         'lat': p.latitude,
         'lng': p.longitude,
         'heading': p.heading,
+        'speed_mps': p.speed,
+        'accuracy_m': p.accuracy,
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       }, onConflict: 'ride_id');
     } catch (e) {

@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/theme/app_theme.dart';
 import 'features/authentication/screens/splash_screen.dart';
 import 'features/authentication/screens/reset_password_screen.dart';
+import 'features/notifications/push_routes.dart';
 
 class NexRideApp extends StatefulWidget {
   const NexRideApp({super.key});
@@ -18,7 +19,8 @@ class NexRideApp extends StatefulWidget {
 class _NexRideAppState extends State<NexRideApp> {
   StreamSubscription<AuthState>? _authSubscription;
 
-  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  // Shared with push notifications (open a screen from a tap).
+  final GlobalKey<NavigatorState> _navigatorKey = appNavigatorKey;
 
   bool _isHandlingRecovery = false;
 

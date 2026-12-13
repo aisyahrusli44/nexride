@@ -1,9 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/push/push_service.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../chat/screens/chat_list_screen.dart';
 import '../../home/screens/home_screen.dart';
+import '../../notifications/push_routes.dart';
+import '../../notifications/widgets/push_permission_sheet.dart';
 import '../../profile/screens/profile_screen.dart';
 import '../../rides/services/booking_request_count.dart';
 import '../../safety/emergency_contact.dart';
@@ -46,6 +49,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     if (_index == 1) NavBadges.instance.markBookingUpdatesSeen();
     // A driver with a ride in progress keeps sharing their location.
     DriverLocationSharer.instance.resumeIfDriving();
+    // Push notifications: open the right screen on tap, banner when open.
+    PushService.instance
+      ..onOpen = openPushTarget
+      ..onForeground = showPushBanner;
     // Emergency contact is required before using NexRide.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await ensureEmergencyContact(context);
@@ -59,6 +66,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           }
         }
       } catch (_) {}
+      if (!mounted) return;
+      // A notification tapped while the app was closed.
+      PushService.instance.consumePending();
+      // "Turn on notifications" (or just save the token if already on).
+      await maybeAskForPush(context);
     });
   }
 
@@ -67,6 +79,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     mainTab.removeListener(_onMainTab);
     BookingRequestCount.instance.stop();
     NavBadges.instance.stop();
+    PushService.instance
+      ..onOpen = null
+      ..onForeground = null;
     super.dispose();
   }
 

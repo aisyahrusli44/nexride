@@ -1,17 +1,19 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/women_only_icon.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
 import '../../../core/widgets/nx_snackbar.dart';
 import '../../chat/screens/chat_screen.dart';
 import '../../navigation/widgets/activity_widgets.dart';
 import '../../payments/screens/pay_driver_screen.dart';
-import '../../ratings/screens/rate_driver_screen.dart';
 import '../../ratings/services/rating_service.dart';
 import '../../rides/screens/find_ride_screen.dart';
 import '../../rides/screens/my_ride_requests_screen.dart';
 import '../../safety/emergency_contact.dart';
 import '../../sustainability/widgets/eco_verified_badge.dart';
+import '../../trip/screens/booking_confirmed_screen.dart';
+import '../../trip/screens/trip_arrived_screen.dart';
 import '../../tracking/screens/track_ride_screen.dart';
 import '../services/booking_service.dart';
 
@@ -182,7 +184,8 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
           booking: booking,
           onRate: () => Navigator.of(payContext).pushReplacement(
             MaterialPageRoute(
-              builder: (_) => RateDriverScreen(booking: booking),
+              builder: (_) =>
+                  TripArrivedScreen(bookingId: booking['id'].toString()),
             ),
           ),
         ),
@@ -193,7 +196,9 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
 
   Future<void> _openRate(Map<String, dynamic> booking) async {
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => RateDriverScreen(booking: booking)),
+      MaterialPageRoute(
+        builder: (_) => TripArrivedScreen(bookingId: booking['id'].toString()),
+      ),
     );
     if (mounted) await _loadBookings();
   }
@@ -309,11 +314,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         ActivityNowSection(
           label: 'Trip',
           trailing: ride['women_only'] == true
-              ? const NxPill(
-                  'Women only',
-                  color: Colors.white,
-                  background: Nx.pink,
-                )
+              ? const WomenOnlyChip('Women Only')
               : null,
           children: [
             ActivityRoute(
@@ -454,11 +455,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
             pill,
             if (ride['women_only'] == true) ...[
               const SizedBox(width: 6),
-              const NxPill(
-                'Women only',
-                color: Colors.white,
-                background: Nx.pink,
-              ),
+              const WomenOnlyChip('Women Only'),
             ],
             const Spacer(),
             if (time != null)
@@ -509,6 +506,21 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         // Accepted, not started yet: the passenger can already open the map
         // (the driver shows once they start the ride).
         if (status == 'accepted' && isUpcoming) ...[
+          const SizedBox(height: 10),
+          ActivityButton(
+            label: 'Booking Details',
+            icon: Icons.receipt_long_outlined,
+            onPressed: () async {
+              await Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => BookingConfirmedScreen(
+                    bookingId: booking['id'].toString(),
+                  ),
+                ),
+              );
+              if (mounted) await _loadBookings();
+            },
+          ),
           const SizedBox(height: 10),
           ActivityButton(
             label: 'Track driver',

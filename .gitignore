@@ -54,3 +54,10 @@ supabase/.temp/
 
 # Local backup archive
 assets.zip
+
+# Firebase client config (push notifications)
+android/app/google-services.json
+web/firebase_config.js
+# Firebase service account: never commit
+*service-account*.json
+*firebase-adminsdk*.json

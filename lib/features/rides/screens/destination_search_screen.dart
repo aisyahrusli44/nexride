@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/widgets/women_only_icon.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
 import '../../intelligent_features/smart_matching/smart_matching_service.dart';
@@ -465,7 +466,7 @@ class _DestinationSearchScreenState extends State<DestinationSearchScreen> {
               selected: _womenDrivers,
               onSelected: (v) => setState(() => _womenDrivers = v),
               showCheckmark: false,
-              label: const Text('Women drivers only'),
+              label: const Text('Women Drivers Only'),
               labelStyle: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
@@ -727,11 +728,7 @@ class _DestinationRideCard extends StatelessWidget {
                           ),
                           if (womenOnly) ...[
                             const SizedBox(height: 4),
-                            const NxPill(
-                              'Women only',
-                              color: Colors.white,
-                              background: Nx.pink,
-                            ),
+                            const WomenOnlyChip('Women Only'),
                           ],
                         ],
                       ),

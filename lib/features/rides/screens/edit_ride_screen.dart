@@ -483,7 +483,7 @@ class _EditRideScreenState extends State<EditRideScreen> {
                           if (_distance != null) ...[
                             const SizedBox(height: 8),
                             Text(
-                              '${_distance!.km.toStringAsFixed(1)} km × RM 1.00 per km = RM ${_suggested!.toStringAsFixed(2)} suggested',
+                              '${_distance!.km.toStringAsFixed(1)} KM × RM 1.00 per KM = RM ${_suggested!.toStringAsFixed(2)} suggested',
                               style: const TextStyle(
                                 fontSize: 12,
                                 color: Nx.muted,

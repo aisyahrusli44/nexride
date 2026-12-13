@@ -55,7 +55,7 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
           children: [
             const NxPageHeader(
               title: 'Eco Driver Badge',
-              subtitle: 'Fill your car more often to level up.',
+              subtitle: 'Share Your Seats to Earn Eco Points.',
             ),
             Transform.translate(
               offset: const Offset(0, -24),
@@ -90,10 +90,23 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
       children: [
         _hero(s),
         const SizedBox(height: 12),
-        if (s.atRisk) ...[_warning(s), const SizedBox(height: 12)],
-        _tip(),
+        if (s.expiringPoints > 0) ...[_expiry(s), const SizedBox(height: 12)],
+        Row(
+          children: [
+            Expanded(
+              child: _allTime(
+                'CAR KM SAVED',
+                '${_thousands(s.lifetimeKm.round())} KM',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _allTime('SEATS SHARED', _thousands(s.seatsShared)),
+            ),
+          ],
+        ),
         const SizedBox(height: 16),
-        const NxSectionTitle('Badge levels'),
+        const NxSectionTitle('Badge Levels'),
         const SizedBox(height: 10),
         _levels(s),
         const SizedBox(height: 12),
@@ -102,6 +115,11 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
       ],
     );
   }
+
+  static String _thousands(int n) => n.toString().replaceAllMapped(
+    RegExp(r'\B(?=(\d{3})+(?!\d))'),
+    (_) => ',',
+  );
 
   // ------------------------------------------------------------ hero card
   Widget _hero(EcoStats s) {
@@ -135,7 +153,7 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      cur?.name ?? 'No badge yet',
+                      cur?.name ?? 'No Badge Yet',
                       style: const TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.w800,
@@ -145,54 +163,43 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
                   ],
                 ),
               ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    s.trips == 0 ? '-' : s.peopleText,
-                    style: const TextStyle(
-                      fontSize: 30,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                      height: 1,
-                    ),
-                  ),
-                  const Text(
-                    'People per\ntrip (avg)',
-                    textAlign: TextAlign.right,
-                    style: TextStyle(fontSize: 12, color: Color(0xFFD1FAE5)),
-                  ),
-                ],
-              ),
             ],
           ),
           const SizedBox(height: 16),
-          Text(
-            next == null
-                ? 'TO STAY ${cur!.name.toUpperCase()}'
-                : 'TO EARN ${next.name.toUpperCase()}',
-            style: const TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-              color: _lightGreen,
-              letterSpacing: 0.8,
+          Semantics(
+            label: '${ecoPointsText(s.points30d)} Eco Points in the last 30 days',
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  ecoPointsText(s.points30d),
+                  style: const TextStyle(
+                    fontSize: 40,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    height: 1,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    'Eco Points · Last 30 Days',
+                    style: TextStyle(fontSize: 13, color: Color(0xFFD1FAE5)),
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 14),
           if (next != null) ...[
             _bar(
-              'Completed trips',
-              '${s.trips} / ${next.minTrips}',
-              s.tripProgress,
+              'Progress to ${next.name}',
+              '${ecoPointsText(s.points30d)} / ${next.points}',
+              s.progress,
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
           ],
-          _bar(
-            'People per trip',
-            '${s.trips == 0 ? 0 : s.peopleText} / ${(next ?? cur)!.people}',
-            s.peopleProgress,
-          ),
-          const SizedBox(height: 12),
           Text(
             s.nextHint,
             style: const TextStyle(
@@ -245,40 +252,47 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
     ),
   );
 
-  Widget _warning(EcoStats s) {
-    final lower = s.level > 0 ? kEcoLevels[s.level - 1].name : 'no badge';
+  /// Points leaving the 30-day window in the next 7 days.
+  Widget _expiry(EcoStats s) {
+    final n = ecoPointsText(s.expiringPoints);
+    final d = s.expiringInDays ?? 7;
+    final days = '$d Day${d == 1 ? '' : 's'}';
+    final drop = s.willDrop;
+    final lower = s.levelAfterExpiry < 0
+        ? 'No Badge'
+        : kEcoLevels[s.levelAfterExpiry].name;
+    final (Color bg, Color border, Color fg, String icon) = drop
+        ? (Nx.redSoft, const Color(0xFFFECACA), const Color(0xFF7F1D1D), NxIcons.shieldX)
+        : (Nx.amberSoft, const Color(0xFFFDE68A), const Color(0xFF713F12), NxIcons.car);
     return Semantics(
       liveRegion: true,
       child: Container(
         decoration: BoxDecoration(
-          color: Nx.redSoft,
+          color: bg,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFFECACA)),
+          border: Border.all(color: border),
         ),
         padding: const EdgeInsets.all(14),
         child: Row(
           children: [
-            const Nx3d(NxIcons.shieldX, size: 30),
+            Nx3d(icon, size: 30),
             const SizedBox(width: 12),
             Expanded(
               child: Text.rich(
                 TextSpan(
                   children: [
                     TextSpan(
-                      text: 'Close to dropping to $lower. ',
+                      text: '$n Points expire in $days. ',
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     TextSpan(
-                      text:
-                          'Carry more passengers on your next trips to keep ${s.current!.name}.',
+                      text: drop
+                          ? 'Your Badge may drop to $lower. Share a Ride to keep it.'
+                          : "You'll keep your Badge. Share a Ride to earn them back.",
                     ),
                   ],
                 ),
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  color: Color(0xFF7F1D1D),
-                  height: 1.45,
-                ),
+                style: TextStyle(fontSize: 13.5, color: fg, height: 1.45),
               ),
             ),
           ],
@@ -287,37 +301,36 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
     );
   }
 
-  Widget _tip() => Container(
-    decoration: BoxDecoration(
-      color: Nx.amberSoft,
-      borderRadius: BorderRadius.circular(16),
-    ),
+  Widget _allTime(String label, String value) => Container(
+    decoration: Nx.cardBox(),
     padding: const EdgeInsets.all(14),
-    child: const Row(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Nx3d(NxIcons.car, size: 30),
-        SizedBox(width: 12),
-        Expanded(
-          child: Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: 'Tip: ',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                TextSpan(
-                  text:
-                      "Your badge follows your average. One solo trip won't hurt much, "
-                      'but if your car is often empty your badge can drop a level.',
-                ),
-              ],
-            ),
-            style: TextStyle(
-              fontSize: 13.5,
-              color: Color(0xFF713F12),
-              height: 1.45,
-            ),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.6,
+            color: Nx.muted,
           ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w800,
+            color: _darkGreen,
+          ),
+        ),
+        const SizedBox(height: 2),
+        const Text(
+          'All Time · Never Drops',
+          style: TextStyle(fontSize: 12, color: Nx.muted),
         ),
       ],
     ),
@@ -343,10 +356,11 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
   Widget _levelRow(EcoLevel l, int index, int myLevel) {
     final unlocked = index <= myLevel;
     final (String tag, Color fg, Color bg) = index == myLevel
-        ? ('Your badge', Nx.purple, Nx.purpleSoft)
+        ? ('Your Badge', Nx.purple, Nx.purpleSoft)
         : unlocked
         ? ('Unlocked', Nx.green, Nx.greenSoft)
         : ('Locked', const Color(0xFF3F3F46), const Color(0xFFF4F4F5));
+    final last = index == kEcoLevels.length - 1;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Row(
@@ -378,7 +392,7 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${l.minTrips} trips · avg ${l.people} people',
+                  '${l.points} Points${last ? ' · Highest Level' : ''}',
                   style: const TextStyle(fontSize: 12.5, color: Nx.muted),
                 ),
               ],
@@ -429,7 +443,7 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
                     const SizedBox(width: 12),
                     const Expanded(
                       child: Text(
-                        'How levels work?',
+                        'How It Works',
                         style: TextStyle(
                           fontSize: 14.5,
                           fontWeight: FontWeight.w700,
@@ -463,7 +477,7 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: const Text(
-                      'More people in one car = more eco',
+                      'KM × Passengers = Eco Points',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 15,
@@ -473,33 +487,33 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  const Row(
-                    children: [
-                      Expanded(
-                        child: _Num('1', 'person', '1 ÷ 1 = 1.00', Nx.red),
+                  for (final t in const [
+                    'Earn 1 Eco Point for every KM you drive with each Passenger.',
+                    'Example: 5 KM × 3 Passengers = 15 Points. Driving Alone = 0 Points.',
+                    'Only Trips from the Last 30 Days count, so keep Sharing Rides to keep your Badge.',
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(top: 6, right: 8),
+                            child: Icon(Icons.circle, size: 6, color: Nx.green),
+                          ),
+                          Expanded(
+                            child: Text(
+                              t,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: Nx.subtle,
+                                height: 1.5,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      Expanded(
-                        child: _Num('2', 'people', '1 ÷ 2 = 0.50', Nx.amber),
-                      ),
-                      Expanded(
-                        child: _Num('3', 'people', '1 ÷ 3 = 0.33', Nx.green),
-                      ),
-                      Expanded(
-                        child: _Num('4', 'people', '1 ÷ 4 = 0.25', Nx.green),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Each completed trip gets a score of 1 ÷ people in the car (you included). '
-                    'We average all your trips: a lower average means your car is usually full. '
-                    'Your level updates every time a trip is marked completed, so it can go up or down.',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: Nx.subtle,
-                      height: 1.5,
                     ),
-                  ),
                 ],
               ),
             ),
@@ -529,38 +543,5 @@ Widget _badge(String asset, double height, {bool locked = false}) {
       ]),
       child: img,
     ),
-  );
-}
-
-class _Num extends StatelessWidget {
-  const _Num(this.value, this.label, this.score, this.color);
-  final String value;
-  final String label;
-  final String score;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Text(
-        value,
-        style: const TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w800,
-          color: Nx.ink,
-        ),
-      ),
-      Text(label, style: const TextStyle(fontSize: 11, color: Nx.muted)),
-      const SizedBox(height: 2),
-      Text(
-        score,
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w800,
-          color: color,
-        ),
-      ),
-    ],
   );
 }

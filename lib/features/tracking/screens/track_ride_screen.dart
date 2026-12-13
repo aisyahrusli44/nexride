@@ -11,11 +11,18 @@ import '../../../core/services/route_distance_service.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../chat/screens/chat_screen.dart';
 import '../../chat/services/chat_service.dart';
+import '../../drivers/screens/driver_profile_screen.dart';
 import '../../safety/emergency_contact.dart';
+import '../../sustainability/widgets/eco_verified_badge.dart';
+import '../../trip/screens/booking_confirmed_screen.dart';
+import '../../trip/screens/trip_arrived_screen.dart';
+import '../../trip/trip_service.dart';
+import '../../trip/trip_widgets.dart';
 import '../services/tracking_service.dart';
 import '../../../core/widgets/nx_snackbar.dart';
 
-/// Rider: see where the driver is, chat, call, share trip, SOS.
+/// Passenger Live trip (canvas "Live trip"): the driver's car on the map,
+/// trip steps, ETA, chat / call / share trip, SOS.
 class TrackRideScreen extends StatefulWidget {
   const TrackRideScreen({super.key, required this.bookingId});
 
@@ -25,15 +32,25 @@ class TrackRideScreen extends StatefulWidget {
   State<TrackRideScreen> createState() => _TrackRideScreenState();
 }
 
-class _TrackRideScreenState extends State<TrackRideScreen> {
+class _TrackRideScreenState extends State<TrackRideScreen>
+    with SingleTickerProviderStateMixin {
   static const _ksas = LatLng(3.7090, 101.5320);
   static final Set<String> _autoAsked =
       {}; // auto share asked once per booking per app run
 
+  /// No location update for this long → "Location Paused".
+  static const _pauseAfter = Duration(seconds: 45);
+
   final _service = TrackingService();
+  final _trip = TripService();
+  final _filter = LocationFilter();
+  final _etaThrottle = EtaThrottle();
   GoogleMapController? _map;
 
   Map<String, dynamic> _info = {};
+  Map<String, dynamic> _ride = {}; // rides row (trip_status)
+  Map<String, dynamic>? _profile; // driver public profile (photo, eco)
+  String? _paymentStatus;
   bool _loading = true;
   String? _error;
   Map<String, dynamic>? _driver;
@@ -41,19 +58,35 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
   String? _sharedWith;
   bool _mapReady = false;
   bool _fitted = false;
+  bool _leaving = false;
+  TripEta? _eta;
 
   // Ride route from Google Routes (cached once per place pair).
   List<LatLng> _route = const [];
   LatLng? _pickupPoint;
   LatLng? _destPoint;
 
+  // Car marker animation between two accepted points.
+  late final AnimationController _anim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  )..addListener(_tick);
+  LatLng? _from;
+  LatLng? _to;
+  LatLng? _shown;
+
   StreamSubscription<Map<String, dynamic>?>? _sub;
+  StreamSubscription<Map<String, dynamic>?>? _rideSub;
   Timer? _ticker;
   Timer? _meTimer;
   Timer? _pollTimer; // backup when live updates do not arrive
 
   String get _first =>
-      (_info['driver_name']?.toString() ?? 'Your driver').split(' ').first;
+      firstName(_info['driver_name']?.toString(), 'Your driver');
+  TripStage get _stage => tripStageOf(_ride.isEmpty ? _info : _ride);
+  String get _pickupName => chatPlace(_info['pickup']?.toString());
+  String get _destName => chatPlace(_info['destination']?.toString());
+  bool get _toPickup => _stage != TripStage.started;
 
   @override
   void initState() {
@@ -71,9 +104,11 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
   @override
   void dispose() {
     _sub?.cancel();
+    _rideSub?.cancel();
     _ticker?.cancel();
     _meTimer?.cancel();
     _pollTimer?.cancel();
+    _anim.dispose();
     super.dispose();
   }
 
@@ -95,6 +130,12 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
       final rideId = info['ride_id']?.toString();
       if (rideId != null) {
         _loadRoute(rideId);
+        _loadExtras(rideId);
+        _rideSub = _trip.watchRide(rideId).listen((row) {
+          if (row == null || !mounted) return;
+          setState(() => _ride = {..._ride, ...row});
+          _checkDone();
+        }, onError: (e) => debugPrint('Live ride status: $e'));
         _sub = _service
             .watchDriver(rideId)
             .listen(
@@ -122,14 +163,88 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
     }
   }
 
-  /// Shows the driver's position unless we already have a newer one.
+  /// Trip status, payment status and the driver's photo / eco badge.
+  Future<void> _loadExtras(String rideId) async {
+    try {
+      final r = await _trip.ride(rideId);
+      if (r != null && mounted) setState(() => _ride = {...r, ..._ride});
+      _checkDone();
+    } catch (e) {
+      debugPrint('Trip ride: $e');
+    }
+    try {
+      final b = await _trip.myBooking(widget.bookingId);
+      if (b != null && mounted) {
+        setState(() => _paymentStatus = b['payment_status']?.toString());
+      }
+    } catch (_) {}
+    final driverId = _ride['driver_id']?.toString();
+    if (driverId != null) {
+      final p = await _trip.driverProfile(driverId);
+      if (mounted) setState(() => _profile = p);
+    }
+  }
+
+  /// Trip ended → "You've arrived".
+  void _checkDone() {
+    if (_leaving || !mounted || _stage != TripStage.completed) return;
+    _leaving = true;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => TripArrivedScreen(bookingId: widget.bookingId),
+      ),
+    );
+  }
+
+  /// New position from ride_locations: drop bad points, animate the car.
   void _applyDriver(Map<String, dynamic>? d) {
-    if (!mounted) return;
+    if (!mounted || d == null) return;
     final old = _driver?['updated_at']?.toString() ?? '';
-    final now = d?['updated_at']?.toString() ?? '';
-    if (d != null && now.isNotEmpty && now.compareTo(old) < 0) return;
+    final now = d['updated_at']?.toString() ?? '';
+    if (now.isNotEmpty && now.compareTo(old) <= 0) return;
+    if (!_filter.accept(d)) return;
+    final p = LatLng(
+      (d['lat'] as num).toDouble(),
+      (d['lng'] as num).toDouble(),
+    );
     setState(() => _driver = d);
+    _from = _shown ?? p;
+    _to = p;
+    _anim.forward(from: 0);
     _fit();
+    _maybeEta(p);
+  }
+
+  void _tick() {
+    final a = _from, b = _to;
+    if (a == null || b == null || !mounted) return;
+    final t = Curves.easeInOut.transform(_anim.value);
+    setState(() {
+      _shown = LatLng(
+        a.latitude + (b.latitude - a.latitude) * t,
+        a.longitude + (b.longitude - a.longitude) * t,
+      );
+    });
+  }
+
+  Future<void> _maybeEta(LatLng car) async {
+    final rideId = _info['ride_id']?.toString();
+    final target = _toPickup ? _pickupPoint : _destPoint;
+    if (rideId == null || !_stage.isLive || _stage == TripStage.arrived) {
+      return;
+    }
+    final key = _toPickup ? 'pickup' : 'dest';
+    if (!_etaThrottle.due(car.latitude, car.longitude, key)) return;
+    _etaThrottle.mark(car.latitude, car.longitude, key);
+    final e = await _trip.eta(
+      rideId: rideId,
+      toPickup: _toPickup,
+      fromLat: car.latitude,
+      fromLng: car.longitude,
+      toLat: target?.latitude,
+      toLng: target?.longitude,
+    );
+    if (mounted && e != null) setState(() => _eta = e);
   }
 
   Future<void> _loadRoute(String rideId) async {
@@ -177,22 +292,26 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
 
   // ------------------------------------------------------------ map
 
-  LatLng? get _driverPoint {
-    final d = _driver;
-    if (d == null) return null;
-    final lat = (d['lat'] as num?)?.toDouble();
-    final lng = (d['lng'] as num?)?.toDouble();
-    return lat == null || lng == null ? null : LatLng(lat, lng);
-  }
+  /// Car position on the map (animated between accepted points).
+  LatLng? get _driverPoint => _shown ?? _to;
 
   LatLng? get _mePoint =>
       _me == null ? null : LatLng(_me!.latitude, _me!.longitude);
+
+  DateTime? get _updated =>
+      DateTime.tryParse(_driver?['updated_at']?.toString() ?? '')?.toLocal();
+
+  bool get _paused {
+    final u = _updated;
+    return _stage.isLive &&
+        (u == null || DateTime.now().difference(u) > _pauseAfter);
+  }
 
   void _fit({bool force = false}) {
     final map = _map;
     if (!_mapReady || map == null || (_fitted && !force)) return;
     final a = _driverPoint;
-    final b = _mePoint;
+    final b = _toPickup ? (_mePoint ?? _pickupPoint) : _destPoint;
     if (a != null && b != null) {
       if (metresBetween(a.latitude, a.longitude, b.latitude, b.longitude) <
           60) {
@@ -390,24 +509,10 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
                       Positioned(
                         top: top + 6,
                         left: 16,
-                        child: Material(
-                          color: Colors.white,
-                          shape: const CircleBorder(),
-                          elevation: 3,
-                          child: InkWell(
-                            customBorder: const CircleBorder(),
-                            onTap: () => Navigator.of(context).maybePop(),
-                            child: const SizedBox(
-                              width: 44,
-                              height: 44,
-                              child: Icon(
-                                Icons.arrow_back_rounded,
-                                color: Nx.ink,
-                                size: 20,
-                                semanticLabel: 'Back',
-                              ),
-                            ),
-                          ),
+                        child: MapRoundButton(
+                          icon: Icons.arrow_back_rounded,
+                          label: 'Back',
+                          onTap: () => Navigator.of(context).maybePop(),
                         ),
                       ),
                       Positioned(
@@ -417,6 +522,12 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
                           rideId: _info['ride_id']?.toString(),
                           compact: true,
                         ),
+                      ),
+                      Positioned(
+                        top: top + 58,
+                        left: 16,
+                        right: 16,
+                        child: _liveBar(),
                       ),
                       Positioned(
                         right: 16,
@@ -461,7 +572,7 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
                         const SizedBox(height: 12),
                         _driverCard(),
                         const SizedBox(height: 12),
-                        _rideCard(),
+                        _summaryCard(),
                         const SizedBox(height: 12),
                         const Row(
                           children: [
@@ -514,14 +625,6 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
             color: MapsConfig.purple,
             width: 5,
           ),
-        if (d != null && me != null)
-          Polyline(
-            polylineId: const PolylineId('driver_me'),
-            points: [d, me],
-            color: MapsConfig.purple.withValues(alpha: 0.55),
-            width: 3,
-            patterns: [PatternItem.dash(14), PatternItem.gap(10)],
-          ),
       },
       markers: {
         if (_pickupPoint != null)
@@ -530,10 +633,7 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
             position: _pickupPoint!,
             icon: purple,
             alpha: 0.75,
-            infoWindow: InfoWindow(
-              title: 'Pickup',
-              snippet: chatPlace(_info['pickup']?.toString()),
-            ),
+            infoWindow: InfoWindow(title: 'Pickup', snippet: _pickupName),
           ),
         if (_destPoint != null)
           Marker(
@@ -543,13 +643,18 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
               BitmapDescriptor.hueRed,
             ),
             alpha: 0.75,
-            infoWindow: const InfoWindow(title: 'Destination'),
+            infoWindow: InfoWindow(title: 'Destination', snippet: _destName),
           ),
         if (d != null)
           Marker(
             markerId: const MarkerId('driver'),
             position: d,
-            icon: purple,
+            icon: BitmapDescriptor.defaultMarkerWithHue(
+              BitmapDescriptor.hueViolet,
+            ),
+            rotation: (_driver?['heading'] as num?)?.toDouble() ?? 0,
+            flat: true,
+            anchor: const Offset(0.5, 0.5),
             zIndexInt: 2,
             infoWindow: InfoWindow(title: _first, snippet: 'Driver'),
           ),
@@ -557,109 +662,86 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
     );
   }
 
-  Widget _statusCard() {
-    final completed = _info['completed_at'] != null;
-    final started = _info['started_at'] != null;
-    final dep = DateTime.tryParse(_info['departure_time']?.toString() ?? '');
-    final pickup = chatPlace(_info['pickup']?.toString());
-
-    (String, Color, Color) look;
-    String title;
-    String sub;
-
-    if (completed) {
-      look = ('Ride ended', const Color(0xFF3F3F46), const Color(0xFFF4F4F5));
-      title = 'Ride completed';
-      sub = 'Location sharing has stopped. Remember to pay and rate $_first.';
-    } else if (!started) {
-      look = ('Not started', Nx.amber, Nx.amberSoft);
-      title = "$_first hasn't left yet";
-      sub =
-          'Leaves ${dep != null ? nxFriendlyDateTime(dep) : 'soon'} from $pickup. Tracking starts when $_first taps "I\'m on my way".';
-    } else if (_driverPoint == null) {
-      look = ('Waiting for location', Nx.amber, Nx.amberSoft);
-      title = '$_first is on the way';
-      sub = "Their location shows here once $_first's phone shares it.";
-    } else {
-      final updated = DateTime.tryParse(
-        _driver?['updated_at']?.toString() ?? '',
-      )?.toLocal();
-      final age = updated == null ? null : DateTime.now().difference(updated);
-      if (age == null || age.inMinutes >= 2) {
-        look = (
-          'Last seen ${age == null ? '' : '${age.inMinutes} min ago'}',
-          Nx.amber,
-          Nx.amberSoft,
-        );
-      } else {
-        look = (
-          'Live · updated ${age.inSeconds < 1 ? 1 : age.inSeconds}s ago',
-          Nx.green,
-          Nx.greenSoft,
-        );
-      }
-      final me = _mePoint;
-      if (me == null) {
-        title = '$_first is on the way';
-        sub = 'Turn on location to see how far away $_first is.';
-      } else {
-        final d = _driverPoint!;
-        final m = metresBetween(
-          d.latitude,
-          d.longitude,
-          me.latitude,
-          me.longitude,
-        );
-        if (m < 80) {
-          title = '$_first has arrived';
-          sub = 'Look for the car at $pickup.';
-        } else {
-          final eta = etaMinutes(m);
-          title = '$_first is $eta min away';
-          sub =
-              '${distanceLabel(m)} from you · arriving ~${chatTime(DateTime.now().add(Duration(minutes: eta)))}';
-        }
-      }
+  Widget _liveBar() {
+    final u = _updated;
+    if (!_stage.isLive) {
+      final over = _stage.isOver;
+      return LiveBar(
+        dot: over ? Nx.faint : Nx.amber,
+        title: over ? 'Trip Ended' : 'Not Started Yet',
+        sub: over
+            ? 'Location sharing has stopped'
+            : 'Tracking starts when $_first taps Start Trip',
+      );
     }
+    if (_paused) {
+      return LiveBar(
+        dot: Nx.amber,
+        title: 'Location Paused',
+        sub: u == null ? 'Waiting for $_first\'s phone' : 'Last seen ${agoLabel(u)}',
+      );
+    }
+    final what = switch (_stage) {
+      TripStage.arrived => '$_first is at pickup',
+      TripStage.started => _eta == null
+          ? 'Heading to $_destName'
+          : 'Arriving in ${_eta!.minutes} min',
+      _ => _eta == null
+          ? '$_first is on the way'
+          : '$_first arriving in ${_eta!.minutes} min',
+    };
+    return LiveBar(
+      dot: Nx.green,
+      title: 'Live · $what',
+      sub: 'Updated ${agoLabel(u!)}',
+    );
+  }
 
-    final (pill, pillFg, pillBg) = look;
+  Widget _statusCard() {
+    final dep = DateTime.tryParse(_info['departure_time']?.toString() ?? '');
+    final car = _driverPoint;
+    final target = _toPickup ? _pickupPoint : _destPoint;
+    double? metres = _eta?.metres;
+    if (metres == null && car != null && target != null) {
+      metres = metresBetween(
+        car.latitude,
+        car.longitude,
+        target.latitude,
+        target.longitude,
+      );
+    }
+    final mins = _eta?.minutes ?? (metres == null ? null : etaMinutes(metres));
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: Nx.cardBox(),
+    final (String title, String sub) = switch (_stage) {
+      TripStage.scheduled => (
+        "$_first Hasn't Left Yet",
+        'Leaves ${dep != null ? nxFriendlyDateTime(dep.toLocal()) : 'soon'} from $_pickupName.',
+      ),
+      TripStage.onTheWay => (
+        mins == null ? '$_first Is on the Way' : 'Arriving in $mins min',
+        metres == null
+            ? 'Pickup at $_pickupName'
+            : '${distanceLabel(metres)} away · Pickup at $_pickupName',
+      ),
+      TripStage.arrived => (
+        '$_first Has Arrived',
+        'Meet at $_pickupName${_carText().isEmpty ? '' : ' · ${_carText()}'}',
+      ),
+      TripStage.started => (
+        mins == null ? 'On the Way to $_destName' : 'At $_destName in $mins min',
+        metres == null ? 'Enjoy the ride.' : '${distanceLabel(metres)} to go',
+      ),
+      TripStage.completed => ("You've Arrived", 'Thanks for riding with $_first.'),
+      _ => ('Trip Cancelled', 'This trip will not go ahead.'),
+    };
+
+    final u = _updated;
+    return TripCard(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-            decoration: BoxDecoration(
-              color: pillBg,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: pillFg,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  pill,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: pillFg,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
+          TripTimeline(stage: _stage),
+          const SizedBox(height: 16),
           Semantics(
             liveRegion: true,
             child: Text(
@@ -680,14 +762,37 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
               height: 1.4,
             ),
           ),
+          if (_paused) ...[
+            const SizedBox(height: 12),
+            TripNotice(
+              icon: Icons.pause_circle_outline_rounded,
+              title: 'Location Paused',
+              text:
+                  '${u == null ? 'No location from $_first yet.' : 'Last seen ${agoLabel(u)}.'} '
+                  'Trip status still updates. Use Chat or Call if you need $_first.',
+              color: Nx.amber,
+              background: Nx.amberSoft,
+            ),
+          ],
         ],
       ),
     );
   }
 
+  String _carText() {
+    final car = [_info['vehicle_color'], _info['vehicle_model']]
+        .whereType<Object>()
+        .map((e) => e.toString())
+        .where((e) => e.isNotEmpty)
+        .join(' ');
+    final plate = _info['plate']?.toString() ?? '';
+    return [car, plate].where((e) => e.isNotEmpty).join(' ');
+  }
+
   Widget _driverCard() {
     final name = _info['driver_name']?.toString() ?? 'Driver';
     final tint = chatTint(name);
+    final driverId = _ride['driver_id']?.toString();
     final stars = (_info['avg_stars'] as num?)?.toDouble();
     final count = (_info['rating_count'] as num?)?.toInt() ?? 0;
     final details =
@@ -696,7 +801,7 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
               _info['vehicle_color'],
               count >= 3 && stars != null
                   ? '★ ${stars.toStringAsFixed(1)}'
-                  : 'New driver',
+                  : 'New Driver',
             ]
             .whereType<Object>()
             .map((e) => e.toString())
@@ -710,68 +815,90 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              NxAvatar(
-                name: name,
-                size: 48,
-                background: tint.$1,
-                color: tint.$2,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: driverId == null
+                ? null
+                : () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => DriverProfileScreen(driverId: driverId),
+                    ),
+                  ),
+            child: Row(
+              children: [
+                NxAvatar(
+                  name: name,
+                  size: 48,
+                  background: tint.$1,
+                  color: tint.$2,
+                  photoUrl: _profile?['avatar_url']?.toString(),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              name,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: Nx.ink,
+                              ),
+                            ),
+                          ),
+                          if (driverId != null) ...[
+                            const SizedBox(width: 6),
+                            EcoVerifiedBadge(driverId: driverId),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        details,
+                        style: const TextStyle(fontSize: 12.5, color: Nx.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                if (plate != null && plate.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: Nx.ink, width: 1.5),
+                    ),
+                    child: Text(
+                      plate,
                       style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.8,
                         color: Nx.ink,
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      details,
-                      style: const TextStyle(fontSize: 12.5, color: Nx.muted),
-                    ),
-                  ],
-                ),
-              ),
-              if (plate != null && plate.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
                   ),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: Nx.ink, width: 1.5),
-                  ),
-                  child: Text(
-                    plate,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.8,
-                      color: Nx.ink,
-                    ),
-                  ),
-                ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
-                child: _action(
-                  Icons.chat_bubble_outline_rounded,
-                  'Chat',
-                  Nx.pink,
-                  Nx.pinkSoft,
-                  () {
+                child: TripAction(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  label: 'Chat',
+                  color: Nx.pink,
+                  background: Nx.pinkSoft,
+                  onTap: () {
                     Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => ChatScreen(
@@ -785,22 +912,22 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: _action(
-                  Icons.call_outlined,
-                  'Call',
-                  Nx.teal,
-                  Nx.tealSoft,
-                  _call,
+                child: TripAction(
+                  icon: Icons.call_outlined,
+                  label: 'Call',
+                  color: Nx.teal,
+                  background: Nx.tealSoft,
+                  onTap: _call,
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: _action(
-                  Icons.share_outlined,
-                  'Share trip',
-                  Nx.purple,
-                  Nx.purpleSoft,
-                  _share,
+                child: TripAction(
+                  icon: Icons.share_outlined,
+                  label: 'Share Trip',
+                  color: Nx.purple,
+                  background: Nx.purpleSoft,
+                  onTap: _share,
                 ),
               ),
             ],
@@ -847,95 +974,66 @@ class _TrackRideScreenState extends State<TrackRideScreen> {
     );
   }
 
-  Widget _action(
-    IconData icon,
-    String label,
-    Color fg,
-    Color bg,
-    VoidCallback onTap,
-  ) => Material(
-    color: bg,
-    borderRadius: BorderRadius.circular(12),
-    child: InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: onTap,
-      child: SizedBox(
-        height: 48,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 18, color: fg),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                label,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: fg,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-
-  Widget _rideCard() {
+  /// Route + fare + paid status + Details → Booking confirmed.
+  Widget _summaryCard() {
     final dep = DateTime.tryParse(_info['departure_time']?.toString() ?? '');
     final fare = (_info['fare'] as num?)?.toDouble();
-    final wait = (_info['wait_minutes'] as num?)?.toInt() ?? 0;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: Nx.cardBox(),
+    return TripCard(
+      padding: 14,
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _kv(
-            'Ride',
-            '${chatPlace(_info['pickup']?.toString())} → ${chatPlace(_info['destination']?.toString())}'
-                '${dep != null ? ' · ${chatTime(dep)}' : ''}',
+          Row(
+            children: [
+              const Icon(Icons.route_outlined, size: 18, color: Nx.purple),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '$_pickupName → $_destName'
+                  '${dep != null ? ' · ${chatTime(dep.toLocal())}' : ''}',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: Nx.ink,
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
-          _kv('Driver waits', wait == 0 ? 'Leaves on time' : 'Up to $wait min'),
-          if (fare != null) ...[
-            const SizedBox(height: 8),
-            _kv(
-              'Trip fare',
-              'RM ${fare.toStringAsFixed(2)}',
-              valueColor: Nx.teal,
-              bold: true,
-            ),
-          ],
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              if (fare != null)
+                Text(
+                  'RM ${fare.toStringAsFixed(2)}',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: Nx.teal,
+                  ),
+                ),
+              const SizedBox(width: 8),
+              PayChip(_paymentStatus),
+              const Spacer(),
+              TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        BookingConfirmedScreen(bookingId: widget.bookingId),
+                  ),
+                ),
+                style: TextButton.styleFrom(foregroundColor: Nx.purple),
+                child: const Text(
+                  'Details',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
   }
-
-  Widget _kv(
-    String k,
-    String v, {
-    Color valueColor = Nx.ink,
-    bool bold = false,
-  }) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(k, style: const TextStyle(fontSize: 13.5, color: Nx.muted)),
-      const SizedBox(width: 12),
-      Expanded(
-        child: Text(
-          v,
-          textAlign: TextAlign.right,
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
-            color: valueColor,
-          ),
-        ),
-      ),
-    ],
-  );
 
   Widget _errorView() => SafeArea(
     child: Padding(

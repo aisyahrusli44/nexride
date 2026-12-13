@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/admin_push.dart';
 import '../services/admin_session.dart';
 import '../theme/admin_theme.dart';
 import '../widgets/admin_layout.dart';
@@ -65,6 +66,8 @@ class AccountPage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _profile(context, s),
+                const SizedBox(height: 12),
+                const _PushCard(),
                 const SizedBox(height: 12),
                 const Text(
                   'UPSI NexRide · Admin console v1.0.0',
@@ -171,6 +174,51 @@ class AccountPage extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Browser notifications: shown when they are not on yet.
+class _PushCard extends StatelessWidget {
+  const _PushCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final push = AdminPush.instance;
+    return ListenableBuilder(
+      listenable: push,
+      builder: (context, _) {
+        if (!push.available || push.permission == 'granted') {
+          return const SizedBox.shrink();
+        }
+        final blocked = push.permission == 'denied';
+        return WCard(
+          title: 'Notifications',
+          subtitle: blocked
+              ? 'Blocked in this browser. Allow notifications for '
+                    'nexride-admin.web.app in the site settings (lock icon).'
+              : 'Get SOS alerts and new tasks even when this tab is closed.',
+          child: WButton(
+            'Turn on notifications',
+            icon: Icons.notifications_active_outlined,
+            expand: true,
+            onPressed: blocked
+                ? null
+                : () async {
+                    final ok = await push.turnOn();
+                    if (!context.mounted) return;
+                    if (ok) {
+                      wSuccess(context, 'Notifications turned on.');
+                    } else {
+                      wError(
+                        context,
+                        'Notifications are blocked. Allow them in the browser site settings.',
+                      );
+                    }
+                  },
+          ),
+        );
+      },
     );
   }
 }

@@ -1,127 +1,103 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// One badge level: needs [minTrips] completed trips and an average of
-/// at least [people] in the car (driver included).
+/// One badge level, unlocked at [points] Eco Points in the last 30 days.
 class EcoLevel {
-  const EcoLevel(this.name, this.minTrips, this.people, this.asset);
+  const EcoLevel(this.key, this.name, this.points, this.asset);
+
+  /// 'starter' | 'advocate' | 'champion' (as driver_eco_stats returns it).
+  final String key;
   final String name;
-  final int minTrips;
-  final int people;
+  final int points;
   final String asset;
 }
 
 const List<EcoLevel> kEcoLevels = [
-  EcoLevel('Eco Starter', 3, 2, 'assets/images/eco_starter.png'),
-  EcoLevel('Eco Advocate', 10, 3, 'assets/images/eco_advocate.png'),
-  EcoLevel('Eco Champion', 20, 4, 'assets/images/eco_champion.png'),
+  EcoLevel('starter', 'Eco Starter', 25, 'assets/images/eco_starter.png'),
+  EcoLevel('advocate', 'Eco Advocate', 100, 'assets/images/eco_advocate.png'),
+  EcoLevel('champion', 'Eco Champion', 250, 'assets/images/eco_champion.png'),
 ];
 
-/// Each completed trip scores 1 ÷ people in the car (driver included).
-/// We average all trips: lower = car usually full = more eco.
-/// The level is worked out again after every trip, so it can go up or down.
+/// Index in [kEcoLevels] for a level key, -1 for 'none' / unknown.
+int ecoLevelIndex(String? key) =>
+    kEcoLevels.indexWhere((l) => l.key == key);
+
+/// "168", "24.6" — Eco Points without a needless ".0".
+String ecoPointsText(num v) {
+  final s = v.toStringAsFixed(1);
+  return s.endsWith('.0') ? s.substring(0, s.length - 2) : s;
+}
+
+/// Eco Points = KM × passengers per completed trip. The badge uses the last
+/// 30 days and is worked out live by `driver_eco_stats()` in the database.
 class EcoStats {
-  const EcoStats({required this.trips, required this.scoreSum});
+  const EcoStats({
+    this.points30d = 0,
+    this.levelKey = 'none',
+    this.nextKey,
+    this.pointsToNext = 0,
+    this.expiringPoints = 0,
+    this.expiringInDays,
+    this.levelAfterExpiryKey = 'none',
+    this.lifetimeKm = 0,
+    this.seatsShared = 0,
+  });
 
-  final int trips; // completed trips as driver
-  final double scoreSum; // sum of 1 ÷ people for those trips
+  factory EcoStats.fromRow(Map row) => EcoStats(
+    points30d: (row['points_30d'] as num?)?.toDouble() ?? 0,
+    levelKey: row['level']?.toString() ?? 'none',
+    nextKey: row['next_level']?.toString(),
+    pointsToNext: (row['points_to_next'] as num?)?.toDouble() ?? 0,
+    expiringPoints: (row['expiring_points'] as num?)?.toDouble() ?? 0,
+    expiringInDays: (row['expiring_in_days'] as num?)?.toInt(),
+    levelAfterExpiryKey: row['level_after_expiry']?.toString() ?? 'none',
+    lifetimeKm: (row['lifetime_km_saved'] as num?)?.toDouble() ?? 0,
+    seatsShared: (row['seats_shared'] as num?)?.toInt() ?? 0,
+  );
 
-  /// Average score (1.00 = always alone, 0.25 = usually 4 people). null = no trips.
-  double? get avgScore => trips == 0 ? null : scoreSum / trips;
-
-  /// Average people per trip, e.g. 2.8.
-  double get avgPeople => trips == 0 ? 0 : trips / scoreSum;
-
-  static bool _meets(EcoLevel l, int trips, double sum) =>
-      trips >= l.minTrips && sum / trips <= 1 / l.people + 1e-6;
+  final double points30d;
+  final String levelKey;
+  final String? nextKey;
+  final double pointsToNext;
+  final double expiringPoints;
+  final int? expiringInDays;
+  final String levelAfterExpiryKey;
+  final double lifetimeKm;
+  final int seatsShared;
 
   /// -1 = no badge, 0 = Starter, 1 = Advocate, 2 = Champion.
-  int get level {
-    var l = -1;
-    for (var i = 0; i < kEcoLevels.length; i++) {
-      if (_meets(kEcoLevels[i], trips, scoreSum)) l = i;
-    }
-    return l;
-  }
+  int get level => ecoLevelIndex(levelKey);
 
   EcoLevel? get current => level < 0 ? null : kEcoLevels[level];
-  EcoLevel? get next =>
-      level + 1 < kEcoLevels.length ? kEcoLevels[level + 1] : null;
-
-  /// true if one more solo trip would drop the current badge.
-  bool get atRisk {
-    final c = current;
-    return c != null && !_meets(c, trips + 1, scoreSum + 1);
+  EcoLevel? get next {
+    final i = ecoLevelIndex(nextKey);
+    return i < 0 ? null : kEcoLevels[i];
   }
 
-  /// Trips still needed for the next level (0 if enough).
-  int get tripsLeft {
+  int get levelAfterExpiry => ecoLevelIndex(levelAfterExpiryKey);
+
+  /// true if points expiring in the next 7 days would drop the badge.
+  bool get willDrop => expiringPoints > 0 && levelAfterExpiry < level;
+
+  /// 0..1 towards the next level (1 at Champion).
+  double get progress {
     final n = next;
-    return n == null ? 0 : (n.minTrips - trips).clamp(0, n.minTrips);
+    if (n == null) return 1;
+    return (points30d / n.points).clamp(0.0, 1.0).toDouble();
   }
 
-  /// true if the average is still too low for the next level.
-  bool get needsMorePeople {
-    final n = next;
-    return n != null && avgPeople + 1e-6 < n.people;
-  }
-
-  /// Bar values, 0..1.
-  double get tripProgress {
-    final n = next;
-    return n == null ? 1 : (trips / n.minTrips).clamp(0.0, 1.0).toDouble();
-  }
-
-  double get peopleProgress {
-    final target = (next ?? current)?.people ?? kEcoLevels.first.people;
-    return (avgPeople / target).clamp(0.0, 1.0).toDouble();
-  }
-
-  /// "2.8", "3" — for display.
-  String get peopleText {
-    final s = avgPeople.toStringAsFixed(1);
-    return s.endsWith('.0') ? s.substring(0, s.length - 2) : s;
-  }
-
-  /// Short line on how to reach the next level.
+  /// "82 More Points to Eco Champion." / Champion message.
   String get nextHint {
     final n = next;
     if (n == null) {
-      return 'Keep an average of ${current!.people} people per trip to stay ${current!.name}.';
+      return "You've reached the Highest Level! Keep Sharing to stay here.";
     }
-    final parts = <String>[
-      if (tripsLeft > 0) '$tripsLeft more trip${tripsLeft == 1 ? '' : 's'}',
-      if (needsMorePeople) 'carry more passengers (average ${n.people} people)',
-    ];
-    if (parts.isEmpty) return 'Almost there!';
-    final text = parts.join(', and ');
-    return '${text[0].toUpperCase()}${text.substring(1)} to reach ${n.name}.';
+    return '${ecoPointsText(pointsToNext)} More Points to ${n.name}.';
   }
 }
 
 class EcoService {
   final _supabase = Supabase.instance.client;
-
-  Future<EcoStats> myStats() async {
-    final uid = _supabase.auth.currentUser?.id;
-    if (uid == null) return const EcoStats(trips: 0, scoreSum: 0);
-
-    final rows = await _supabase
-        .from('rides')
-        .select('id, bookings(status)')
-        .eq('driver_id', uid)
-        .eq('status', 'completed');
-
-    var trips = 0;
-    double sum = 0;
-    for (final r in rows as List) {
-      final passengers = ((r['bookings'] as List?) ?? const [])
-          .where((b) => b['status'] == 'accepted')
-          .length;
-      trips++;
-      sum += 1 / (passengers + 1); // + 1 = the driver
-    }
-    return EcoStats(trips: trips, scoreSum: sum);
-  }
 
   // Short cache so a list of rides by the same driver loads their badge once.
   static final Map<String, (DateTime, EcoStats?)> _cache = {};
@@ -130,31 +106,34 @@ class EcoService {
   /// Forget cached badges (e.g. on pull-to-refresh).
   static void clearCache() => _cache.clear();
 
-  /// Badge stats for any driver, via the `get_eco_stats` database function
-  /// (supabase/get_eco_stats.sql). null = could not load: show no badge.
-  Future<EcoStats?> statsFor(String driverId) async {
+  /// My own Eco stats.
+  Future<EcoStats> myStats() async {
+    final uid = _supabase.auth.currentUser?.id;
+    if (uid == null) return const EcoStats();
+    return await statsFor(uid, fresh: true) ?? const EcoStats();
+  }
+
+  /// Eco stats for any driver from `driver_eco_stats()`.
+  /// null = could not load: show no badge.
+  Future<EcoStats?> statsFor(String driverId, {bool fresh = false}) async {
     final hit = _cache[driverId];
-    if (hit != null && DateTime.now().difference(hit.$1) < _cacheFor) {
+    if (!fresh &&
+        hit != null &&
+        DateTime.now().difference(hit.$1) < _cacheFor) {
       return hit.$2;
     }
     EcoStats? stats;
     try {
       final rows = await _supabase.rpc(
-        'get_eco_stats',
-        params: {'p_driver_id': driverId},
+        'driver_eco_stats',
+        params: {'p_driver': driverId},
       );
-      final r = (rows as List).isEmpty ? null : rows.first as Map;
-      stats = EcoStats(
-        trips: (r?['trips'] as num?)?.toInt() ?? 0,
-        scoreSum: (r?['score_sum'] as num?)?.toDouble() ?? 0,
-      );
-    } catch (_) {
-      // Function not installed yet: we can still work out our own badge.
-      if (driverId == _supabase.auth.currentUser?.id) {
-        try {
-          stats = await myStats();
-        } catch (_) {}
-      }
+      final list = rows is List ? rows : [rows];
+      stats = list.isEmpty || list.first is! Map
+          ? const EcoStats()
+          : EcoStats.fromRow(list.first as Map);
+    } catch (e) {
+      debugPrint('driver_eco_stats failed: $e');
     }
     _cache[driverId] = (DateTime.now(), stats);
     return stats;

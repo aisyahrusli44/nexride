@@ -3,6 +3,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/config/google_auth_config.dart';
+import '../../../core/push/push_service.dart';
 
 /// What happened after "Continue with Google".
 enum GoogleSignInOutcome {
@@ -48,6 +49,7 @@ class GoogleAuthService {
 
   /// Signs out of Google and Supabase (used when the account is not allowed).
   Future<void> signOutAll() async {
+    await PushService.instance.unregister();
     try {
       await GoogleSignIn.instance.signOut();
     } catch (_) {}
