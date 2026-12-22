@@ -15,11 +15,19 @@ import '../services/ride_service.dart';
 import '../widgets/location_picker.dart';
 
 class OfferRideScreen extends StatefulWidget {
-  const OfferRideScreen({super.key, this.initialPickupId, this.initialHour});
+  const OfferRideScreen({
+    super.key,
+    this.initialPickupId,
+    this.initialHour,
+    this.initialDestinationId,
+  });
 
   /// Pre-filled pickup place and departure hour (from Smart Demand Alert).
   final String? initialPickupId;
   final int? initialHour;
+
+  /// Pre-filled destination (from the "High Demand Near You" push).
+  final String? initialDestinationId;
 
   @override
   State<OfferRideScreen> createState() => _OfferRideScreenState();
@@ -41,6 +49,10 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
   List<Map<String, dynamic>> _vehicles = [];
   String? _vehicleId;
   bool _isFemale = false;
+  bool _isVerifiedDriver = false;
+
+  /// Only verified Female drivers may offer Women Passengers Only rides.
+  bool get _canOfferWomenOnly => _isFemale && _isVerifiedDriver;
   String _paidBy = 'DuitNow QR · Cash';
 
   Map<String, dynamic>? _pickup;
@@ -87,17 +99,32 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
 
   Future<void> _prefillPickup() async {
     final id = widget.initialPickupId;
-    if (id == null || id.isEmpty) return;
-    try {
-      final row = await _supabase
-          .from('campus_locations')
-          .select()
-          .eq('id', id)
-          .maybeSingle();
-      if (row == null || !mounted || _pickup != null) return;
-      setState(() => _pickup = Map<String, dynamic>.from(row));
-      _calculate();
-    } catch (_) {}
+    if (id != null && id.isNotEmpty) {
+      try {
+        final row = await _supabase
+            .from('campus_locations')
+            .select()
+            .eq('id', id)
+            .maybeSingle();
+        if (row != null && mounted && _pickup == null) {
+          setState(() => _pickup = Map<String, dynamic>.from(row));
+        }
+      } catch (_) {}
+    }
+    final dest = widget.initialDestinationId;
+    if (dest != null && dest.isNotEmpty) {
+      try {
+        final row = await _supabase
+            .from('campus_locations')
+            .select()
+            .eq('id', dest)
+            .maybeSingle();
+        if (row != null && mounted && _destination == null) {
+          setState(() => _destination = Map<String, dynamic>.from(row));
+        }
+      } catch (_) {}
+    }
+    if (mounted && (_pickup != null || _destination != null)) _calculate();
   }
 
   Future<void> _load() async {
@@ -128,7 +155,8 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
             : null;
         _seats = _seats.clamp(1, _capacity);
         _isFemale = profile?['gender'] == 'female';
-        _womenOnly = _isFemale && profile?['offer_women_only'] == true;
+        _isVerifiedDriver = profile?['is_verified_driver'] == true;
+        _womenOnly = _canOfferWomenOnly && profile?['offer_women_only'] == true;
         if (pay != null) {
           final qr = pay['duitnow_qr_path'] != null;
           final cash = pay['accepts_cash'] != false;
@@ -287,7 +315,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
       await _supabase
           .from('rides')
           .update({
-            'women_only': _isFemale && _womenOnly,
+            'women_only': _canOfferWomenOnly && _womenOnly,
             'wait_minutes': _wait,
             'distance_km': _distance?.km,
             'suggested_fare': _suggested,
@@ -298,7 +326,12 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
       nxSuccess(context, 'Ride published! Students can now book it.');
       Navigator.of(context).pop(true);
     } on PostgrestException catch (e) {
-      _showMessage(e.message);
+      debugPrint('Publish ride failed: ${e.message} | ${e.code} | ${e.details}');
+      _showMessage(
+        e.message.contains('Only verified Female drivers')
+            ? 'Only verified Female drivers can offer Women Passengers Only rides.'
+            : 'Could not publish the ride. Please try again.',
+      );
     } catch (e) {
       debugPrint('Publish ride failed: $e');
       _showMessage('Could not publish the ride. Please try again.');
@@ -339,7 +372,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                         _routeCard(),
                         const SizedBox(height: 14),
                         _seatsAndFareCard(),
-                        if (_isFemale) ...[
+                        if (_canOfferWomenOnly) ...[
                           const SizedBox(height: 14),
                           _whoCanBookCard(),
                         ],

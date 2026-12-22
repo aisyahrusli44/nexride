@@ -5,11 +5,12 @@ import '../../../core/theme/nexride_ui.dart';
 import '../../ratings/screens/reviews_screen.dart';
 import '../../ratings/widgets/rating_widgets.dart';
 import '../../sustainability/services/eco_service.dart';
+import '../../../core/utils/text_format.dart';
 
 /// Public driver profile, seen by passengers.
 /// Data comes from get_driver_public_profile(), which never returns phone,
-/// email, licence or verification documents. The plate is only returned
-/// after the driver accepted the viewer's booking.
+/// email, licence or verification documents. The plate is shown before
+/// booking so passengers can check the car (item 44).
 class DriverProfileScreen extends StatefulWidget {
   const DriverProfileScreen({super.key, required this.driverId});
 
@@ -57,7 +58,7 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
       );
       if (!mounted) return;
       setState(() {
-        _p = r is Map ? Map<String, dynamic>.from(r) : null;
+        _p = r is Map ? nxTidyCar(Map<String, dynamic>.from(r)) : null;
         _failed = _p == null;
         _loading = false;
       });
@@ -349,7 +350,7 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
               _row('Model', car.isEmpty ? '-' : car),
               _row(
                 'Plate',
-                plate.isEmpty ? 'Shown after booking is accepted' : plate,
+                plate.isEmpty ? 'Not added yet' : plate,
                 muted: plate.isEmpty,
               ),
               _row(
@@ -455,8 +456,8 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
         // 6. Footer
         const SizedBox(height: 16),
         const Text(
-          'Reviews are anonymous. Phone number and full plate number are '
-          'only shared after the driver accepts your booking.',
+          'Reviews are anonymous. The phone number is only shared after '
+          'the driver accepts your booking.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 11.5, color: Nx.muted, height: 1.5),
         ),

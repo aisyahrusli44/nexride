@@ -1,4 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Bumped after any rating is saved, and when Activity is opened, so My
+/// bookings / My rides re-read their "Rated ★ 5" state straight away.
+final ratingsChanged = ValueNotifier<int>(0);
 
 /// Two-way ratings after a completed ride (within 7 days, anonymous).
 class RatingService {
@@ -54,6 +59,40 @@ class RatingService {
       if (comment != null && comment.trim().isNotEmpty)
         'comment': comment.trim(),
     });
+  }
+
+  /// Stars I gave on each of these rides: ride id → ratee id → stars.
+  Future<Map<String, Map<String, int>>> myRatingsFor(List<String> rideIds) async {
+    final out = <String, Map<String, int>>{};
+    if (rideIds.isEmpty || _supabase.auth.currentUser == null) return out;
+    final rows = await _supabase
+        .from('ratings')
+        .select('ride_id, ratee_id, stars')
+        .eq('rater_id', _me)
+        .inFilter('ride_id', rideIds);
+    for (final r in rows) {
+      out.putIfAbsent(r['ride_id'].toString(), () => {})[r['ratee_id'].toString()] =
+          (r['stars'] as num?)?.toInt() ?? 0;
+    }
+    return out;
+  }
+
+  /// Several ratings in one go (one request: all are saved or none).
+  Future<void> rateMany({
+    required String rideId,
+    required List<({String rateeId, int stars, List<String> tags})> items,
+  }) async {
+    if (items.isEmpty) return;
+    await _supabase.from('ratings').insert([
+      for (final i in items)
+        {
+          'ride_id': rideId,
+          'rater_id': _me,
+          'ratee_id': i.rateeId,
+          'stars': i.stars,
+          'tags': i.tags,
+        },
+    ]);
   }
 
   /// Accepted riders on one of my rides (for "Rate your riders").

@@ -5,9 +5,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/utils/text_format.dart';
 import '../../../core/widgets/nx_snackbar.dart';
-import '../../navigation/screens/main_navigation_screen.dart';
 import '../../safety/emergency_contact.dart';
 import '../widgets/auth_widgets.dart';
+import 'gender_required_screen.dart';
 
 /// First Google sign in: ask for the same details as email sign-up
 /// (full name and phone), then go to Home. The emergency contact step
@@ -70,10 +70,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
           })
           .eq('id', uid);
       if (!mounted) return;
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute<void>(builder: (_) => const MainNavigationScreen()),
-        (route) => false,
-      );
+      await openHomeAfterSignIn(context); // asks for gender first if missing
     } catch (_) {
       if (mounted) {
         nxError(context, 'Could not save your details. Please try again.');

@@ -15,6 +15,12 @@
 -- Only places in the admin Pickup locations list (campus_locations) count.
 --
 -- Admins only (profiles.role = 'admin'). Run once; safe to run again.
+--
+-- Fix (Busy Places "Couldn't load"): place ids are compared and returned as
+-- text, so it works whether campus_locations.id is a uuid or a number
+-- (a uuid return type failed with "structure of query does not match
+-- function result type" when the id is a number). Ends with a schema
+-- reload so the API sees the function at once.
 -- ===========================================================================
 
 -- "5–6 PM", "11 AM–12 PM", "11 PM–12 AM"
@@ -42,7 +48,7 @@ drop function if exists public.admin_busy_places(text);
 
 create or replace function public.admin_busy_places(p_period text default 'today')
 returns table (
-  place_id     uuid,
+  place_id     text,     -- campus_locations.id as text (uuid or number)
   place_name   text,
   area         text,     -- KSAS | KSAJS | Town
   lat          double precision,
@@ -76,18 +82,20 @@ begin
   return query
   with ev as (
     -- Passenger "Request a ride"
-    select q.pickup_location_id as pid, q.created_at as t_at
+    select q.pickup_location_id::text as pid, q.created_at::timestamptz as t_at
     from ride_requests q
     where q.created_at >= v_from
+      and q.pickup_location_id is not null
     union all
     -- Booking requests: one per passenger per ride
     select x.pid, x.t_at
     from (
       select distinct on (b.ride_id, b.passenger_id)
-             r.pickup_location_id as pid, b.created_at as t_at
+             r.pickup_location_id::text as pid, b.created_at::timestamptz as t_at
       from bookings b
       join rides r on r.id = b.ride_id
       where b.created_at >= v_from
+        and r.pickup_location_id is not null
       order by b.ride_id, b.passenger_id, b.created_at
     ) x
   ),
@@ -96,7 +104,7 @@ begin
            extract(isodow from ev.t_at at time zone v_tz)::int as dow,  -- 1 Mon … 7 Sun
            extract(hour   from ev.t_at at time zone v_tz)::int as hr
     from ev
-    join campus_locations c on c.id = ev.pid
+    join campus_locations c on c.id::text = ev.pid
   ),
   tot as (select count(*)::int as n from e),
   per as (
@@ -134,7 +142,7 @@ begin
     group by b.pid
   )
   select
-    c.id,
+    c.id::text,
     c.location_name::text,
     case upper(coalesce(c.campus::text, ''))
       when 'KSAS'  then 'KSAS'
@@ -143,7 +151,7 @@ begin
     end,
     c.latitude::double precision,
     c.longitude::double precision,
-    p.n,
+    p.n::integer,
     case
       when lower(coalesce(p_period, 'today')) not in ('week', 'month')
         then 'Peak ' || nx_hour_range(bh.hr)
@@ -155,9 +163,9 @@ begin
       else 'Peak ' || (array['Mondays','Tuesdays','Wednesdays','Thursdays','Fridays','Saturdays','Sundays'])[bs.dow]
              || ', ' || nx_hour_range(bs.hr)
     end,
-    (select n from tot)
+    (select n from tot)::integer
   from per p
-  join campus_locations c on c.id = p.pid
+  join campus_locations c on c.id::text = p.pid
   left join best_hour bh on bh.pid = p.pid
   left join best_slot bs on bs.pid = p.pid
   left join weekdays w on w.pid = p.pid
@@ -167,6 +175,9 @@ $$;
 
 revoke all on function public.admin_busy_places(text) from public, anon;
 grant execute on function public.admin_busy_places(text) to authenticated;
+
+-- Make the API pick up the new function straight away.
+notify pgrst, 'reload schema';
 
 -- Test (signed in as an admin in the web console, or in the SQL Editor
 -- after `set request.jwt.claims` — easiest is to open the dashboard):

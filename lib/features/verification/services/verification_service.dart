@@ -104,7 +104,11 @@ class VerificationService {
         .order('created_at', ascending: false)
         .limit(1);
     if ((rows as List).isEmpty) return null;
-    return Map<String, dynamic>.from(rows.first);
+    final row = Map<String, dynamic>.from(rows.first);
+    if (row['vehicles'] is Map) {
+      row['vehicles'] = nxTidyCar(Map<String, dynamic>.from(row['vehicles'] as Map));
+    }
+    return row;
   }
 
   Future<bool> isVerifiedDriver() async {
@@ -159,8 +163,8 @@ class VerificationService {
 
     // Reuse my vehicle with the same plate, or add a new one.
     final plate = nxPlate(d.plate);
-    final model = nxTitleCase(d.model);
-    final colour = nxTitleCase(d.colour);
+    final model = nxCar(d.model);
+    final colour = nxCar(d.colour);
     String vehicleId;
     // Compare plates in the same format, so "DDF6444" saved from My Vehicles
     // still matches "DDF 6444" typed here.

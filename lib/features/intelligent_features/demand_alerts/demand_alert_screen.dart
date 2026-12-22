@@ -19,7 +19,10 @@ class DemandAlertScreen extends StatefulWidget {
 
 class _DemandAlertScreenState extends State<DemandAlertScreen> {
   static const _hiFg = Nx.red;
-  static const _modFg = Nx.orange;
+  // Moderate = yellow: chip text on soft yellow, bars in bright yellow.
+  static const _modFg = Color(0xFFA16207);
+  static const _modBg = Color(0xFFFEF6E0);
+  static const _modBar = Color(0xFFEAB308);
   static const _lowFg = Nx.green;
 
   final _service = DemandAlertService();
@@ -85,7 +88,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
 
   (String, Color, Color) _levelLook(int level) => switch (level) {
     3 => ('High', _hiFg, Nx.redSoft),
-    2 => ('Moderate', _modFg, Nx.orangeSoft),
+    2 => ('Moderate', _modFg, _modBg),
     _ => ('Low', _lowFg, Nx.greenSoft),
   };
 
@@ -398,7 +401,11 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
 
   Widget _placeCard(DemandSlot d) {
     final (label, fg, bg) = _levelLook(d.level);
-    final pinBg = d.level == 1 ? Nx.greenSoft : Nx.orangeSoft;
+    final pinBg = switch (d.level) {
+      1 => Nx.greenSoft,
+      2 => _modBg,
+      _ => Nx.orangeSoft,
+    };
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: Nx.cardBox(),
@@ -718,7 +725,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
             children: [
               _legend(_hiFg, 'High'),
               const SizedBox(width: 12),
-              _legend(_modFg, 'Moderate'),
+              _legend(_modBar, 'Moderate'),
               const SizedBox(width: 12),
               _legend(_lowFg, 'Low'),
             ],
@@ -739,7 +746,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
   Widget _chartBar(DemandSlot s, int most) {
     final (color, opacity) = switch (s.level) {
       3 => (_hiFg, 1.0),
-      2 => (_modFg, 1.0),
+      2 => (_modBar, 1.0),
       1 => (_lowFg, 0.6),
       _ => (Nx.border, 1.0),
     };
@@ -917,7 +924,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
           children: [
             NxPill('High', color: _hiFg, background: Nx.redSoft),
             Text('6 or more', style: TextStyle(fontSize: 12, color: Nx.subtle)),
-            NxPill('Moderate', color: _modFg, background: Nx.orangeSoft),
+            NxPill('Moderate', color: _modFg, background: _modBg),
             Text('3–5', style: TextStyle(fontSize: 12, color: Nx.subtle)),
             NxPill('Low', color: _lowFg, background: Nx.greenSoft),
             Text('1–2', style: TextStyle(fontSize: 12, color: Nx.subtle)),

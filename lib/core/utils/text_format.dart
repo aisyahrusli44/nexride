@@ -24,3 +24,33 @@ String nxSentence(String text) {
   if (t.isEmpty) return t;
   return t[0].toUpperCase() + t.substring(1);
 }
+
+/// Car brand / model / colour: every letters-only word gets a capital first
+/// letter and the rest small; words with a number or a dash stay capitals.
+/// "PERODUA MYVI" → "Perodua Myvi", "silver" → "Silver", "mazda cx-5" →
+/// "Mazda CX-5", "proton x70" → "Proton X70".
+String nxCar(String? text) {
+  final t = nxSpaces(text ?? '');
+  if (t.isEmpty) return t;
+  return t.split(' ').map((w) {
+    if (RegExp(r'[0-9-]').hasMatch(w)) return w.toUpperCase();
+    return w[0].toUpperCase() + w.substring(1).toLowerCase();
+  }).join(' ');
+}
+
+/// Tidies the car fields of a row in place (whichever keys it has):
+/// model / colour with [nxCar], plate with [nxPlate]. Returns the same map.
+Map<String, dynamic> nxTidyCar(Map<String, dynamic> row) {
+  for (final k in const [
+    'vehicle_model', 'color', 'colour', 'vehicle_color', 'car_model',
+    'car_color', 'brand', 'model',
+  ]) {
+    final v = row[k];
+    if (v is String && v.trim().isNotEmpty) row[k] = nxCar(v);
+  }
+  for (final k in const ['registration_number', 'plate']) {
+    final v = row[k];
+    if (v is String && v.trim().isNotEmpty) row[k] = nxPlate(v);
+  }
+  return row;
+}

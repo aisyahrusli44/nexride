@@ -82,6 +82,7 @@ class _RateDriverScreenState extends State<RateDriverScreen> {
         comment: _comment.text,
       );
       if (mounted) setState(() => _done = true);
+      ratingsChanged.value++; // Activity shows "Rated" straight away
       _toast('Rating sent successfully.', success: true);
     } on PostgrestException catch (e) {
       debugPrint('Rate driver failed: ${e.message}');

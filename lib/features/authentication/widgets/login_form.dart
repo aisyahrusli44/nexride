@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:nexride/features/admin/screens/admin_shell.dart';
-import 'package:nexride/features/navigation/screens/main_navigation_screen.dart';
 
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_snackbar.dart';
 import '../screens/complete_profile_screen.dart';
 import '../screens/forgot_password_screen.dart';
+import '../screens/gender_required_screen.dart';
 import '../services/google_auth_service.dart';
 import '../services/remember_me.dart';
 import 'auth_widgets.dart';
@@ -105,10 +104,10 @@ class _LoginFormState extends State<LoginForm> {
           .maybeSingle();
       final isAdmin = profile?['role'] == 'admin';
 
-      // Admin sign in is only for admin accounts.
-      if (widget.adminMode && !isAdmin) {
+      // Admins use the website only, never the app.
+      if (isAdmin) {
         await supabase.auth.signOut();
-        _toast('This account is not an admin. Please use the student sign in.');
+        _toast('Admins use nexride-admin.web.app');
         return;
       }
 
@@ -133,13 +132,7 @@ class _LoginFormState extends State<LoginForm> {
 
       await RememberMe.save(remember: _remember, email: _emailController.text);
       if (!mounted) return;
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              isAdmin ? const AdminShell() : const MainNavigationScreen(),
-        ),
-        (route) => false,
-      );
+      await openHomeAfterSignIn(context); // asks for gender first if missing
     } on AuthException catch (e) {
       _toast(_friendly(e));
     } catch (_) {
@@ -162,14 +155,14 @@ class _LoginFormState extends State<LoginForm> {
         email: Supabase.instance.client.auth.currentUser?.email,
       );
       if (!mounted) return;
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute<void>(
-          builder: (_) => outcome == GoogleSignInOutcome.completeProfile
-              ? const CompleteProfileScreen()
-              : const MainNavigationScreen(),
-        ),
-        (route) => false,
-      );
+      if (outcome == GoogleSignInOutcome.completeProfile) {
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute<void>(builder: (_) => const CompleteProfileScreen()),
+          (route) => false,
+        );
+      } else {
+        await openHomeAfterSignIn(context); // asks for gender first if missing
+      }
     } on GoogleSignInFailure catch (e) {
       if (mounted) nxError(context, e.message);
     } catch (e) {

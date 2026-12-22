@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/utils/text_format.dart';
 
 /// Passenger side of live tracking, plus SOS.
 class TrackingService {
@@ -16,7 +17,7 @@ class TrackingService {
       'track_info',
       params: {'p_booking_id': bookingId},
     );
-    return r == null ? {} : Map<String, dynamic>.from(r as Map);
+    return r == null ? {} : nxTidyCar(Map<String, dynamic>.from(r as Map));
   }
 
   /// Pickup + destination places of a ride (ids and pins), for the route line.

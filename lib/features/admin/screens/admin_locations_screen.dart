@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/theme/nexride_ui.dart';
+import '../../../core/utils/place_search.dart';
 import '../../../core/utils/text_format.dart';
 import '../../../core/widgets/nx_icons.dart';
 import '../../../core/widgets/nx_snackbar.dart';
@@ -124,12 +125,7 @@ class _AdminLocationsScreenState extends State<AdminLocationsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final q = _q.trim().toLowerCase();
-    bool match(Map<String, dynamic> l) =>
-        q.isEmpty ||
-        '${l['location_name']} ${l['location_code'] ?? ''}'
-            .toLowerCase()
-            .contains(q);
+    bool match(Map<String, dynamic> l) => placeMatches(l, _q);
 
     final groups = [
       for (final a in _areas)
@@ -214,7 +210,7 @@ class _AdminLocationsScreenState extends State<AdminLocationsScreen> {
                         padding: const EdgeInsets.all(18),
                         decoration: Nx.cardBox(),
                         child: Text(
-                          q.isEmpty
+                          _q.trim().isEmpty
                               ? 'No places here yet.'
                               : 'No places found.',
                           textAlign: TextAlign.center,

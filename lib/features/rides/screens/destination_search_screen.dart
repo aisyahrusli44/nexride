@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/utils/place_search.dart';
 import '../../../core/widgets/women_only_icon.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
@@ -272,16 +273,9 @@ class _DestinationSearchScreenState extends State<DestinationSearchScreen> {
       textEditingController: _textController,
       displayStringForOption: (l) => l['location_name']?.toString() ?? '',
       optionsBuilder: (value) {
-        final q = value.text.trim().toLowerCase();
+        final q = value.text.trim();
         if (q.isEmpty) return _places.take(30);
-        return _places
-            .where(
-              (l) =>
-                  '${l['location_name']} ${l['location_code'] ?? ''} ${l['aliases'] ?? ''} ${kAreaShort[l['campus']] ?? ''}'
-                      .toLowerCase()
-                      .contains(q),
-            )
-            .take(30);
+        return _places.where((l) => placeMatches(l, q)).take(30);
       },
       onSelected: (l) {
         FocusScope.of(context).unfocus();
@@ -345,29 +339,40 @@ class _DestinationSearchScreenState extends State<DestinationSearchScreen> {
                 maxWidth: MediaQuery.of(context).size.width - 44,
               ),
               child: ListView.separated(
-                padding: const EdgeInsets.symmetric(vertical: 6),
+                padding: const EdgeInsets.all(8),
                 shrinkWrap: true,
                 itemCount: list.length,
-                separatorBuilder: (_, _) =>
-                    const Divider(height: 1, color: Nx.line),
+                separatorBuilder: (_, _) => const SizedBox(height: 6),
                 itemBuilder: (_, i) {
                   final l = list[i];
-                  return ListTile(
-                    dense: true,
-                    leading: const Nx3d(NxIcons.pin, size: 20),
-                    title: Text(
-                      l['location_name']?.toString() ?? '',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: Nx.ink,
+                  // Each place in its own box so the list is easy to read.
+                  return Material(
+                    color: Colors.white,
+                    clipBehavior: Clip.antiAlias,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: const BorderSide(
+                        color: Color(0xFFC4C4CC),
+                        width: 1.5,
                       ),
                     ),
-                    subtitle: Text(
-                      kAreaNames[l['campus']] ?? '',
-                      style: const TextStyle(fontSize: 12, color: Nx.muted),
+                    child: ListTile(
+                      dense: true,
+                      leading: const Nx3d(NxIcons.pin, size: 20),
+                      title: Text(
+                        l['location_name']?.toString() ?? '',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: Nx.ink,
+                        ),
+                      ),
+                      subtitle: Text(
+                        kAreaNames[l['campus']] ?? '',
+                        style: const TextStyle(fontSize: 12, color: Nx.muted),
+                      ),
+                      onTap: () => onSelected(l),
                     ),
-                    onTap: () => onSelected(l),
                   );
                 },
               ),
@@ -669,14 +674,21 @@ class _DestinationRideCard extends StatelessWidget {
                           Row(
                             children: [
                               Flexible(
-                                child: Text(
-                                  name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: Nx.ink,
+                                child: GestureDetector(
+                                  // Name opens the driver's profile (rest of the card: ride details).
+                                  onTap: () => openDriverProfile(
+                                    context,
+                                    ride['driver_id']?.toString(),
+                                  ),
+                                  child: Text(
+                                    name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: Nx.ink,
+                                    ),
                                   ),
                                 ),
                               ),

@@ -440,3 +440,41 @@ class ActivityNowCard extends StatelessWidget {
     );
   }
 }
+
+/// "Rated ★ 5" in place of the Rate button once a rating is saved.
+class RatedLine extends StatelessWidget {
+  const RatedLine({super.key, required this.stars});
+
+  /// Stars given (an average when several people were rated).
+  final num stars;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = stars % 1 == 0 ? stars.toInt().toString() : stars.toStringAsFixed(1);
+    return Container(
+      height: 44,
+      decoration: BoxDecoration(
+        color: Nx.greenSoft,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      alignment: Alignment.center,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.check_circle_rounded, size: 17, color: Nx.green),
+          const SizedBox(width: 6),
+          const Text(
+            'Rated ',
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Nx.green),
+          ),
+          const Icon(Icons.star_rounded, size: 17, color: Color(0xFFF59E0B)),
+          const SizedBox(width: 2),
+          Text(
+            text,
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Nx.green),
+          ),
+        ],
+      ),
+    );
+  }
+}

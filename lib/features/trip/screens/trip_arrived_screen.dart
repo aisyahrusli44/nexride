@@ -104,6 +104,7 @@ class _TripArrivedScreenState extends State<TripArrivedScreen> {
       );
       if (!mounted) return;
       setState(() => _rated = true);
+      ratingsChanged.value++; // Activity shows "Rated" straight away
       nxSuccess(context, 'Rating sent successfully.');
     } catch (e) {
       debugPrint('Rate driver: $e');

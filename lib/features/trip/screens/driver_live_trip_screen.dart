@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/config/maps_config.dart';
@@ -293,12 +292,8 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
         final p = _sharer.lastPosition.value;
         if (p != null) _maybeEta(p);
       }
-    } on PostgrestException catch (e) {
-      debugPrint('set_trip_status: ${e.message}');
-      if (mounted) nxError(context, e.message.isEmpty ? 'Could not update the trip. Please try again.' : e.message);
     } catch (e) {
-      debugPrint('set_trip_status: $e');
-      if (mounted) nxError(context, 'Could not update the trip. Please try again.');
+      if (mounted) nxError(context, tripErrorText(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

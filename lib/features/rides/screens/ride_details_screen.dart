@@ -122,6 +122,20 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
       _showMessage('Booking for this ride has closed.', error: true);
       return;
     }
+    if (_ride['women_only'] == true) {
+      // The database checks this too; this just answers straight away.
+      try {
+        final me = await _supabase
+            .from('profiles')
+            .select('gender')
+            .eq('id', user.id)
+            .maybeSingle();
+        if (me?['gender'] != 'female') {
+          _showMessage('This ride is for Female passengers only.', error: true);
+          return;
+        }
+      } catch (_) {}
+    }
     final seats = (_ride['available_seats'] as num?)?.toInt() ?? 0;
     if (seats <= 0) {
       _showMessage('There are no seats left on this ride.', error: true);
@@ -160,7 +174,9 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
     } on PostgrestException catch (e) {
       debugPrint('Book ride failed: ${e.message}');
       _showMessage(
-        'Could not send your booking. Please try again.',
+        e.message.contains('Female passengers only')
+            ? 'This ride is for Female passengers only.'
+            : 'Could not send your booking. Please try again.',
         error: true,
       );
     } finally {
@@ -434,7 +450,7 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
                             _ride['driver_id']?.toString(),
                           ),
                           child: const Text(
-                            'View profile',
+                            'View Profile',
                             style: TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w700,

@@ -336,9 +336,9 @@ class _RidePreferencesScreenState extends State<RidePreferencesScreen> {
         const Text.rich(
           TextSpan(
             children: [
-              TextSpan(text: 'Your gender '),
+              TextSpan(text: 'Your Gender '),
               TextSpan(
-                text: '(optional)',
+                text: '(Required)',
                 style: TextStyle(fontWeight: FontWeight.w500, color: Nx.muted),
               ),
             ],

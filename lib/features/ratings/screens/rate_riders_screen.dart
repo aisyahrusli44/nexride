@@ -76,6 +76,7 @@ class _RateRidersScreenState extends State<RateRidersScreen> {
         );
       }
       if (mounted) setState(() => _done = true);
+      ratingsChanged.value++; // Activity shows "Rated" straight away
       _toast('Ratings sent successfully.', success: true);
     } on PostgrestException catch (e) {
       debugPrint('Rate passengers failed: ${e.message}');

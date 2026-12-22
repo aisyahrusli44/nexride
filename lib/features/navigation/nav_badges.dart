@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/push/push_service.dart';
 
 /// Live counts for the bottom nav:
 /// - [messages]: unread chat messages in all conversations.
@@ -36,7 +37,10 @@ class NavBadges {
               event: PostgresChangeEvent.all,
               schema: 'public',
               table: 'messages',
-              callback: (_) => refreshMessages(),
+              callback: (p) {
+                refreshMessages();
+                _alertMessage(p, uid);
+              },
             )
             .subscribe(),
       );
@@ -52,11 +56,54 @@ class NavBadges {
                 column: 'user_id',
                 value: uid,
               ),
-              callback: (_) => refreshBookingUpdates(),
+              callback: (p) {
+                refreshBookingUpdates();
+                _alertNotification(p);
+              },
             )
             .subscribe(),
       );
     } catch (_) {}
+  }
+
+  /// New chat message from someone else → sound + banner (not when that
+  /// chat is open, never for my own messages).
+  void _alertMessage(PostgresChangePayload p, String me) {
+    if (p.eventType != PostgresChangeEvent.insert) return;
+    final m = p.newRecord;
+    if (m['sender_id']?.toString() == me) return;
+    final chat = m['booking_id']?.toString();
+    if (chat != null && chat == PushService.instance.openChatId) return;
+    PushService.instance.alertInApp({
+      'title': 'New message',
+      'body': m['content']?.toString() ?? '',
+      'type': 'message',
+      'route': 'chat',
+      'id': chat ?? '',
+    }, category: 'messages');
+  }
+
+  /// New notification for me (booking accepted / declined, trip status,
+  /// announcement…) → sound + banner.
+  void _alertNotification(PostgresChangePayload p) {
+    if (p.eventType != PostgresChangeEvent.insert) return;
+    final n = p.newRecord;
+    final type = n['type']?.toString().toLowerCase() ?? '';
+    final category = type.contains('reminder')
+        ? 'reminders'
+        : (type.contains('booking') ||
+              type.contains('payment') ||
+              type.startsWith('trip') ||
+              type.contains('ride'))
+        ? 'booking'
+        : 'general';
+    PushService.instance.alertInApp({
+      'title': n['title']?.toString() ?? 'NexRide',
+      'body': n['message']?.toString() ?? '',
+      'type': type,
+      'route': 'notifications',
+      'id': n['id']?.toString() ?? '',
+    }, category: category);
   }
 
   void stop() {

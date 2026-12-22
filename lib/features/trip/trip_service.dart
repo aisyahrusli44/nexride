@@ -5,6 +5,29 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../bookings/services/booking_service.dart';
 import '../tracking/services/tracking_service.dart';
+import '../../core/utils/text_format.dart';
+
+/// Short red text for a failed trip step. Messages the database marks as
+/// meant for users (HINT 'nexride_user', e.g. "You can start this trip from
+/// 7:00 AM (30 min before departure).") are shown as they are; anything else
+/// becomes [fallback]. The full error is always printed to the console.
+String tripErrorText(
+  Object e, {
+  String fallback = 'Could not update the trip. Please try again.',
+}) {
+  if (e is PostgrestException) {
+    debugPrint(
+      'Trip error: message=${e.message} | code=${e.code} | '
+      'details=${e.details} | hint=${e.hint}',
+    );
+    if (e.hint == 'nexride_user' && e.message.trim().isNotEmpty) {
+      return e.message;
+    }
+    return fallback;
+  }
+  debugPrint('Trip error: $e');
+  return fallback;
+}
 
 /// Trip steps, in order (rides.trip_status).
 enum TripStage {
@@ -107,7 +130,7 @@ class TripService {
         'get_driver_public_profile',
         params: {'p_driver_id': driverId},
       );
-      return r is Map ? Map<String, dynamic>.from(r) : null;
+      return r is Map ? nxTidyCar(Map<String, dynamic>.from(r)) : null;
     } catch (e) {
       debugPrint('Driver profile: $e');
       return null;

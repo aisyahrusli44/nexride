@@ -153,8 +153,8 @@ function message(token: string, platform: string, p: Input) {
       },
     };
   }
-  // Android: data only. The app shows it itself, so it has the full-colour
-  // launcher icon as the large icon and opens the right screen on tap.
+  // Android: data only. The app shows it itself (white NexRide small icon,
+  // #1E1033 colour, no large icon) and opens the right screen on tap.
   return {
     token,
     data,

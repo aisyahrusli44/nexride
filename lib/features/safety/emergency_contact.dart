@@ -9,6 +9,7 @@ import '../../core/theme/nexride_ui.dart';
 import '../../core/widgets/nx_snackbar.dart';
 import '../authentication/screens/login_screen.dart';
 import '../tracking/services/tracking_service.dart';
+import '../../core/utils/text_format.dart';
 
 // ===========================================================================
 // Emergency contact: saved number, check, phone format
@@ -537,8 +538,8 @@ class _SosSheetState extends State<_SosSheet> {
                 .maybeSingle();
             if (v != null) {
               lines.add(
-                'Car: ${[v['color'], v['vehicle_model']].whereType<Object>().join(' ')}'
-                ' (${v['registration_number'] ?? '-'})',
+                'Car: ${[v['color'], v['vehicle_model']].whereType<Object>().map((e) => nxCar(e.toString())).join(' ')}'
+                ' (${v['registration_number'] == null ? '-' : nxPlate(v['registration_number'].toString())})',
               );
             }
           }

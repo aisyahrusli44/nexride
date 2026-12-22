@@ -33,10 +33,24 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   String? _errorMessage;
   final Set<String> _processing = {};
 
+  /// Stars I gave: ride id → ratee id → stars.
+  Map<String, Map<String, int>> _myRatings = {};
+
   @override
   void initState() {
     super.initState();
     _loadBookings();
+    ratingsChanged.addListener(_onRatingsChanged);
+  }
+
+  void _onRatingsChanged() {
+    if (mounted) _loadBookings();
+  }
+
+  @override
+  void dispose() {
+    ratingsChanged.removeListener(_onRatingsChanged);
+    super.dispose();
   }
 
   Future<void> _loadBookings() async {
@@ -48,9 +62,19 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     }
     try {
       final bookings = await _bookingService.getMyBookings();
+      var mine = _myRatings;
+      try {
+        mine = await RatingService().myRatingsFor([
+          for (final b in bookings)
+            if (b['ride_id'] != null) b['ride_id'].toString(),
+        ]);
+      } catch (e) {
+        debugPrint('My ratings: $e');
+      }
       if (!mounted) return;
       setState(() {
         _bookings = bookings;
+        _myRatings = mine;
         _isLoading = false;
       });
     } catch (error) {
@@ -63,6 +87,14 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   }
 
   // ------------------------------------------------------------ helpers
+
+  /// Stars I gave the driver of this booking's ride, or null if not rated.
+  int? _driverStars(Map<String, dynamic> b) {
+    final rideId = b['ride_id']?.toString();
+    final driver = (b['driver_id'] ?? _ride(b)['driver_id'])?.toString();
+    if (rideId == null || driver == null) return null;
+    return _myRatings[rideId]?[driver];
+  }
 
   Map<String, dynamic> _ride(Map<String, dynamic> b) => b['ride_details'] is Map
       ? Map<String, dynamic>.from(b['ride_details'] as Map)
@@ -549,7 +581,10 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
             ),
           ],
         ],
-        if (status == 'accepted' &&
+        if (_driverStars(booking) case final given?) ...[
+          const SizedBox(height: 10),
+          RatedLine(stars: given),
+        ] else if (status == 'accepted' &&
             completed &&
             RatingService.withinRatingWindow(ride)) ...[
           const SizedBox(height: 10),

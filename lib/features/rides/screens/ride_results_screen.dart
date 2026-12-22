@@ -556,14 +556,21 @@ class _RideCard extends StatelessWidget {
                               Row(
                                 children: [
                                   Flexible(
-                                    child: Text(
-                                      name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w700,
-                                        color: Nx.ink,
+                                    child: GestureDetector(
+                                      // Name opens the driver's profile (rest of the card: ride details).
+                                      onTap: () => openDriverProfile(
+                                        context,
+                                        ride['driver_id']?.toString(),
+                                      ),
+                                      child: Text(
+                                        name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color: Nx.ink,
+                                        ),
                                       ),
                                     ),
                                   ),

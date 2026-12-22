@@ -8,6 +8,12 @@ class CampusLocationService {
 
   static const List<String> _validCampuses = ['KSAJS', 'KSAS', 'OTHER'];
 
+  /// KSAS / KSAJS, anything else = OTHER (around Tanjong Malim).
+  static String _areaOf(Object? campus) {
+    final v = (campus ?? '').toString().trim().toUpperCase();
+    return (v == 'KSAS' || v == 'KSAJS') ? v : 'OTHER';
+  }
+
   String _normaliseCampus(String campus) {
     final value = campus.trim().toUpperCase();
 
@@ -67,29 +73,31 @@ class CampusLocationService {
   }) async {
     final selectedCampus = _normaliseCampus(campus);
 
-    try {
-      final response = await _supabase
-          .from('campus_locations')
-          .select('id, campus, location_name, location_code, aliases')
-          .eq('campus', selectedCampus)
-          .order('location_name');
-
-      return List<Map<String, dynamic>>.from(response);
-    } catch (e) {
-      throw Exception('Failed to retrieve campus locations: $e');
-    }
+    final all = await getAllCampusLocations();
+    return all.where((l) => l['campus'] == selectedCampus).toList();
   }
 
   /// Get all locations (KSAS, KSAJS and around Tanjong Malim).
+  ///
+  /// Every place is returned, with its area tidied the same way the admin
+  /// Locations page shows it ("ksas " → KSAS, anything else → OTHER), so a
+  /// place the admin can see is never missing from the app.
   Future<List<Map<String, dynamic>>> getAllCampusLocations() async {
     try {
       final response = await _supabase
           .from('campus_locations')
           .select('id, campus, location_name, location_code, aliases')
-          .inFilter('campus', _validCampuses)
           .order('location_name');
 
-      return List<Map<String, dynamic>>.from(response);
+      return [
+        for (final row in List<Map<String, dynamic>>.from(response))
+          {
+            ...row,
+            'campus': _areaOf(row['campus']),
+            'location_name':
+                (row['location_name'] ?? '').toString().trim().replaceAll(RegExp(r'\s+'), ' '),
+          },
+      ];
     } catch (e) {
       throw Exception('Failed to retrieve all campus locations: $e');
     }

@@ -351,7 +351,7 @@ class AuthFrame extends StatelessWidget {
             _Chip(Icons.flag_outlined, 'Reports & SOS', Color(0xFFEF4444)),
             _Chip(
               Icons.location_on_outlined,
-              'Pickup places',
+              'Locations',
               Color(0xFF14B8A6),
             ),
           ],

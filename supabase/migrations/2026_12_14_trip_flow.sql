@@ -18,6 +18,42 @@
 
 
 -- ===========================================================================
+-- 0. Check the earlier scripts were run (stops here with a clear message
+--    instead of failing halfway).
+-- ===========================================================================
+do $$
+declare
+  f text;
+  v_missing text[] := '{}';
+begin
+  foreach f in array array['nx_is_driver_of', 'nx_notify', 'nx_push', 'nx_first_name',
+                           'nx_ride_route', 'start_ride', 'complete_ride']
+  loop
+    if not exists (
+      select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.proname = f
+    ) then
+      v_missing := v_missing || f;
+    end if;
+  end loop;
+
+  if not exists (
+    select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname in ('expire_stale_items', 'nx_expire_stale_base')
+  ) then
+    v_missing := v_missing || 'expire_stale_items'::text;
+  end if;
+
+  if array_length(v_missing, 1) > 0 then
+    raise exception 'Run the earlier NexRide SQL first. Missing: %', array_to_string(v_missing, ', ')
+      using hint = 'nx_is_driver_of: 2026_12_11_fixes.sql · nx_notify + expire_stale_items: '
+                || '2026_12_12_b_expire_job.sql · nx_push, nx_first_name, nx_ride_route: '
+                || '2026_12_13_b_push_notifications.sql';
+  end if;
+end $$;
+
+
+-- ===========================================================================
 -- 1. rides: trip_status + timestamps
 -- ===========================================================================
 alter table public.rides
@@ -244,13 +280,22 @@ begin
     select id, passenger_id from bookings
     where ride_id = p_ride and status in ('accepted', 'completed')
   loop
-    perform nx_notify(b.passenger_id, v_title, v_body, 'trip_' || p_status, b.id);
-    perform nx_push(
-      array[b.passenger_id], v_title, v_body,
-      'trip_' || p_status, 'booking',
-      case when p_status = 'completed' then 'arrived' else 'track' end,
-      b.id::text, false, 'android'
-    );
+    -- A failed bell or push never stops the trip step.
+    begin
+      perform nx_notify(b.passenger_id, v_title, v_body, 'trip_' || p_status, b.id);
+    exception when others then
+      raise warning 'set_trip_status notify failed: %', sqlerrm;
+    end;
+    begin
+      perform nx_push(
+        array[b.passenger_id], v_title, v_body,
+        'trip_' || p_status, 'booking',
+        case when p_status = 'completed' then 'arrived' else 'track' end,
+        b.id::text, false, 'android'
+      );
+    exception when others then
+      raise warning 'set_trip_status push failed: %', sqlerrm;
+    end;
   end loop;
 
   return jsonb_build_object('trip_status', p_status, 'changed', true);
@@ -358,3 +403,10 @@ revoke all on function public.nx_expire_stale_base() from public, anon, authenti
 --
 -- Cron still calls the same function (should list trip_locations_deleted):
 --   select public.expire_stale_items();
+
+
+-- ===========================================================================
+-- 8. Access + make the API see the new functions straight away
+-- ===========================================================================
+grant execute on function public.set_trip_status(uuid, text) to authenticated;
+notify pgrst, 'reload schema';

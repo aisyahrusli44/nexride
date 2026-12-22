@@ -19,7 +19,7 @@ const kPushChannel = AndroidNotificationChannel(
   importance: Importance.high,
 );
 
-const _accent = Color(0xFF6B2D6F);
+const _accent = Color(0xFF1E1033);
 const _kTokenKey = 'push_token';
 
 final _local = FlutterLocalNotificationsPlugin();
@@ -61,7 +61,6 @@ Future<void> _showLocal(Map<String, dynamic> data) async {
         importance: Importance.high,
         priority: urgent ? Priority.max : Priority.high,
         icon: 'ic_stat_nexride',
-        largeIcon: const DrawableResourceAndroidBitmap('ic_launcher_large'),
         color: _accent,
         styleInformation: BigTextStyleInformation(body),
         category: urgent
@@ -98,6 +97,69 @@ class PushService {
 
   /// In-app banner for a push that arrives while the app is open.
   void Function(Map<String, dynamic> data)? onForeground;
+
+  // ------------------------------------------------------ in-app sound
+
+  /// Recently alerted (title|body → when), so a realtime event and the push
+  /// for the same thing ring only once.
+  final Map<String, DateTime> _recent = {};
+  DateTime? _lastAlert;
+
+  Map<String, dynamic>? _prefs;
+  DateTime? _prefsAt;
+
+  /// Switch for a category in Profile → Notifications (no row = all on).
+  Future<bool> _allowed(String? category) async {
+    const col = {
+      'booking': 'booking_updates',
+      'messages': 'new_messages',
+      'reminders': 'ride_reminders',
+    };
+    final c = col[category];
+    if (c == null) return true; // safety / general: always
+    final uid = _db.auth.currentUser?.id;
+    if (uid == null) return false;
+    if (_prefsAt == null ||
+        DateTime.now().difference(_prefsAt!) > const Duration(minutes: 1)) {
+      try {
+        _prefs = await _db
+            .from('notification_prefs')
+            .select()
+            .eq('user_id', uid)
+            .maybeSingle();
+      } catch (_) {}
+      _prefsAt = DateTime.now();
+    }
+    return _prefs?[c] != false;
+  }
+
+  /// Sound + heads-up banner while the app is open (Android), for a push or
+  /// a realtime event. Skips duplicates and switched-off categories.
+  Future<void> alertInApp(Map<String, dynamic> data, {String? category}) async {
+    if (kIsWeb) return;
+    final title = data['title']?.toString().trim() ?? '';
+    final body = data['body']?.toString().trim() ?? '';
+    if (title.isEmpty && body.isEmpty) return;
+    final now = DateTime.now();
+    final key = '${title.toLowerCase()}|${body.toLowerCase()}';
+    _recent.removeWhere((_, t) => now.difference(t) > const Duration(seconds: 30));
+    if (_recent.containsKey(key)) return;
+    // One event often arrives twice within a moment (realtime + push).
+    if (_lastAlert != null &&
+        now.difference(_lastAlert!) < const Duration(seconds: 3)) {
+      _recent[key] = now;
+      return;
+    }
+    if (!await _allowed(category ?? data['category']?.toString())) return;
+    _recent[key] = now;
+    _lastAlert = now;
+    try {
+      if (!_localReady) await _initLocal(onTap: (r) => _tapped(r.payload));
+      await _showLocal(data);
+    } catch (e) {
+      debugPrint('In-app alert: $e');
+    }
+  }
 
   /// A tap that arrived before the app could open screens (cold start).
   Map<String, dynamic>? _pending;
@@ -170,6 +232,8 @@ class PushService {
       _showLocal(data); // SOS always shows as a notification
       return;
     }
+    // Sound + heads-up banner, then the in-app popup as before.
+    alertInApp(data);
     onForeground?.call(data);
   }
 

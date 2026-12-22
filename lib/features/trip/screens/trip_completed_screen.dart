@@ -126,26 +126,38 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
     );
   }
 
-  Future<void> _rate(Map<String, dynamic> p) async {
-    final uid = p['passenger_id'].toString();
-    final stars = _stars[uid] ?? 0;
-    if (stars == 0) return;
-    setState(() => _busy.add('rate$uid'));
+  List<String> get _toRate => [
+    for (final p in _people)
+      if (!_rated.contains(p['passenger_id'].toString()))
+        p['passenger_id'].toString(),
+  ];
+
+  /// One "Submit Rating" for every passenger not rated yet.
+  Future<void> _submitRatings() async {
+    final ids = _toRate;
+    if (ids.isEmpty || _busy.contains('rate')) return;
+    if (ids.any((id) => (_stars[id] ?? 0) == 0)) {
+      nxError(context, 'Please give every Passenger a star rating.');
+      return;
+    }
+    setState(() => _busy.add('rate'));
     try {
-      await _ratings.rate(
+      await _ratings.rateMany(
         rideId: widget.rideId,
-        rateeId: uid,
-        stars: stars,
-        tags: (_tags[uid] ?? {}).toList(),
+        items: [
+          for (final id in ids)
+            (rateeId: id, stars: _stars[id]!, tags: (_tags[id] ?? {}).toList()),
+        ],
       );
       if (!mounted) return;
-      setState(() => _rated.add(uid));
-      nxSuccess(context, 'Rating sent successfully.');
+      setState(() => _rated.addAll(ids));
+      ratingsChanged.value++; // Activity refreshes straight away
+      nxSuccess(context, 'Rating Submitted');
     } catch (e) {
-      debugPrint('Rate passenger: $e');
+      debugPrint('Rate passengers: $e');
       if (mounted) nxError(context, 'Rating not sent. Please try again.');
     } finally {
-      if (mounted) setState(() => _busy.remove('rate$uid'));
+      if (mounted) setState(() => _busy.remove('rate'));
     }
   }
 
@@ -236,8 +248,27 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
               const TripLabel('Rate Your Passengers'),
               if (!canRate)
                 const Text('Ratings close 7 days after the trip.', style: TextStyle(color: Nx.muted))
-              else
+              else ...[
                 for (final p in _people) _rateRow(p),
+                if (_toRate.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: ElevatedButton(
+                      style: nxPrimaryButton(),
+                      onPressed: _busy.contains('rate') ? null : _submitRatings,
+                      child: _busy.contains('rate')
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
+                            )
+                          : const Text('Submit Rating'),
+                    ),
+                  ),
+                ],
+              ],
             ],
           ),
         ),
@@ -433,14 +464,6 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
                     }),
                   ),
               ],
-            ),
-            const SizedBox(height: 6),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: _busy.contains('rate$uid') ? null : () => _rate(p),
-                child: Text('Rate $name'),
-              ),
             ),
           ],
         ],

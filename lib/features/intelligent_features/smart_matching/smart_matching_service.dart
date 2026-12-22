@@ -1,4 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/utils/text_format.dart';
 
 /// Finds rides around the time a student wants to leave (± a time window),
 /// ranks them by how close they are to that time, and adds driver details.
@@ -285,7 +286,7 @@ class SmartMatchingService {
             )
             .inFilter('id', vehicleIds);
         for (final row in rows) {
-          vehicles[row['id'].toString()] = Map<String, dynamic>.from(row);
+          vehicles[row['id'].toString()] = nxTidyCar(Map<String, dynamic>.from(row));
         }
       } on PostgrestException {
         // Optional.

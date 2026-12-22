@@ -6,12 +6,18 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <!-- Push notifications (Android 13+ asks the user) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Save QR to Gallery (gal): only Android 10 and below need this;
+         Android 11+ saves without any permission. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
 
     <application
         android:label="NexRide"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:resizeableActivity="true"
+        android:requestLegacyExternalStorage="true"
         android:enableOnBackInvokedCallback="true">
 
         <activity

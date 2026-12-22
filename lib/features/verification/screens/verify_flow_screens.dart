@@ -496,8 +496,8 @@ class _VerifyVehicleScreenState extends State<VerifyVehicleScreen> {
 
   void _save() {
     d.plate = nxPlate(_plate.text);
-    d.model = nxTitleCase(_model.text);
-    d.colour = nxTitleCase(_colour.text);
+    d.model = nxCar(_model.text);
+    d.colour = nxCar(_colour.text);
   }
 
   void _continue() {

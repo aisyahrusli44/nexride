@@ -348,7 +348,7 @@ class AdminSidebar extends StatelessWidget {
                         _item(
                           context,
                           Icons.location_on_outlined,
-                          'Pickup locations',
+                          'Locations',
                           AdminRoutes.places,
                           color: const Color(0xFF14B8A6),
                         ),

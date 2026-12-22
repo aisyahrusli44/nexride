@@ -4,6 +4,7 @@ import '../admin/screens/admin_shell.dart';
 import '../chat/screens/chat_screen.dart';
 import '../intelligent_features/demand_alerts/demand_alert_screen.dart';
 import '../navigation/screens/activity_screen.dart';
+import '../navigation/ride_actions.dart';
 import '../navigation/screens/main_navigation_screen.dart';
 import '../rides/screens/booking_requests_screen.dart';
 import '../tracking/screens/track_ride_screen.dart';
@@ -45,6 +46,15 @@ void openPushTarget(Map<String, dynamic> data) {
       _activity(nav, 1); // Activity · As driver
     case 'demand':
       push(const DemandAlertScreen());
+    case 'offer' when id.isNotEmpty:
+      // "High Demand Near You": id = pickup|destination|hour.
+      final parts = id.split('|');
+      openOfferRide(
+        nav.context,
+        pickupId: parts.isNotEmpty ? parts[0] : null,
+        destinationId: parts.length > 1 && parts[1].isNotEmpty ? parts[1] : null,
+        hour: parts.length > 2 ? int.tryParse(parts[2]) : null,
+      );
     default:
       if (route.startsWith('/sos')) {
         push(const AdminShell(initialIndex: 2));

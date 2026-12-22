@@ -18,6 +18,7 @@ Future<void> openOfferRide(
   BuildContext context, {
   String? pickupId,
   int? hour,
+  String? destinationId,
 }) async {
   if (Supabase.instance.client.auth.currentUser == null) return;
 
@@ -53,7 +54,11 @@ Future<void> openOfferRide(
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) =>
-            OfferRideScreen(initialPickupId: pickupId, initialHour: hour),
+            OfferRideScreen(
+              initialPickupId: pickupId,
+              initialHour: hour,
+              initialDestinationId: destinationId,
+            ),
       ),
     );
     return;
@@ -480,7 +485,7 @@ Future<void> showPlusSheet(BuildContext context) {
               color: Nx.teal,
               background: Nx.tealSoft,
               title: 'Offer a ride',
-              subtitle: 'Verified drivers · share your empty seats',
+              subtitle: 'For Drivers · Share Your Empty Seats',
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 openOfferRide(context);

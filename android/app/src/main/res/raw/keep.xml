@@ -2,4 +2,4 @@
 <!-- Push notification icons are used by name from Dart: keep them in
      release builds. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_stat_nexride,@drawable/ic_launcher_large" />
+    tools:keep="@drawable/ic_stat_nexride" />

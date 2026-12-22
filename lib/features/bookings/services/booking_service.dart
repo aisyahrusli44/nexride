@@ -1,4 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/utils/text_format.dart';
 
 class BookingService {
   BookingService({SupabaseClient? client})
@@ -145,7 +146,7 @@ class BookingService {
             .select('id, vehicle_model, registration_number, color')
             .inFilter('id', vehicleIds);
         for (final row in vehicleRows) {
-          vehicles[row['id'].toString()] = Map<String, dynamic>.from(row);
+          vehicles[row['id'].toString()] = nxTidyCar(Map<String, dynamic>.from(row));
         }
       } on PostgrestException {
         // Vehicle details are optional on this screen.
@@ -171,11 +172,11 @@ class BookingService {
           'avg_stars': t['avg_stars'],
           'rating_count': t['rating_count'],
         };
-        item['vehicle'] = {
+        item['vehicle'] = nxTidyCar({
           'vehicle_model': t['vehicle_model'],
           'registration_number': t['plate'],
           'color': t['vehicle_color'],
-        };
+        });
       }
 
       return item;

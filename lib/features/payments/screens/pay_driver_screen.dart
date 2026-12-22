@@ -1,3 +1,5 @@
+import 'package:gal/gal.dart';
+import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -83,6 +85,53 @@ class _PayDriverScreenState extends State<PayDriverScreen> {
     if (mounted) setState(() => _shot = bytes);
   }
 
+  bool _savingQr = false;
+
+  /// "Save QR": downloads the driver's DuitNow QR and saves it to the
+  /// phone's Gallery / Photos in the "NexRide" album.
+  Future<void> _saveQr() async {
+    final url = _qrUrl;
+    if (url == null || _savingQr) return;
+    setState(() => _savingQr = true);
+    try {
+      if (!await Gal.hasPermission(toAlbum: true) &&
+          !await Gal.requestPermission(toAlbum: true)) {
+        if (mounted) {
+          nxError(context, 'Allow NexRide to save photos, then try again.');
+        }
+        return;
+      }
+      final res = await http.get(Uri.parse(url));
+      if (res.statusCode != 200 || res.bodyBytes.isEmpty) {
+        throw Exception('QR download HTTP ${res.statusCode}');
+      }
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      await Gal.putImageBytes(
+        res.bodyBytes,
+        album: 'NexRide',
+        name: 'NexRide_DuitNow_QR_$stamp',
+      );
+      if (mounted) nxSuccess(context, 'QR Saved to Gallery');
+    } on GalException catch (e) {
+      debugPrint('Save QR: ${e.type} ${e.platformException}');
+      if (mounted) {
+        nxError(
+          context,
+          e.type == GalExceptionType.permissionDenied
+              ? 'Allow NexRide to save photos, then try again.'
+              : e.type == GalExceptionType.notEnoughSpace
+              ? 'Not enough space on your phone to save the QR.'
+              : 'Could not save the QR. Please try again.',
+        );
+      }
+    } catch (e) {
+      debugPrint('Save QR: $e');
+      if (mounted) nxError(context, 'Could not save the QR. Please try again.');
+    } finally {
+      if (mounted) setState(() => _savingQr = false);
+    }
+  }
+
   void _showQrLarge() {
     if (_qrUrl == null) return;
     showDialog<void>(
@@ -103,7 +152,7 @@ class _PayDriverScreenState extends State<PayDriverScreen> {
               ),
               const SizedBox(height: 4),
               const Text(
-                'Take a screenshot to save it to your gallery.',
+                'Tap Save QR to keep it in your Gallery.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 12.5, color: Nx.subtle),
               ),
@@ -456,7 +505,7 @@ class _PayDriverScreenState extends State<PayDriverScreen> {
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    Expanded(child: _outline('Save QR', _showQrLarge)),
+                    Expanded(child: _outline(_savingQr ? 'Saving…' : 'Save QR', _saveQr)),
                     const SizedBox(width: 8),
                     Expanded(child: _outline('Copy amount', _copyAmount)),
                   ],

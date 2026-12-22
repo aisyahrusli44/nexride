@@ -122,32 +122,53 @@ class _BusyPlacesCardState extends State<BusyPlacesCard> {
 
   Future<void> _load() async {
     final period = _period;
+    final List<BusyPlace> list;
     try {
       final rows = await Supabase.instance.client.rpc(
         'admin_busy_places',
         params: {'p_period': period.db},
       );
-      final list = (rows as List)
+      // No requests in the period = empty list (shows the empty message).
+      list = (rows is List ? rows : const [])
           .whereType<Map>()
           .map(BusyPlace.fromRow)
           .toList();
-      AdminSession.instance.cache[_key(period)] = list;
-      if (!mounted || period != _period) return;
-      setState(() {
-        _places = list;
-        _error = null;
-        _loading = false;
-      });
+    } on PostgrestException catch (e) {
+      debugPrint(
+        'admin_busy_places(${period.db}) failed: '
+        'message=${e.message} | code=${e.code} | '
+        'details=${e.details} | hint=${e.hint}',
+      );
+      _fail(period);
+      return;
+    } catch (e, st) {
+      debugPrint('admin_busy_places(${period.db}) failed: $e\n$st');
+      _fail(period);
+      return;
+    }
+
+    AdminSession.instance.cache[_key(period)] = list;
+    if (!mounted || period != _period) return;
+    setState(() {
+      _places = list;
+      _error = null;
+      _loading = false;
+    });
+    // Map markers: a problem here never turns the card into an error.
+    try {
       await _makeIcons();
       _fit();
     } catch (e) {
-      debugPrint('admin_busy_places: $e');
-      if (!mounted || period != _period) return;
-      setState(() {
-        _error = "Couldn't load Busy Places. Try again.";
-        _loading = false;
-      });
+      debugPrint('Busy Places map: $e');
     }
+  }
+
+  void _fail(BusyPeriod period) {
+    if (!mounted || period != _period) return;
+    setState(() {
+      _error = "Couldn't load Busy Places. Try again.";
+      _loading = false;
+    });
   }
 
   void _pick(BusyPeriod p) {

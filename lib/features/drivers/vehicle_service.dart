@@ -31,7 +31,9 @@ class VehicleService {
         .eq('owner_id', userId)
         .order('created_at', ascending: false);
 
-    return List<Map<String, dynamic>>.from(response);
+    return [
+      for (final v in List<Map<String, dynamic>>.from(response)) nxTidyCar(v),
+    ];
   }
 
   /// Add a vehicle for the authenticated driver.
@@ -54,9 +56,9 @@ class VehicleService {
         .from('vehicles')
         .insert({
           'owner_id': userId,
-          'vehicle_model': vehicleModel.trim(),
+          'vehicle_model': nxCar(vehicleModel),
           'registration_number': nxPlate(registrationNumber),
-          'color': color.trim(),
+          'color': nxCar(color),
           'seat_capacity': seatCapacity,
         })
         .select(
@@ -88,9 +90,9 @@ class VehicleService {
     final response = await _supabase
         .from('vehicles')
         .update({
-          'vehicle_model': vehicleModel.trim(),
+          'vehicle_model': nxCar(vehicleModel),
           'registration_number': nxPlate(registrationNumber),
-          'color': color.trim(),
+          'color': nxCar(color),
           'seat_capacity': seatCapacity,
           'updated_at': DateTime.now().toUtc().toIso8601String(),
         })

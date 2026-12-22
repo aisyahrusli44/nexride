@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../core/config/maps_config.dart';
+import '../../core/utils/place_search.dart';
 import '../../core/utils/text_format.dart';
 import '../services/admin_session.dart';
 import '../theme/admin_theme.dart';
@@ -49,9 +51,18 @@ class _PlacesPageState extends State<PlacesPage> {
 
   String get _filter => _tab == 0 ? 'ALL' : _areas[_tab - 1].$1;
 
+  static const _tabTitle = 'NexRide admin · Locations';
+
+  void _setTabTitle(String title) {
+    SystemChrome.setApplicationSwitcherDescription(
+      ApplicationSwitcherDescription(label: title, primaryColor: 0xFF3B1852),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
+    _setTabTitle(_tabTitle);
     final c = _session.cache['places'];
     if (c is List<Map<String, dynamic>>) {
       _all = c;
@@ -63,6 +74,7 @@ class _PlacesPageState extends State<PlacesPage> {
 
   @override
   void dispose() {
+    _setTabTitle('NexRide Admin');
     _search.dispose();
     super.dispose();
   }
@@ -119,9 +131,23 @@ class _PlacesPageState extends State<PlacesPage> {
     }
   }
 
-  Future<void> _saved(bool added) async {
-    wSuccess(context, added ? 'Place added.' : 'Changes saved.');
-    setState(() => _editing = null);
+  /// Show the saved place straight away, then reload the list.
+  Future<void> _saved(Map<String, dynamic> row) async {
+    wSuccess(context, 'Location Saved');
+    setState(() {
+      final i = _all.indexWhere((l) => l['id'].toString() == row['id'].toString());
+      _all = [..._all];
+      if (i >= 0) {
+        _all[i] = row;
+      } else {
+        _all.add(row);
+      }
+      _all.sort((a, b) => a['location_name'].toString().toLowerCase()
+          .compareTo(b['location_name'].toString().toLowerCase()));
+      _session.cache['places'] = _all;
+      _editing = null;
+      _page = 0;
+    });
     await _load();
   }
 
@@ -131,25 +157,25 @@ class _PlacesPageState extends State<PlacesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final q = _search.text.trim().toLowerCase();
+    final q = _search.text.trim();
     final shown = _all.where((l) {
       if (_filter != 'ALL' && _areaOf(l) != _filter) return false;
-      if (q.isEmpty) return true;
-      return '${l['location_name']} ${l['location_code'] ?? ''}'
-          .toLowerCase()
-          .contains(q);
+      return placeMatches(l, q);
     }).toList();
+    // Never stay on a page past the end (e.g. after an edit or a reload).
+    final lastPage = shown.isEmpty ? 0 : (shown.length - 1) ~/ _pageSize;
+    if (_page > lastPage) _page = lastPage;
     final pageRows = wPage(shown, _page, _pageSize);
 
     return AdminPage(
       route: AdminRoutes.places,
       refreshing: _refreshing,
-      crumbs: const [Crumb('Settings'), Crumb('Pickup locations')],
+      crumbs: const [Crumb('Settings'), Crumb('Locations')],
       children: [
         WPageHeader(
-          title: 'Pickup locations',
+          title: 'Locations',
           description:
-              'Places students can choose when they offer or book a ride.',
+              'Places students can choose as pickup points and destinations.',
           actions: [
             WButton(
               'Add place',
@@ -187,7 +213,7 @@ class _PlacesPageState extends State<PlacesPage> {
                   }),
                 ),
                 WTableSearch(
-                  hint: 'Search places or codes',
+                  hint: 'Search by name, code or area',
                   controller: _search,
                   onChanged: (_) => setState(() => _page = 0),
                 ),
@@ -305,7 +331,7 @@ class _PlaceForm extends StatefulWidget {
   });
 
   final List<Map<String, dynamic>> existing;
-  final Future<void> Function(bool added) onSaved;
+  final Future<void> Function(Map<String, dynamic> row) onSaved;
   final VoidCallback onCancel;
 
   @override
@@ -410,7 +436,7 @@ class _PlaceFormState extends State<_PlaceForm> {
     }
     setState(() => _saving = true);
     try {
-      await AdminSession.instance.service.saveLocation(
+      final row = await AdminSession.instance.service.saveLocation(
         id: _place?['id']?.toString(),
         campus: _area,
         name: name,
@@ -418,9 +444,8 @@ class _PlaceFormState extends State<_PlaceForm> {
         lat: p!.latitude,
         lng: p.longitude,
       );
-      final added = !_isEdit;
       open(null, area: _area);
-      await widget.onSaved(added);
+      await widget.onSaved(row);
     } catch (e) {
       if (mounted) {
         wError(

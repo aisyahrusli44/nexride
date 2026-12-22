@@ -166,12 +166,10 @@ class GoogleAuthService {
       } catch (_) {}
     }
 
-    // Admins use the email + password admin sign in only.
+    // Admins use the website only, never the app.
     if (profile?['role'] == 'admin') {
       await signOutAll();
-      throw const GoogleSignInFailure(
-        'Admins sign in with email and password on the admin page.',
-      );
+      throw const GoogleSignInFailure('Admins use nexride-admin.web.app');
     }
 
     final name = profile?['full_name']?.toString().trim() ?? '';

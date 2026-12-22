@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/nexride_ui.dart';
+import '../../../core/utils/place_search.dart';
 import '../../../core/utils/text_format.dart';
 import '../services/campus_location_service.dart';
 
@@ -66,16 +67,12 @@ Future<Map<String, dynamic>?> pickCampusLocation(
     ),
     builder: (sheetContext) => StatefulBuilder(
       builder: (context, setSheet) {
-        final q = controller.text.trim().toLowerCase();
+        final q = controller.text.trim();
 
         bool matches(Map<String, dynamic> l) {
           final campus = l['campus'].toString();
           if (area != 'ALL' && campus != area) return false;
-          if (q.isEmpty) return true;
-          final text =
-              '${l['location_name']} ${l['location_code'] ?? ''} ${l['aliases'] ?? ''} ${kAreaShort[campus] ?? campus}'
-                  .toLowerCase();
-          return text.contains(q);
+          return placeMatches(l, q);
         }
 
         final list = all.where(matches).toList();
@@ -211,40 +208,58 @@ Future<Map<String, dynamic>?> pickCampusLocation(
                               final icon = entry.key == 'OTHER'
                                   ? Icons.storefront_outlined
                                   : Icons.location_on_outlined;
-                              return ListTile(
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                ),
-                                leading: NxTint(
-                                  icon: icon,
-                                  color: entry.key == 'OTHER'
-                                      ? Nx.orange
-                                      : Nx.purple,
-                                  background: entry.key == 'OTHER'
-                                      ? Nx.orangeSoft
-                                      : Nx.purpleSoft,
-                                  size: 36,
-                                  iconSize: 18,
-                                  radius: 10,
-                                ),
-                                title: Text(
-                                  name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    color: Nx.ink,
+                              // Each place in its own box so the list is easy to read.
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: Material(
+                                  color: Colors.white,
+                                  clipBehavior: Clip.antiAlias,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    side: const BorderSide(
+                                      color: Color(0xFFC4C4CC),
+                                      width: 1.5,
+                                    ),
                                   ),
-                                ),
-                                subtitle:
-                                    code.isNotEmpty &&
-                                        code.toLowerCase() != name.toLowerCase()
-                                    ? Text(
-                                        code,
-                                        style: const TextStyle(color: Nx.muted),
-                                      )
-                                    : null,
-                                onTap: () => Navigator.pop(
-                                  sheetContext,
-                                  Map<String, dynamic>.from(l),
+                                  child: ListTile(
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                    leading: NxTint(
+                                      icon: icon,
+                                      color: entry.key == 'OTHER'
+                                          ? Nx.orange
+                                          : Nx.purple,
+                                      background: entry.key == 'OTHER'
+                                          ? Nx.orangeSoft
+                                          : Nx.purpleSoft,
+                                      size: 36,
+                                      iconSize: 18,
+                                      radius: 10,
+                                    ),
+                                    title: Text(
+                                      name,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        color: Nx.ink,
+                                      ),
+                                    ),
+                                    subtitle:
+                                        code.isNotEmpty &&
+                                            code.toLowerCase() !=
+                                                name.toLowerCase()
+                                        ? Text(
+                                            code,
+                                            style: const TextStyle(
+                                              color: Nx.muted,
+                                            ),
+                                          )
+                                        : null,
+                                    onTap: () => Navigator.pop(
+                                      sheetContext,
+                                      Map<String, dynamic>.from(l),
+                                    ),
+                                  ),
                                 ),
                               );
                             }),

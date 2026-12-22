@@ -48,6 +48,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
   void initState() {
     super.initState();
     _loadMyRides();
+    ratingsChanged.addListener(_reloadSoon); // "Rated ★ 5" straight away
     // Update by itself when a rider books, pays or cancels.
     _channel = _supabase
         .channel('my-rides-bookings')
@@ -73,6 +74,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
   void dispose() {
     _debounce?.cancel();
     _poll?.cancel();
+    ratingsChanged.removeListener(_reloadSoon);
     final c = _channel;
     if (c != null) _supabase.removeChannel(c);
     super.dispose();
@@ -118,9 +120,13 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
                 'pending': 0,
                 'paidMarked': 0,
                 'paidConfirmed': 0,
+                'riders': 0,
               },
             );
             final status = row['status']?.toString();
+            if (status == 'accepted' || status == 'completed') {
+              c['riders'] = (c['riders'] ?? 0) + 1;
+            }
             final pay = row['payment_status']?.toString();
             if (status == 'pending') c['pending'] = c['pending']! + 1;
             if (status == 'accepted') {
@@ -138,9 +144,17 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
         }
       }
 
+      var mine = _myRatings;
+      try {
+        mine = await RatingService().myRatingsFor(ids);
+      } catch (e) {
+        debugPrint('My ratings: $e');
+      }
+
       if (!mounted) return;
       setState(() {
         _rides = rides;
+        _myRatings = mine;
         _isVerified = verified;
         _counts
           ..clear()
@@ -203,6 +217,20 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
         t.isAfter(DateTime.now().subtract(const Duration(hours: 3)));
   }
 
+  /// Stars I gave: ride id → passenger id → stars.
+  Map<String, Map<String, int>> _myRatings = {};
+
+  /// Average stars I gave, once every passenger of the ride is rated.
+  double? _ratedStars(Map<String, dynamic> ride) {
+    final id = ride['id']?.toString();
+    final given = _myRatings[id];
+    if (id == null || given == null || given.isEmpty) return null;
+    final riders = _counts[id]?['riders'] ?? 0;
+    if (given.length < riders) return null;
+    final sum = given.values.fold<int>(0, (a, b) => a + b);
+    return ((sum / given.length) * 10).round() / 10;
+  }
+
   Map<String, int> _c(Map<String, dynamic> r) =>
       _counts[r['id']?.toString()] ??
       const {'accepted': 0, 'pending': 0, 'paidMarked': 0, 'paidConfirmed': 0};
@@ -215,11 +243,11 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
       await _supabase.rpc(fn, params: {'p_ride_id': rideId});
       await _loadMyRides();
       if (mounted) nxSuccess(context, doneMessage);
-    } on PostgrestException catch (e) {
-      _showMessage(e.message, error: true);
     } catch (e) {
-      debugPrint('$fn failed: $e');
-      _showMessage('Something went wrong. Please try again.', error: true);
+      _showMessage(
+        tripErrorText(e, fallback: 'Something went wrong. Please try again.'),
+        error: true,
+      );
     } finally {
       if (mounted) setState(() => _processing.remove(rideId));
     }
@@ -236,15 +264,11 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
       if (!mounted) return;
       nxSuccess(context, 'Trip started. Your passengers have been told.');
       await _openLiveTrip(ride);
-    } on PostgrestException catch (e) {
-      debugPrint('Start trip: ${e.message}');
+    } catch (e) {
       _showMessage(
-        e.message.isEmpty ? 'Could not start the trip. Please try again.' : e.message,
+        tripErrorText(e, fallback: 'Could not start the trip. Please try again.'),
         error: true,
       );
-    } catch (e) {
-      debugPrint('Start trip: $e');
-      _showMessage('Could not start the trip. Please try again.', error: true);
     } finally {
       if (mounted) setState(() => _processing.remove(id));
     }
@@ -767,7 +791,10 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
             onTap: () => _openPayments(ride),
           ),
         ],
-        if (status == 'completed' &&
+        if (_ratedStars(ride) case final avg?) ...[
+          const SizedBox(height: 10),
+          RatedLine(stars: avg),
+        ] else if (status == 'completed' &&
             accepted > 0 &&
             RatingService.withinRatingWindow(ride)) ...[
           const SizedBox(height: 10),
@@ -1000,7 +1027,7 @@ class _OfferCard extends StatelessWidget {
                     ),
                     SizedBox(height: 2),
                     Text(
-                      'Share your empty seats, set the fare',
+                      'Share Your Empty Seats, Set the Fare',
                       style: TextStyle(fontSize: 12.5, color: Nx.muted),
                     ),
                   ],

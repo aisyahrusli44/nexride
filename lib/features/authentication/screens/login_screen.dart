@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../widgets/auth_widgets.dart';
 import '../widgets/login_form.dart';
-import 'admin_login_screen.dart';
 import 'register_screen.dart';
 
 /// Sign in: campus photo header, white card with the form.
@@ -65,15 +64,6 @@ class LoginScreen extends StatelessWidget {
                         onTap: () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => const RegisterScreen(),
-                          ),
-                        ),
-                      ),
-                      AuthSwitchLine(
-                        text: 'NexRide staff?',
-                        action: 'Login as Admin',
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const AdminLoginScreen(),
                           ),
                         ),
                       ),

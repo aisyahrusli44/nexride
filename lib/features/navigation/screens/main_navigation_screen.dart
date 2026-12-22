@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 
 import '../../../core/push/push_service.dart';
 import '../../../core/theme/nexride_ui.dart';
+import '../../authentication/screens/gender_required_screen.dart';
 import '../../chat/screens/chat_list_screen.dart';
 import '../../home/screens/home_screen.dart';
 import '../../notifications/push_routes.dart';
 import '../../notifications/widgets/push_permission_sheet.dart';
 import '../../profile/screens/profile_screen.dart';
+import '../../ratings/services/rating_service.dart';
 import '../../rides/services/booking_request_count.dart';
 import '../../safety/emergency_contact.dart';
 import '../../tracking/services/tracking_service.dart';
@@ -36,8 +38,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   void _go(int index) {
     setState(() => _index = index);
-    // Opening Activity marks booking news as seen.
-    if (index == 1) NavBadges.instance.markBookingUpdatesSeen();
+    // Opening Activity marks booking news as seen and re-reads ratings.
+    if (index == 1) {
+      NavBadges.instance.markBookingUpdatesSeen();
+      ratingsChanged.value++;
+    }
   }
 
   @override
@@ -55,6 +60,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       ..onForeground = showPushBanner;
     // Emergency contact is required before using NexRide.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Gender is required: no Home until it is saved.
+      if (await needsGender()) {
+        if (!mounted) return;
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute<void>(builder: (_) => const GenderRequiredScreen()),
+          (route) => false,
+        );
+        return;
+      }
+      if (!mounted) return;
       await ensureEmergencyContact(context);
       if (!mounted) return;
       // Verified driver with no face photo: ask once per app open.

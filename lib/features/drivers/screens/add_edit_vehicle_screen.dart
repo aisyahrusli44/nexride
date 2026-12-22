@@ -70,9 +70,9 @@ class _AddEditVehicleScreenState extends State<AddEditVehicleScreen> {
     setState(() => _isSaving = true);
 
     // Tidy what was typed: "myvi" → "Myvi", "wxy  2048" → "WXY 2048".
-    final model = nxTitleCase(_vehicleModelController.text);
+    final model = nxCar(_vehicleModelController.text);
     final plate = nxPlate(_registrationController.text);
-    final colour = nxTitleCase(_colorController.text);
+    final colour = nxCar(_colorController.text);
 
     try {
       if (_isEditing) {

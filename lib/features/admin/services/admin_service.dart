@@ -196,15 +196,20 @@ class AdminService {
     final rows = await _supabase
         .from('campus_locations')
         .select(
-          'id, campus, location_name, location_code, created_by, latitude, longitude',
+          'id, campus, location_name, location_code, created_by, latitude, longitude, aliases',
         )
         .order('campus')
         .order('location_name');
     return List<Map<String, dynamic>>.from(rows);
   }
 
-  /// Add a place (id null) or edit one.
-  Future<void> saveLocation({
+  /// Add a place (id null) or edit one. Returns the saved row.
+  ///
+  /// The name is trimmed with single spaces, the code uppercased and the
+  /// area always one of KSAS / KSAJS / OTHER, so the place shows up in every
+  /// picker. When a place is renamed, its old name is kept as an alias so
+  /// students searching the old name still find it.
+  Future<Map<String, dynamic>> saveLocation({
     String? id,
     required String campus,
     required String name,
@@ -212,26 +217,70 @@ class AdminService {
     required double lat,
     required double lng,
   }) async {
+    final area = campus.trim().toUpperCase();
+    final cleanName = name.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final cleanCode = (code ?? '').trim().replaceAll(RegExp(r'\s+'), '').toUpperCase();
     final data = <String, dynamic>{
-      'campus': campus,
-      'location_name': name,
-      'location_code': (code == null || code.isEmpty) ? null : code,
+      'campus': (area == 'KSAS' || area == 'KSAJS') ? area : 'OTHER',
+      'location_name': cleanName,
+      'location_code': cleanCode.isEmpty ? null : cleanCode,
       'latitude': lat,
       'longitude': lng,
     };
+    const cols =
+        'id, campus, location_name, location_code, created_by, latitude, longitude, aliases';
+
     if (id == null) {
       data['created_by'] = _supabase.auth.currentUser?.id;
-      await _supabase.from('campus_locations').insert(data);
-    } else {
-      final rows = await _supabase
+      final row = await _supabase
+          .from('campus_locations')
+          .insert(data)
+          .select(cols)
+          .single();
+      return Map<String, dynamic>.from(row);
+    }
+
+    // Renamed: keep the old name searchable (only when aliases is a list).
+    try {
+      final before = await _supabase
+          .from('campus_locations')
+          .select('location_name, aliases')
+          .eq('id', id)
+          .maybeSingle();
+      final oldName = before?['location_name']?.toString().trim() ?? '';
+      final aliases = before?['aliases'];
+      if (oldName.isNotEmpty &&
+          oldName.toLowerCase() != cleanName.toLowerCase() &&
+          aliases is List) {
+        final list = [for (final a in aliases) a.toString()];
+        if (!list.any((a) => a.toLowerCase() == oldName.toLowerCase())) {
+          data['aliases'] = [...list, oldName];
+        }
+      }
+    } catch (_) {
+      // Aliases are a bonus; never block the save.
+    }
+
+    List rows;
+    try {
+      rows = await _supabase
           .from('campus_locations')
           .update(data)
           .eq('id', id)
-          .select('id');
-      if ((rows as List).isEmpty) {
-        throw 'No permission to edit places. Run the admin locations SQL.';
-      }
+          .select(cols);
+    } on PostgrestException {
+      if (!data.containsKey('aliases')) rethrow;
+      data.remove('aliases'); // save the place even if aliases can't change
+      rows = await _supabase
+          .from('campus_locations')
+          .update(data)
+          .eq('id', id)
+          .select(cols);
     }
+    if (rows.isEmpty) {
+      throw 'No permission to edit places. Run the admin locations SQL.';
+    }
+    return Map<String, dynamic>.from(rows.first as Map);
   }
 
   /// How many pickup places there are. Null if it could not load.

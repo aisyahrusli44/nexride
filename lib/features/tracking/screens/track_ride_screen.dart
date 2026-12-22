@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
@@ -19,6 +21,7 @@ import '../../trip/screens/trip_arrived_screen.dart';
 import '../../trip/trip_service.dart';
 import '../../trip/trip_widgets.dart';
 import '../services/tracking_service.dart';
+import '../trip_trail.dart';
 import '../../../core/widgets/nx_snackbar.dart';
 
 /// Passenger Live trip (canvas "Live trip"): the driver's car on the map,
@@ -60,6 +63,12 @@ class _TrackRideScreenState extends State<TrackRideScreen>
   bool _fitted = false;
   bool _leaving = false;
   TripEta? _eta;
+
+  // Where the driver has been on this trip: faded dashed line + "Started".
+  final _trail = TripTrail();
+  BitmapDescriptor? _startIcon;
+  String _startIconText = '';
+  static const _trailColor = Color(0xFF6B2D6F);
 
   // Ride route from Google Routes (cached once per place pair).
   List<LatLng> _route = const [];
@@ -129,11 +138,14 @@ class _TrackRideScreenState extends State<TrackRideScreen>
       });
       final rideId = info['ride_id']?.toString();
       if (rideId != null) {
+        await _trail.load(rideId);
+        _syncTrail();
         _loadRoute(rideId);
         _loadExtras(rideId);
         _rideSub = _trip.watchRide(rideId).listen((row) {
           if (row == null || !mounted) return;
           setState(() => _ride = {..._ride, ...row});
+          _syncTrail();
           _checkDone();
         }, onError: (e) => debugPrint('Live ride status: $e'));
         _sub = _service
@@ -168,6 +180,7 @@ class _TrackRideScreenState extends State<TrackRideScreen>
     try {
       final r = await _trip.ride(rideId);
       if (r != null && mounted) setState(() => _ride = {...r, ..._ride});
+      _syncTrail();
       _checkDone();
     } catch (e) {
       debugPrint('Trip ride: $e');
@@ -189,6 +202,8 @@ class _TrackRideScreenState extends State<TrackRideScreen>
   void _checkDone() {
     if (_leaving || !mounted || _stage != TripStage.completed) return;
     _leaving = true;
+    final rideId = _info['ride_id']?.toString();
+    if (rideId != null) TripTrail.clear(rideId); // trail kept only during the trip
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         builder: (_) => TripArrivedScreen(bookingId: widget.bookingId),
@@ -208,11 +223,140 @@ class _TrackRideScreenState extends State<TrackRideScreen>
       (d['lng'] as num).toDouble(),
     );
     setState(() => _driver = d);
+    _addTrailPoint(p);
     _from = _shown ?? p;
     _to = p;
     _anim.forward(from: 0);
     _fit();
     _maybeEta(p);
+  }
+
+  // ------------------------------------------------------------ trail
+
+  /// Trip started → the trail starts again from the pickup point.
+  void _syncTrail() {
+    if (!mounted) return;
+    final rideId = _info['ride_id']?.toString();
+    if (rideId == null) return;
+    if (_stage == TripStage.started && _trail.phase != 'trip') {
+      final pick = _pickupPoint;
+      _trail.restart(
+        'trip',
+        from: pick == null ? null : TrailPoint(pick.latitude, pick.longitude),
+        place: _pickupName,
+        at: DateTime.tryParse(_ride['started_at']?.toString() ?? '')?.toLocal(),
+      );
+      _trail.save(rideId);
+      _makeStartIcon();
+      setState(() {});
+    } else if (_trail.points.isNotEmpty) {
+      _makeStartIcon();
+    }
+  }
+
+  void _addTrailPoint(LatLng p) {
+    final rideId = _info['ride_id']?.toString();
+    if (rideId == null || !_stage.isLive) return;
+    final first = _trail.points.isEmpty;
+    if (!_trail.add(TrailPoint(p.latitude, p.longitude))) return;
+    if (first) {
+      _trail.startPlace ??= _placeNear(p);
+      _makeStartIcon();
+    }
+    _trail.save(rideId);
+  }
+
+  /// Pickup / destination name when the point is near one, else null.
+  String? _placeNear(LatLng p) {
+    final here = TrailPoint(p.latitude, p.longitude);
+    final pick = _pickupPoint, dest = _destPoint;
+    if (pick != null &&
+        trailMetres(here, TrailPoint(pick.latitude, pick.longitude)) < 300) {
+      return _pickupName;
+    }
+    if (dest != null &&
+        trailMetres(here, TrailPoint(dest.latitude, dest.longitude)) < 300) {
+      return _destName;
+    }
+    return null;
+  }
+
+  String get _startPlaceText => _trail.startPlace ?? 'Start Point';
+
+  String _clock(DateTime t) {
+    final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+    return '$h:${t.minute.toString().padLeft(2, '0')} ${t.hour < 12 ? 'AM' : 'PM'}';
+  }
+
+  /// "Started · Main Gate, KSAS · 7:02 AM" under a small white dot with a
+  /// purple border.
+  Future<void> _makeStartIcon() async {
+    final at = _trail.startedAt;
+    final text = 'Started · $_startPlaceText${at == null ? '' : ' · ${_clock(at)}'}';
+    if (text == _startIconText && _startIcon != null) return;
+    _startIconText = text;
+    try {
+      final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
+      final icon = await _dotWithLabel(text, dpr);
+      if (mounted && text == _startIconText) setState(() => _startIcon = icon);
+    } catch (e) {
+      debugPrint('Start icon: $e');
+    }
+  }
+
+  static Future<BitmapDescriptor> _dotWithLabel(String label, double dpr) async {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: label.length > 42 ? '${label.substring(0, 41)}…' : label,
+        style: TextStyle(
+          fontSize: 11 * dpr,
+          fontWeight: FontWeight.w700,
+          color: _trailColor,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final dot = 14 * dpr;
+    final padH = 7 * dpr, padV = 4 * dpr, gap = 4 * dpr;
+    final pillW = tp.width + padH * 2;
+    final pillH = tp.height + padV * 2;
+    final w = math.max(pillW, dot) + 2;
+    final h = dot + gap + pillH + 2;
+
+    final rec = ui.PictureRecorder();
+    final c = Canvas(rec);
+    final cx = w / 2;
+    // Dot: white with a purple border.
+    c.drawCircle(Offset(cx, dot / 2), dot / 2, Paint()..color = Colors.white);
+    c.drawCircle(
+      Offset(cx, dot / 2),
+      dot / 2 - 1.5 * dpr,
+      Paint()
+        ..color = _trailColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3 * dpr,
+    );
+    // Label pill.
+    final pill = RRect.fromRectAndRadius(
+      Rect.fromLTWH((w - pillW) / 2, dot + gap, pillW, pillH),
+      Radius.circular(pillH / 2),
+    );
+    c.drawRRect(pill, Paint()..color = Colors.white.withValues(alpha: 0.95));
+    c.drawRRect(
+      pill,
+      Paint()
+        ..color = _trailColor.withValues(alpha: 0.35)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1 * dpr,
+    );
+    tp.paint(c, Offset((w - tp.width) / 2, dot + gap + padV));
+
+    final img = await rec.endRecording().toImage(w.ceil(), h.ceil());
+    final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+    return BitmapDescriptor.bytes(
+      bytes!.buffer.asUint8List(),
+      imagePixelRatio: dpr,
+    );
   }
 
   void _tick() {
@@ -618,15 +762,37 @@ class _TrackRideScreenState extends State<TrackRideScreen>
         _fit();
       },
       polylines: {
+        // Already driven: faded dashed purple, under the route ahead.
+        if (_trail.points.length > 1)
+          Polyline(
+            polylineId: const PolylineId('trail'),
+            points: [
+              for (final t in _trail.points) LatLng(t.lat, t.lng),
+              ?d,
+            ],
+            color: _trailColor.withValues(alpha: 0.45),
+            width: 4,
+            zIndex: 0,
+            patterns: [PatternItem.dash(14), PatternItem.gap(10)],
+          ),
         if (_route.length > 1)
           Polyline(
             polylineId: const PolylineId('route'),
             points: _route,
             color: MapsConfig.purple,
             width: 5,
+            zIndex: 1,
           ),
       },
       markers: {
+        if (_trail.start != null && _startIcon != null)
+          Marker(
+            markerId: const MarkerId('trail_start'),
+            position: LatLng(_trail.start!.lat, _trail.start!.lng),
+            icon: _startIcon!,
+            anchor: const Offset(0.5, 0.12),
+            zIndexInt: 1,
+          ),
         if (_pickupPoint != null)
           Marker(
             markerId: const MarkerId('pickup'),
@@ -762,6 +928,27 @@ class _TrackRideScreenState extends State<TrackRideScreen>
               height: 1.4,
             ),
           ),
+          if (_stage.isLive && _trail.points.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                const Icon(Icons.route_rounded, size: 15, color: _trailColor),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'From $_startPlaceText · ${_trail.km.toStringAsFixed(1)} KM driven',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: _trailColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
           if (_paused) ...[
             const SizedBox(height: 12),
             TripNotice(
