@@ -1,4 +1,4 @@
-# nexride
+# UPSI NexRide
 
 A new Flutter project.
 
