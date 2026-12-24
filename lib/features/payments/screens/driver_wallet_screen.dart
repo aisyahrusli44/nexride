@@ -17,7 +17,8 @@ class DriverWalletScreen extends StatefulWidget {
   State<DriverWalletScreen> createState() => _DriverWalletScreenState();
 }
 
-class _DriverWalletScreenState extends State<DriverWalletScreen> {
+class _DriverWalletScreenState extends State<DriverWalletScreen>
+    with WidgetsBindingObserver {
   static const _plum = Color(0xFF3D1A3F);
   static const _lowRed = Color(0xFF991B1B);
 
@@ -54,7 +55,20 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    WidgetsBinding.instance.addObserver(this);
+    _load(); // fresh balance every time the page opens
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Back to the app (e.g. after a top-up was approved): load again.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) _load();
   }
 
   /// Route guard: only drivers whose verification is Approved.
@@ -254,6 +268,8 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
                       color: Nx.purple,
                       onRefresh: _load,
                       child: ListView(
+                        // Pull-to-refresh works even when the page is short.
+                        physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                         children: !_allowed
                             ? _notAllowed()
