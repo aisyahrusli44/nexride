@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../admin/screens/admin_shell.dart';
+import '../authentication/screens/account_status_screen.dart';
+import '../bookings/screens/ride_offer_screen.dart';
+import '../payments/screens/driver_wallet_screen.dart';
+import '../rides/screens/pickup_requests_screen.dart';
 import '../chat/screens/chat_screen.dart';
 import '../intelligent_features/demand_alerts/demand_alert_screen.dart';
 import '../navigation/screens/activity_screen.dart';
@@ -46,6 +50,29 @@ void openPushTarget(Map<String, dynamic> data) {
       _activity(nav, 1); // Activity · As driver
     case 'demand':
       push(const DemandAlertScreen());
+    case 'pickup_requests':
+      // Demand alert: id = area|destination|date|slot.
+      final p = id.split('|');
+      push(
+        p.length >= 4
+            ? PickUpRequestsScreen(
+                area: p[0],
+                destinationId: p[1],
+                date: DateTime.tryParse(p[2]),
+                slot: int.tryParse(p[3]),
+              )
+            : const PickUpRequestsScreen(),
+      );
+    case 'ride_offer' when id.isNotEmpty:
+      push(RideOfferScreen(offerId: id));
+    case 'wallet':
+      push(const DriverWalletScreen());
+    case 'account_status':
+      // Warnings and "Account Restored" → Notifications; an active
+      // suspension / ban → the red Account screen.
+      AccountBlock.load().then((block) {
+        push(block == null ? const NotificationsScreen() : AccountStatusScreen(block: block));
+      });
     case 'offer' when id.isNotEmpty:
       // "High Demand Near You": id = pickup|destination|hour.
       final parts = id.split('|');

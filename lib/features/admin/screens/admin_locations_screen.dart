@@ -106,7 +106,10 @@ class _AdminLocationsScreenState extends State<AdminLocationsScreen> {
     );
     if (ok != true) return;
     try {
-      await _service.deleteLocation(l['id'].toString());
+      await _service.deleteLocation(
+        l['id'].toString(),
+        name: l['location_name']?.toString(),
+      );
       if (mounted) nxSuccess(context, 'Place deleted.');
       await _load();
     } catch (e) {

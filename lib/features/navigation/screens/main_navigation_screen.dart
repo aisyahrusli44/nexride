@@ -11,7 +11,6 @@ import '../../notifications/widgets/push_permission_sheet.dart';
 import '../../profile/screens/profile_screen.dart';
 import '../../ratings/services/rating_service.dart';
 import '../../rides/services/booking_request_count.dart';
-import '../../safety/emergency_contact.dart';
 import '../../tracking/services/tracking_service.dart';
 import '../../../core/widgets/nx_snackbar.dart';
 import '../../verification/services/verification_service.dart';
@@ -58,20 +57,18 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     PushService.instance
       ..onOpen = openPushTarget
       ..onForeground = showPushBanner;
-    // Emergency contact is required before using NexRide.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      // Gender is required: no Home until it is saved.
-      if (await needsGender()) {
-        if (!mounted) return;
+      // Terms (new version), gender and emergency contact are required:
+      // no Home until they are done.
+      final step = await nextProfileStep();
+      if (!mounted) return;
+      if (step != ProfileStep.home) {
         Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute<void>(builder: (_) => const GenderRequiredScreen()),
+          MaterialPageRoute<void>(builder: (_) => profileStepScreen(step)),
           (route) => false,
         );
         return;
       }
-      if (!mounted) return;
-      await ensureEmergencyContact(context);
-      if (!mounted) return;
       // Verified driver with no face photo: ask once per app open.
       try {
         if (await VerificationService().needsFacePhoto() && mounted) {

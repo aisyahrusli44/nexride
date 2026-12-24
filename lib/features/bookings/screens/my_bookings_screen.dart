@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/widgets/women_only_icon.dart';
 import '../../../core/theme/nexride_ui.dart';
@@ -144,6 +145,16 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       return;
     }
 
+    // Accepted bookings can be cancelled only until 30 min before pickup
+    // (the server checks too).
+    final dep = _departure(booking);
+    if (status == 'accepted' &&
+        dep != null &&
+        DateTime.now().isAfter(dep.subtract(const Duration(minutes: 30)))) {
+      await _tooLateToCancel(booking);
+      return;
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -186,6 +197,12 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     } catch (error) {
       if (!mounted) return;
       debugPrint('Cancel booking failed: $error');
+      if (error is PostgrestException &&
+          error.hint == 'nexride_user' &&
+          error.message.contains('30 minutes')) {
+        await _tooLateToCancel(booking);
+        return;
+      }
       showAppSnack(
         context,
         'Unable to cancel booking. Please try again.',
@@ -194,6 +211,37 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     } finally {
       if (mounted) setState(() => _processing.remove(bookingId));
     }
+  }
+
+  /// Within 30 min of pickup: red message + "Chat [driver] instead".
+  Future<void> _tooLateToCancel(Map<String, dynamic> booking) async {
+    final driver = (booking['driver_name']?.toString() ?? 'Driver').split(' ').first;
+    showAppSnack(
+      context,
+      "You can't cancel within 30 minutes of pickup. Chat $driver instead.",
+      success: false,
+    );
+    final chat = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Too Late to Cancel'),
+        content: Text(
+          "Bookings can be cancelled only until 30 minutes before pickup. "
+          "If you can't make it, tell $driver in the chat.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Close'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text('Chat $driver Instead'),
+          ),
+        ],
+      ),
+    );
+    if (chat == true && mounted) _openChat(booking);
   }
 
   void _openChat(Map<String, dynamic> booking) {
@@ -388,7 +436,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                 ),
           children: [
             _PaymentStatus(paymentStatus: pay),
-            if (pay == 'unpaid' || pay == 'disputed') ...[
+            if (pay == 'unpaid' || pay == 'disputed' || pay == 'overdue') ...[
               const SizedBox(height: 10),
               ActivityButton(
                 label: 'Pay driver',
@@ -571,7 +619,8 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
             paymentStatus: booking['payment_status']?.toString() ?? 'unpaid',
           ),
           if ((booking['payment_status'] ?? 'unpaid') == 'unpaid' ||
-              booking['payment_status'] == 'disputed') ...[
+              booking['payment_status'] == 'disputed' ||
+              booking['payment_status'] == 'overdue') ...[
             const SizedBox(height: 10),
             ActivityButton(
               label: 'Pay driver',
@@ -751,6 +800,14 @@ class _PaymentStatus extends StatelessWidget {
           text: 'Marked as paid · waiting for driver to confirm',
           color: Nx.amber,
           background: Nx.amberSoft,
+        );
+      case 'overdue':
+        return const ActivityBanner(
+          icon: Icons.error_outline_rounded,
+          svg: NxIcons.cross,
+          text: 'Payment Overdue · pay now to book new rides',
+          color: Nx.red,
+          background: Nx.redSoft,
         );
       case 'disputed':
         return const ActivityBanner(

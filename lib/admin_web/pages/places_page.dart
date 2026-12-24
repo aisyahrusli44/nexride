@@ -114,7 +114,10 @@ class _PlacesPageState extends State<PlacesPage> {
     );
     if (!ok || !mounted) return;
     try {
-      await _session.service.deleteLocation(l['id'].toString());
+      await _session.service.deleteLocation(
+        l['id'].toString(),
+        name: l['location_name']?.toString(),
+      );
       if (!mounted) return;
       wSuccess(context, 'Place deleted.');
       if (_editing?['id'] == l['id']) _edit(null);

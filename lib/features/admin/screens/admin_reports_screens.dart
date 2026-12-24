@@ -351,7 +351,12 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
       final days = _act != 'suspended'
           ? null
           : (_len == '7 days' ? 7 : (_len == '30 Days' ? 30 : null));
-      await _service.resolveReport(r['id'].toString(), _act, days: days);
+      await _service.resolveReport(
+        r['id'].toString(),
+        _act,
+        days: days,
+        who: r['reported_name']?.toString(),
+      );
       if (mounted) setState(() => _done = true);
     } catch (e) {
       if (mounted) {

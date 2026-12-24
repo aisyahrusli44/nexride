@@ -4,11 +4,14 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
+import android.Manifest;
 import android.os.Build;
+import android.telephony.SmsManager;
 
 import androidx.annotation.NonNull;
 
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -18,6 +21,7 @@ import io.flutter.plugin.common.MethodChannel;
 
 public class MainActivity extends FlutterActivity {
     private static final String CHANNEL = "nexride/google_key";
+    private static final String SMS_CHANNEL = "nexride/sms";
 
     @Override
     public void configureFlutterEngine(@NonNull FlutterEngine flutterEngine) {
@@ -32,6 +36,38 @@ public class MainActivity extends FlutterActivity {
                         result.success(keyInfo());
                     } catch (Exception e) {
                         result.error("unavailable", e.getMessage(), null);
+                    }
+                });
+
+        // SOS: send an SMS straight from the phone (no SMS app step).
+        // Returns false when SEND_SMS is not allowed, so the app can open the
+        // SMS app pre-filled instead.
+        new MethodChannel(flutterEngine.getDartExecutor().getBinaryMessenger(), SMS_CHANNEL)
+                .setMethodCallHandler((call, result) -> {
+                    if (!"send".equals(call.method)) {
+                        result.notImplemented();
+                        return;
+                    }
+                    String phone = call.argument("phone");
+                    String text = call.argument("text");
+                    if (phone == null || phone.isEmpty() || text == null) {
+                        result.success(false);
+                        return;
+                    }
+                    if (checkSelfPermission(Manifest.permission.SEND_SMS)
+                            != PackageManager.PERMISSION_GRANTED) {
+                        result.success(false);
+                        return;
+                    }
+                    try {
+                        SmsManager sms = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                                ? getSystemService(SmsManager.class)
+                                : SmsManager.getDefault();
+                        ArrayList<String> parts = sms.divideMessage(text);
+                        sms.sendMultipartTextMessage(phone, null, parts, null, null);
+                        result.success(true);
+                    } catch (Exception e) {
+                        result.success(false);
                     }
                 });
     }

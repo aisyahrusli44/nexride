@@ -1,3 +1,4 @@
+import '../../payments/screens/driver_wallet_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -42,11 +43,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String _payText = 'Not set yet';
   String? _verifyStatus; // pending | approved | rejected | null
   String? _licenceYear;
+  EmergencyContact? _contact;
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  Future<void> _loadContact() async {
+    try {
+      final c = await loadEmergencyContact(refresh: true);
+      if (mounted) setState(() => _contact = c);
+    } catch (_) {}
   }
 
   /// Changes on every reload so the eco medal reads the latest level.
@@ -57,6 +66,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (me == null) return;
     EcoMedalAvatar.forget(me);
     if (mounted) setState(() => _ecoReload++);
+    _loadContact();
     try {
       final profile = await _supabase
           .from('profiles')
@@ -542,6 +552,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         _payText,
                         () => _push(const PaymentMethodsScreen()),
                       ),
+                      if (_profile?['is_verified_driver'] == true)
+                        _row(
+                          NxIcons.cash,
+                          Nx.purple,
+                          Nx.purpleSoft,
+                          'Driver Wallet',
+                          'Top Up · Commission history',
+                          () => _push(const DriverWalletScreen()),
+                        ),
                       _row(
                         NxIcons.bell,
                         Nx.purple,
@@ -613,8 +632,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         NxIcons.phone,
                         Nx.red,
                         Nx.redSoft,
-                        'Emergency contact',
-                        'Who we call if something goes wrong',
+                        'Emergency Contact',
+                        _contact == null
+                            ? 'Add who we alert when you press SOS'
+                            : _contact!.summary,
                         () => _push(const EmergencyContactScreen()),
                       ),
                       _row(

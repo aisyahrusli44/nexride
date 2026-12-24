@@ -203,7 +203,11 @@ class _AdminSosScreenState extends State<AdminSosScreen> {
     }
     setState(() => _busy = true);
     try {
-      await _service.handleSos(a['id'].toString(), note);
+      await _service.handleSos(
+        a['id'].toString(),
+        note,
+        who: a['student_name']?.toString(),
+      );
       if (!mounted) return;
       nxSuccess(context, 'SOS marked as handled.');
       Navigator.of(context).pop(true);

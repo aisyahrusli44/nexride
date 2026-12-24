@@ -6,6 +6,10 @@ import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_snackbar.dart';
 import '../../../core/widgets/women_only_icon.dart';
 import '../../navigation/screens/main_navigation_screen.dart';
+import '../../safety/emergency_contact.dart';
+import '../terms.dart';
+import 'account_status_screen.dart';
+import 'terms_screen.dart';
 
 /// True when the signed-in user still has no gender saved.
 Future<bool> needsGender() async {
@@ -26,21 +30,100 @@ Future<bool> needsGender() async {
   }
 }
 
-/// The one way into Home after sign in: asks for gender first if missing.
+/// What the signed-in user must do before Home.
+enum ProfileStep { blocked, terms, profile, home }
+
+/// Terms first (never accepted, or a newer version in app_settings), then
+/// Complete Your Profile (gender + emergency contact), then Home.
+/// A network problem never locks anyone out: it goes to Home and asks again
+/// next time.
+Future<ProfileStep> nextProfileStep() async {
+  final db = Supabase.instance.client;
+  final user = db.auth.currentUser;
+  if (user == null) return ProfileStep.home;
+  // 0. Suspended / banned (item 52 · Part 6): red screen, no Home.
+  if (await AccountBlock.load() != null) return ProfileStep.blocked;
+  Map<String, dynamic>? p;
+  try {
+    p = await db
+        .from('profiles')
+        .select('gender, terms_version, emergency_contact_phone')
+        .eq('id', user.id)
+        .maybeSingle();
+  } on PostgrestException catch (e) {
+    // terms_version not added yet (SQL not run): check gender only.
+    debugPrint('Profile step: ${e.message}');
+    try {
+      p = await db
+          .from('profiles')
+          .select('gender, emergency_contact_phone')
+          .eq('id', user.id)
+          .maybeSingle();
+      p = {...?p, 'terms_version': kTermsFallbackVersion};
+    } catch (_) {
+      return ProfileStep.home;
+    }
+  } catch (e) {
+    debugPrint('Profile step: $e');
+    return ProfileStep.home;
+  }
+  if (p == null) return ProfileStep.home;
+
+  // 1. Terms & Conditions.
+  final current = await TermsService.currentVersion();
+  if (termsVersionIsNewer(current, p['terms_version']?.toString())) {
+    // Ticked at Create Account (saved with the sign-up) → just record it.
+    final meta = user.userMetadata ?? {};
+    final metaVersion = meta['terms_version']?.toString() ?? '';
+    if (metaVersion.isNotEmpty && !termsVersionIsNewer(current, metaVersion)) {
+      try {
+        await TermsService.accept(
+          acceptedAt: DateTime.tryParse(
+            meta['terms_accepted_at']?.toString() ?? '',
+          ),
+        );
+      } catch (e) {
+        debugPrint('Accept Terms from sign-up: $e');
+      }
+    } else {
+      return ProfileStep.terms;
+    }
+  }
+
+  // 2. Gender + Emergency Contact.
+  final gender = p['gender']?.toString().trim() ?? '';
+  var hasContact =
+      (p['emergency_contact_phone']?.toString().trim() ?? '').isNotEmpty;
+  if (!hasContact) {
+    try {
+      hasContact = await loadEmergencyContact(refresh: true) != null;
+    } catch (_) {
+      hasContact = true; // offline: ask again next time
+    }
+  }
+  if (gender.isEmpty || !hasContact) return ProfileStep.profile;
+  return ProfileStep.home;
+}
+
+Widget profileStepScreen(ProfileStep step) => switch (step) {
+  ProfileStep.blocked => const AccountStatusScreen(),
+  ProfileStep.terms => const TermsScreen(),
+  ProfileStep.profile => const GenderRequiredScreen(),
+  ProfileStep.home => const MainNavigationScreen(),
+};
+
+/// The one way into Home after sign in: Terms, then Complete Your Profile.
 Future<void> openHomeAfterSignIn(BuildContext context) async {
-  final ask = await needsGender();
+  final step = await nextProfileStep();
   if (!context.mounted) return;
   Navigator.of(context).pushAndRemoveUntil(
-    MaterialPageRoute<void>(
-      builder: (_) =>
-          ask ? const GenderRequiredScreen() : const MainNavigationScreen(),
-    ),
+    MaterialPageRoute<void>(builder: (_) => profileStepScreen(step)),
     (route) => false,
   );
 }
 
-/// "Complete Your Profile": gender is required before Home.
-/// Back does nothing here; the only way on is to save a gender.
+/// "Complete Your Profile": gender + emergency contact are required before
+/// Home. Back does nothing here; the only way on is to save both.
 class GenderRequiredScreen extends StatefulWidget {
   const GenderRequiredScreen({super.key});
 
@@ -52,8 +135,10 @@ class _GenderRequiredScreenState extends State<GenderRequiredScreen> {
   SupabaseClient get _db => Supabase.instance.client;
 
   String? _pick; // 'female' | 'male'
+  String? _savedGender; // already saved (locked): not asked again
   bool _saving = false;
   bool _showError = false;
+  final _contact = EmergencyContactDraft();
   String _name = '';
   String _email = '';
   String? _photo;
@@ -63,6 +148,13 @@ class _GenderRequiredScreenState extends State<GenderRequiredScreen> {
     super.initState();
     _email = _db.auth.currentUser?.email ?? '';
     _loadMe();
+    _contact.load();
+  }
+
+  @override
+  void dispose() {
+    _contact.dispose();
+    super.dispose();
   }
 
   Future<void> _loadMe() async {
@@ -71,7 +163,7 @@ class _GenderRequiredScreenState extends State<GenderRequiredScreen> {
     try {
       final p = await _db
           .from('profiles')
-          .select('full_name, avatar_url')
+          .select('full_name, avatar_url, gender')
           .eq('id', uid)
           .maybeSingle();
       if (!mounted) return;
@@ -79,24 +171,39 @@ class _GenderRequiredScreenState extends State<GenderRequiredScreen> {
         _name = p?['full_name']?.toString().trim() ?? '';
         final a = p?['avatar_url']?.toString() ?? '';
         _photo = a.isEmpty ? null : a;
+        final g = p?['gender']?.toString().trim().toLowerCase() ?? '';
+        _savedGender = g.isEmpty ? null : g;
       });
     } catch (_) {}
   }
 
   Future<void> _continue() async {
     if (_saving) return;
-    final uid = _db.auth.currentUser?.id;
-    if (_pick == null || uid == null) {
+    final needGender = _savedGender == null;
+    final contact = _contact.validate();
+    if (needGender && _pick == null) {
       setState(() => _showError = true);
       nxError(context, 'Please choose your Gender to continue.');
       return;
     }
+    if (contact == null) {
+      nxError(context, 'Please add your Emergency Contact to continue.');
+      return;
+    }
+    final uid = _db.auth.currentUser?.id;
+    if (uid == null) return;
     setState(() => _saving = true);
     try {
-      await _db
-          .from('profiles')
-          .update({'gender': _pick, 'gender_locked': true})
-          .eq('id', uid);
+      if (needGender) {
+        await _db
+            .from('profiles')
+            .update({'gender': _pick, 'gender_locked': true})
+            .eq('id', uid);
+        _savedGender = _pick;
+      }
+      await saveEmergencyContact(contact);
+      if (!mounted) return;
+      await askSmsPermissionForSos(context);
       if (!mounted) return;
       nxSuccess(context, 'Profile Saved. Welcome to NexRide!');
       Navigator.of(context).pushAndRemoveUntil(
@@ -104,11 +211,11 @@ class _GenderRequiredScreenState extends State<GenderRequiredScreen> {
         (route) => false,
       );
     } on PostgrestException catch (e) {
-      debugPrint('Save gender failed: ${e.message}');
-      if (mounted) nxError(context, 'Could not save your Gender. Please try again.');
+      debugPrint('Save profile failed: ${e.message}');
+      if (mounted) nxError(context, 'Could not save your Profile. Please try again.');
     } catch (e) {
-      debugPrint('Save gender failed: $e');
-      if (mounted) nxError(context, 'Could not save your Gender. Please try again.');
+      debugPrint('Save profile failed: $e');
+      if (mounted) nxError(context, 'Could not save your Profile. Please try again.');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -127,7 +234,7 @@ class _GenderRequiredScreenState extends State<GenderRequiredScreen> {
             children: [
               const NxPageHeader(
                 title: 'Complete Your Profile',
-                subtitle: 'One Last Step before you start using NexRide.',
+                subtitle: 'Two quick things before you start using NexRide.',
                 showBack: false,
               ),
               Transform.translate(
@@ -144,10 +251,12 @@ class _GenderRequiredScreenState extends State<GenderRequiredScreen> {
                       const WomenOnlyNote(
                         title: 'Why we ask',
                         text:
-                            'Women-only Rides are only shown to Female students, and only Female drivers can offer them. This keeps those rides safe.',
+                            'Women-only Rides are only shown to Female students. This keeps them safe.',
                       ),
                       const SizedBox(height: 10),
                       _lockNote(),
+                      const SizedBox(height: 12),
+                      EmergencyContactCard(draft: _contact),
                       const SizedBox(height: 18),
                       SizedBox(
                         height: 52,
@@ -280,6 +389,30 @@ class _GenderRequiredScreenState extends State<GenderRequiredScreen> {
             ),
           ),
           const SizedBox(height: 10),
+          if (_savedGender != null)
+            Row(
+              children: [
+                Icon(
+                  _savedGender == 'female'
+                      ? Icons.female_rounded
+                      : Icons.male_rounded,
+                  size: 20,
+                  color: _savedGender == 'female' ? Nx.pink : Nx.purple,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '${_savedGender == 'female' ? 'Female' : 'Male'} · Saved',
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: Nx.ink,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                const Icon(Icons.lock_outline_rounded, size: 16, color: Nx.muted),
+              ],
+            )
+          else
           Row(
             children: [
               option('female', 'Female', Icons.female_rounded, Nx.pink),
@@ -316,7 +449,7 @@ class _GenderRequiredScreenState extends State<GenderRequiredScreen> {
         SizedBox(width: 10),
         Expanded(
           child: Text(
-            "You can't change it after saving. If it is wrong, contact the NexRide admin.",
+            "You can't change it after saving. For drivers, it is checked against the Driving Licence.",
             style: TextStyle(fontSize: 12.5, color: Nx.amber, height: 1.35),
           ),
         ),

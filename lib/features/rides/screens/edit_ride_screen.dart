@@ -1,3 +1,4 @@
+import '../../../core/utils/fare.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -20,7 +21,6 @@ class EditRideScreen extends StatefulWidget {
 }
 
 class _EditRideScreenState extends State<EditRideScreen> {
-  static const double farePerKm = 1.00;
 
   final _supabase = Supabase.instance.client;
   final _rideService = RideService();
@@ -40,7 +40,7 @@ class _EditRideScreenState extends State<EditRideScreen> {
 
   RouteDistance? _distance;
   bool _calculating = false;
-  double? _fare;
+  FareRules _rules = const FareRules();
 
   @override
   void initState() {
@@ -53,7 +53,6 @@ class _EditRideScreenState extends State<EditRideScreen> {
     _date = DateTime(dep.year, dep.month, dep.day);
     _time = TimeOfDay(hour: dep.hour, minute: dep.minute);
     _seats = (widget.ride['available_seats'] as num?)?.toInt() ?? 1;
-    _fare = (widget.ride['fare'] as num?)?.toDouble();
     _wait = (widget.ride['wait_minutes'] as num?)?.toInt() ?? 0;
     _notesController.text = widget.ride['notes']?.toString() ?? '';
     _load();
@@ -94,8 +93,10 @@ class _EditRideScreenState extends State<EditRideScreen> {
         capacity = ((v?['seat_capacity'] as num?)?.toInt() ?? 4).clamp(1, 8);
       }
 
+      final rules = await FareRules.load();
       if (!mounted) return;
       setState(() {
+        _rules = rules;
         _pickup = find(widget.ride['pickup_location_id']);
         _destination = find(widget.ride['destination_location_id']);
         _wait = (extra?['wait_minutes'] as num?)?.toInt() ?? _wait;
@@ -118,13 +119,6 @@ class _EditRideScreenState extends State<EditRideScreen> {
       _toast('Could not load this ride. Please try again.', error: true);
     }
   }
-
-  /// km × RM 1.00, to 2 decimals, between RM 1 and RM 50.
-  double? get _suggested => _distance == null
-      ? null
-      : ((_distance!.km * farePerKm * 100).round() / 100)
-            .clamp(1.0, 50.0)
-            .toDouble();
 
   /// Bumped on every new calculation so an older, slower answer is ignored.
   int _calcSeq = 0;
@@ -164,7 +158,6 @@ class _EditRideScreenState extends State<EditRideScreen> {
     if (!mounted || seq != _calcSeq) return;
     setState(() {
       _distance = d;
-      _fare = _suggested;
       _calculating = false;
     });
   }
@@ -203,8 +196,8 @@ class _EditRideScreenState extends State<EditRideScreen> {
       );
     }
 
-    if (_fare == null || _fare! <= 0) {
-      return _toast('Set a fare first.', error: true);
+    if (_distance == null) {
+      return _toast('Wait for the route distance, then try again.', error: true);
     }
 
     final departure = DateTime(
@@ -229,7 +222,7 @@ class _EditRideScreenState extends State<EditRideScreen> {
         destinationLocationId: _destination!['id'].toString(),
         departureTime: departure,
         availableSeats: _seats,
-        fare: _fare!,
+        fare: Fare.of(_distance!.km, 1, _rules).eachPays,
         notes: _notesController.text.trim().isEmpty
             ? null
             : _notesController.text.trim(),
@@ -239,14 +232,14 @@ class _EditRideScreenState extends State<EditRideScreen> {
           .update({
             'wait_minutes': _wait,
             'distance_km': _distance?.km,
-            'suggested_fare': _suggested,
           })
           .eq('id', widget.ride['id']);
       if (!mounted) return;
       _toast('Ride updated successfully. Your passengers have been told.');
       Navigator.of(context).pop(true);
     } on PostgrestException catch (e) {
-      _toast(e.message, error: true);
+      debugPrint('Edit ride failed: ${e.message}');
+      _toast(e.hint == 'nexride_user' ? e.message : 'Could not update the ride. Please try again.', error: true);
     } catch (e) {
       debugPrint('Edit ride save failed: $e');
       _toast('Could not update the ride. Please try again.', error: true);
@@ -435,7 +428,7 @@ class _EditRideScreenState extends State<EditRideScreen> {
                           ),
                           Row(
                             children: [
-                              Expanded(child: _label('Your trip fare')),
+                              Expanded(child: _label('Trip Fare (Set by NexRide)')),
                               if (_calculating)
                                 const SizedBox(
                                   width: 14,
@@ -445,45 +438,22 @@ class _EditRideScreenState extends State<EditRideScreen> {
                                     color: Nx.teal,
                                   ),
                                 )
-                              else if (_suggested != null &&
-                                  _fare != null &&
-                                  (_fare! - _suggested!).abs() > 0.001)
-                                TextButton(
-                                  onPressed: () =>
-                                      setState(() => _fare = _suggested),
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: Nx.purple,
-                                    padding: EdgeInsets.zero,
-                                  ),
-                                  child: Text(
-                                    'Use suggested RM ${_suggested!.toStringAsFixed(2)}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                              else if (_distance != null)
+                                Text(
+                                  rm(Fare.of(_distance!.km, 1, _rules).tripFare),
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: Nx.teal,
                                   ),
                                 ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              NxStepper(
-                                value: _fare == null
-                                    ? 'RM --'
-                                    : 'RM ${_fare!.toStringAsFixed(2)}',
-                                onMinus: (_fare ?? 0) > 1
-                                    ? () => setState(() => _fare = _fare! - 0.5)
-                                    : null,
-                                onPlus: _fare != null && _fare! < 50
-                                    ? () => setState(() => _fare = _fare! + 0.5)
-                                    : null,
-                              ),
                             ],
                           ),
                           if (_distance != null) ...[
                             const SizedBox(height: 8),
                             Text(
-                              '${_distance!.km.toStringAsFixed(1)} KM × RM 1.00 per KM = RM ${_suggested!.toStringAsFixed(2)} suggested',
+                              '${_distance!.km.toStringAsFixed(1)} KM → ${Fare.of(_distance!.km, 1, _rules).kmRounded} KM × ${_rules.perKmLabel} per KM. '
+                              'Fixed: Drivers can\'t change the fare. Each Passenger pays the Trip Fare ÷ Passengers, rounded up to the next RM 1.',
                               style: const TextStyle(
                                 fontSize: 12,
                                 color: Nx.muted,

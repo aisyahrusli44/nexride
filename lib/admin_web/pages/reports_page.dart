@@ -356,7 +356,12 @@ class _ReportPanelState extends State<_ReportPanel> {
       final days = _act != 'suspended'
           ? null
           : (_len == '7 days' ? 7 : (_len == '30 Days' ? 30 : null));
-      await _service.resolveReport(r['id'].toString(), _act, days: days);
+      await _service.resolveReport(
+        r['id'].toString(),
+        _act,
+        days: days,
+        who: r['reported_name']?.toString(),
+      );
       final note = _note.text.trim();
       if (note.isNotEmpty) {
         try {

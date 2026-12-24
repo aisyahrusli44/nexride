@@ -1,3 +1,4 @@
+import '../../../core/utils/fare.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/nexride_ui.dart';
@@ -40,7 +41,7 @@ class _TripArrivedScreenState extends State<TripArrivedScreen> {
       _booking['driver_id']?.toString() ?? _ride['driver_id']?.toString() ?? '';
   String get _driverName => _booking['driver_name']?.toString() ?? 'Driver';
   String get _first => firstName(_driverName);
-  double get _fare => (_ride['fare'] as num?)?.toDouble() ?? 0;
+  double get _fare => bookingShare(_booking, _ride);
 
   @override
   void initState() {
@@ -185,6 +186,8 @@ class _TripArrivedScreenState extends State<TripArrivedScreen> {
             Text(
               paid
                   ? 'RM ${_fare.toStringAsFixed(2)} paid to $_first. Thank you!'
+                  : status == 'overdue'
+                  ? 'Your RM ${_fare.toStringAsFixed(2)} is overdue. Pay $_first now to book new rides.'
                   : status == 'rider_marked_paid'
                   ? 'Waiting for $_first to confirm your RM ${_fare.toStringAsFixed(2)}.'
                   : 'Please pay $_first RM ${_fare.toStringAsFixed(2)}.',
@@ -214,7 +217,9 @@ class _TripArrivedScreenState extends State<TripArrivedScreen> {
             if (done != null) TripRow('Arrived', chatTime(done)),
             if (km != null) TripRow('Distance', '${km.toStringAsFixed(1)} KM'),
             TripRow('Driver', _driverName),
-            TripRow('Fare', 'RM ${_fare.toStringAsFixed(2)}', bold: true, color: Nx.teal),
+            if (km != null) TripRow('Trip Fare', rm(Fare.of(km, _passengers < 1 ? 1 : _passengers).tripFare)),
+            TripRow('Passengers', '${_passengers < 1 ? 1 : _passengers}'),
+            TripRow('Your Fare (Rounded Up)', rm(_fare), bold: true, color: Nx.teal),
           ],
         ),
       ),

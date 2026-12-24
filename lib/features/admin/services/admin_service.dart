@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// All admin actions go through Supabase functions that check the admin role.
@@ -77,11 +78,38 @@ class AdminService {
     return List<Map<String, dynamic>>.from(rows as List);
   }
 
+  /// Adds a row to the activity log (supabase/migrations/
+  /// 2026_12_24_settings_activity_log.sql). Never blocks the action itself.
+  Future<void> logActivity(
+    String type,
+    String action, {
+    String? targetType,
+    String? targetId,
+    Map<String, dynamic>? details,
+  }) async {
+    try {
+      await _supabase.rpc(
+        'log_activity',
+        params: {
+          'p_type': type,
+          'p_action': action,
+          'p_target_type': targetType,
+          'p_target_id': targetId,
+          'p_details': details ?? <String, dynamic>{},
+        },
+      );
+    } catch (e) {
+      debugPrint('log_activity: $e');
+    }
+  }
+
+  /// [who] = the driver's name, only for the activity log.
   Future<void> reviewVerification(
     String id, {
     required bool approve,
     String? title,
     String? reason,
+    String? who,
   }) async {
     await _supabase.rpc(
       'admin_review_verification',
@@ -92,6 +120,22 @@ class AdminService {
         'p_reason': reason,
       },
     );
+    final name = _who(who, 'a driver');
+    await logActivity(
+      'driver',
+      approve
+          ? 'Approved driver verification for $name'
+          : 'Rejected driver verification for $name'
+                '${(title ?? '').trim().isEmpty ? '' : ' · ${title!.trim()}'}',
+      targetType: 'driver_verification',
+      targetId: id,
+      details: {'approved': approve, 'reason_title': ?title},
+    );
+  }
+
+  static String _who(String? who, String fallback) {
+    final w = (who ?? '').trim();
+    return w.isEmpty ? fallback : w;
   }
 
   Future<List<Map<String, dynamic>>> reports() async {
@@ -130,14 +174,30 @@ class AdminService {
   }
 
   /// action: dismissed | warned | suspended. days null = permanent (suspend only).
+  /// [who] = the reported user's name, only for the activity log.
   Future<void> resolveReport(
     String reportId,
     String action, {
     int? days,
+    String? who,
   }) async {
     await _supabase.rpc(
       'admin_resolve_report',
       params: {'p_report_id': reportId, 'p_action': action, 'p_days': days},
+    );
+    final name = _who(who, 'the reported user');
+    await logActivity(
+      'account',
+      switch (action) {
+        'dismissed' => 'Dismissed a report about $name',
+        'warned' => 'Warned $name (report resolved)',
+        _ =>
+          'Suspended $name ${days == null ? 'permanently' : 'for $days days'} '
+              '(report resolved)',
+      },
+      targetType: 'report',
+      targetId: reportId,
+      details: {'decision': action, 'days': ?days},
     );
   }
 
@@ -146,7 +206,14 @@ class AdminService {
       'admin_announce',
       params: {'p_title': title, 'p_message': message},
     );
-    return (n as num?)?.toInt() ?? 0;
+    final sent = (n as num?)?.toInt() ?? 0;
+    await logActivity(
+      'account',
+      'Sent announcement "${title.trim()}" to $sent students',
+      targetType: 'announcement',
+      details: {'title': title.trim(), 'sent_to': sent},
+    );
+    return sent;
   }
 
   /// Geran path and car owner details for one verification
@@ -237,6 +304,13 @@ class AdminService {
           .insert(data)
           .select(cols)
           .single();
+      await logActivity(
+        'place',
+        'Added location $cleanName',
+        targetType: 'location',
+        targetId: row['id']?.toString(),
+        details: {'area': data['campus']},
+      );
       return Map<String, dynamic>.from(row);
     }
 
@@ -280,6 +354,13 @@ class AdminService {
     if (rows.isEmpty) {
       throw 'No permission to edit places. Run the admin locations SQL.';
     }
+    await logActivity(
+      'place',
+      'Edited location $cleanName',
+      targetType: 'location',
+      targetId: id,
+      details: {'area': data['campus']},
+    );
     return Map<String, dynamic>.from(rows.first as Map);
   }
 
@@ -293,8 +374,15 @@ class AdminService {
     }
   }
 
-  Future<void> deleteLocation(String id) async {
+  /// [name] = the place's name, only for the activity log.
+  Future<void> deleteLocation(String id, {String? name}) async {
     await _supabase.from('campus_locations').delete().eq('id', id);
+    await logActivity(
+      'place',
+      'Deleted location ${_who(name, '#$id')}',
+      targetType: 'location',
+      targetId: id,
+    );
   }
 
   /// SOS alerts with student, ride, driver and car. status: active | handled
@@ -307,10 +395,18 @@ class AdminService {
     return (r as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
-  Future<void> handleSos(String id, String note) async {
+  /// [who] = the student who sent the SOS, only for the activity log.
+  Future<void> handleSos(String id, String note, {String? who}) async {
     await _supabase.rpc(
       'admin_handle_sos',
       params: {'p_id': id, 'p_note': note},
+    );
+    await logActivity(
+      'sos',
+      'Handled SOS alert from ${_who(who, 'a student')}',
+      targetType: 'sos_alert',
+      targetId: id,
+      details: {'note': note},
     );
   }
 }

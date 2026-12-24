@@ -117,6 +117,11 @@ class TripService {
     );
   }
 
+  /// Driver: passenger didn't come 5 min after Arrived (server checks).
+  Future<void> markNoShow(String bookingId) async {
+    await _db.rpc('mark_no_show', params: {'p_booking': bookingId});
+  }
+
   /// Accepted passengers of a ride (driver sees payment details too).
   Future<List<Map<String, dynamic>>> passengers(String rideId) async {
     final r = await _db.rpc('trip_passengers', params: {'p_ride': rideId});
@@ -256,6 +261,7 @@ String firstName(String? full, [String fallback = 'Driver']) {
   'confirmed' => ('Paid', true, false),
   'rider_marked_paid' => ('Waiting', false, false),
   'disputed' => ('Not Received', false, true),
+  'overdue' => ('Overdue', false, true),
   _ => ('Not Paid', false, false),
 };
 

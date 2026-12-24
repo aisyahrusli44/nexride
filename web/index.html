@@ -1,6 +1,14 @@
 <!DOCTYPE html>
 <html>
 <head>
+  <script>
+    // Public SOS live location (item 52): /sos/<token> → /#/sos/<token>,
+    // because the console uses # links. Runs before the app loads.
+    (function () {
+      var m = location.pathname.match(/^\/sos\/([0-9a-f]{32})\/?$/);
+      if (m) location.replace('/#/sos/' + m[1]);
+    })();
+  </script>
   <!--
     If you are serving your web app in a path other than the root, change the
     href value below to reflect the base path you are serving from.

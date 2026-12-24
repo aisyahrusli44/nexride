@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/services/route_distance_service.dart';
+import '../../../core/utils/fare.dart';
 import '../../../core/widgets/women_only_icon.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/utils/text_format.dart';
@@ -34,14 +34,11 @@ class OfferRideScreen extends StatefulWidget {
 }
 
 class _OfferRideScreenState extends State<OfferRideScreen> {
-  static const double farePerKm = 1.00; // RM 1 per km, whole trip
-
   final _supabase = Supabase.instance.client;
   final _vehicleService = VehicleService();
   final _rideService = RideService();
   final _distanceService = RouteDistanceService();
   final _notesController = TextEditingController();
-  final _fareController = TextEditingController();
 
   bool _loading = true;
   bool _publishing = false;
@@ -64,7 +61,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
 
   RouteDistance? _distance;
   bool _calculating = false;
-  double? _fare;
+  FareRules _rules = const FareRules();
   bool _womenOnly = false;
 
   @override
@@ -93,7 +90,6 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
   @override
   void dispose() {
     _notesController.dispose();
-    _fareController.dispose();
     super.dispose();
   }
 
@@ -131,6 +127,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
     try {
       final me = _supabase.auth.currentUser?.id;
       final vehicles = await _vehicleService.getMyVehicles();
+      final rules = await FareRules.load();
       Map<String, dynamic>? profile;
       Map<String, dynamic>? pay;
       if (me != null) {
@@ -149,6 +146,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
       }
       if (!mounted) return;
       setState(() {
+        _rules = rules;
         _vehicles = vehicles;
         _vehicleId = vehicles.isNotEmpty
             ? vehicles.first['id'].toString()
@@ -178,13 +176,6 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
     if (v.isEmpty) return 4;
     return ((v.first['seat_capacity'] as num?)?.toInt() ?? 4).clamp(1, 8);
   }
-
-  /// km × RM 1.00, to 2 decimals, between RM 1 and RM 50 (same as the fare box).
-  double? get _suggested => _distance == null
-      ? null
-      : ((_distance!.km * farePerKm * 100).round() / 100)
-            .clamp(1.0, 50.0)
-            .toDouble();
 
   /// Bumped on every new calculation so an older, slower answer is ignored.
   int _calcSeq = 0;
@@ -228,20 +219,6 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
       _distance = d;
       _calculating = false;
     });
-    _setFare(_suggested!);
-  }
-
-  /// Sets the fare and shows it in the fare box.
-  void _setFare(double value) {
-    final v = value.clamp(1.0, 50.0).toDouble();
-    setState(() => _fare = v);
-    _fareController.text = v.toStringAsFixed(2);
-  }
-
-  /// What the driver types in the fare box.
-  void _onFareTyped(String text) {
-    final v = double.tryParse(text.trim());
-    setState(() => _fare = v);
   }
 
   Future<void> _chooseDate() async {
@@ -281,9 +258,8 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
       return _showMessage('Pickup and destination must be different places.');
     }
 
-    if (_fare == null || _fare! <= 0) return _showMessage('Set a fare first.');
-    if (_fare! < 1 || _fare! > 50) {
-      return _showMessage('Fare must be between RM 1 and RM 50.');
+    if (_distance == null) {
+      return _showMessage('Wait for the route distance, then try again.');
     }
 
     final departure = DateTime(
@@ -304,7 +280,8 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
         destinationLocationId: _destination!['id'].toString(),
         departureTime: departure,
         availableSeats: _seats,
-        fare: _fare!,
+        fare: Fare.of(_distance!.km, 1, _rules).eachPays,
+        distanceKm: _distance!.km,
         vehicleId: _vehicleId!,
         notes: _notesController.text.trim().isEmpty
             ? null
@@ -317,8 +294,6 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
           .update({
             'women_only': _canOfferWomenOnly && _womenOnly,
             'wait_minutes': _wait,
-            'distance_km': _distance?.km,
-            'suggested_fare': _suggested,
           })
           .eq('id', ride['id']);
 
@@ -328,7 +303,9 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
     } on PostgrestException catch (e) {
       debugPrint('Publish ride failed: ${e.message} | ${e.code} | ${e.details}');
       _showMessage(
-        e.message.contains('Only verified Female drivers')
+        e.hint == 'nexride_user'
+            ? e.message
+            : e.message.contains('Only verified Female drivers')
             ? 'Only verified Female drivers can offer Women Passengers Only rides.'
             : 'Could not publish the ride. Please try again.',
       );
@@ -670,11 +647,22 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
   }
 
   Widget _seatsAndFareCard() {
-    final suggested = _suggested;
-    final changed =
-        suggested != null &&
-        _fare != null &&
-        (_fare! - suggested).abs() > 0.001;
+    final km = _distance?.km;
+    final rules = _rules;
+    final trip = km == null ? null : Fare.of(km, 1, rules);
+
+    Widget cell(String t, {bool head = false, Color? color, TextAlign align = TextAlign.left}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 8),
+          child: Text(
+            t,
+            textAlign: align,
+            style: TextStyle(
+              fontSize: head ? 11.5 : 13,
+              fontWeight: head ? FontWeight.w700 : FontWeight.w600,
+              color: color ?? (head ? Nx.subtle : Nx.ink),
+            ),
+          ),
+        );
 
     return _card(
       children: [
@@ -707,7 +695,33 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
           padding: EdgeInsets.symmetric(vertical: 14),
           child: Divider(height: 1, color: Nx.line),
         ),
-        _label('Smart fare suggestion'),
+        Row(
+          children: [
+            Expanded(child: _label('Trip Fare (Set by NexRide)')),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: Nx.tealSoft,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.lock_rounded, size: 12, color: Nx.teal),
+                  SizedBox(width: 4),
+                  Text(
+                    'Fixed',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: Nx.teal,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
         const SizedBox(height: 10),
         Container(
           padding: const EdgeInsets.all(12),
@@ -741,6 +755,11 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                       style: TextStyle(fontSize: 13, color: Nx.teal),
                     ),
                   ],
+                )
+              : trip == null
+              ? const Text(
+                  'Could not get the route distance. Choose the places again.',
+                  style: TextStyle(fontSize: 13, color: Nx.red, fontWeight: FontWeight.w600),
                 )
               : Row(
                   children: [
@@ -791,11 +810,11 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         const Text(
-                          'Suggested',
+                          'Trip Fare',
                           style: TextStyle(fontSize: 11.5, color: Nx.subtle),
                         ),
                         Text(
-                          'RM ${suggested!.toStringAsFixed(2)}',
+                          rm(trip.tripFare),
                           style: const TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.w800,
@@ -807,145 +826,60 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                   ],
                 ),
         ),
-        if (_distance != null && !_calculating) ...[
+        if (trip != null && !_calculating) ...[
           const SizedBox(height: 6),
           Text(
-            'Formula: ${_distance!.km.toStringAsFixed(1)} KM × RM 1.00 per KM = RM ${suggested!.toStringAsFixed(2)} for the whole trip',
+            'Formula: ${trip.km.toStringAsFixed(1)} KM → ${trip.kmRounded} KM × ${rules.perKmLabel} per KM = ${rm(trip.tripFare)} for the whole trip',
             style: const TextStyle(fontSize: 12, color: Nx.muted),
           ),
-        ],
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            Expanded(child: _label('Your trip fare')),
-            const Text(
-              'Tap to type · RM 1 to RM 50',
-              style: TextStyle(fontSize: 12, color: Nx.muted),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _fareController,
-          onChanged: _onFareTyped,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: [
-            FilteringTextInputFormatter.allow(RegExp(r'^\d{0,2}(\.\d{0,2})?')),
-          ],
-          style: const TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            color: Nx.ink,
-          ),
-          decoration: InputDecoration(
-            hintText: '0.00',
-            prefixIcon: const Padding(
-              padding: EdgeInsets.only(left: 14, right: 8),
-              child: Text(
-                'RM',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: Nx.muted,
-                ),
-              ),
-            ),
-            prefixIconConstraints: const BoxConstraints(minWidth: 0),
-            suffixIcon: const Icon(
-              Icons.edit_outlined,
-              size: 18,
-              color: Nx.faint,
-            ),
-            contentPadding: const EdgeInsets.symmetric(vertical: 14),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: Nx.purple, width: 1.5),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: Nx.purple, width: 2),
-            ),
-          ),
-        ),
-        if (suggested != null) ...[
+          const SizedBox(height: 14),
+          _label('Each Passenger Pays'),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              for (final (i, c) in _fareChips(suggested).indexed) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Expanded(flex: i == 0 ? 16 : 10, child: _fareChip(c.$1, c.$2)),
+          Container(
+            decoration: BoxDecoration(
+              border: Border.all(color: Nx.line),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Table(
+              columnWidths: const {
+                0: FlexColumnWidth(1.2),
+                1: FlexColumnWidth(1.3),
+                2: FlexColumnWidth(1.3),
+                3: FlexColumnWidth(1.2),
+              },
+              children: [
+                TableRow(
+                  decoration: const BoxDecoration(color: Color(0xFFF9F9FB)),
+                  children: [
+                    cell('Passengers', head: true),
+                    cell('Each Pays', head: true),
+                    cell('You Collect', head: true),
+                    cell('You Earn', head: true, align: TextAlign.right),
+                  ],
+                ),
+                for (var n = 1; n <= _seats; n++)
+                  () {
+                    final f = Fare.of(km!, n, rules);
+                    return TableRow(
+                      children: [
+                        cell('$n'),
+                        cell(rm(f.eachPays), color: Nx.teal),
+                        cell(rm(f.driverCollects)),
+                        cell(rm(f.driverEarns), align: TextAlign.right),
+                      ],
+                    );
+                  }(),
               ],
-            ],
+            ),
           ),
-        ],
-        if (suggested != null && _fare != null) ...[
           const SizedBox(height: 8),
           Text(
-            !changed
-                ? 'Same as suggested fare.'
-                : _fare! > suggested
-                ? 'RM ${(_fare! - suggested).toStringAsFixed(2)} above suggested. Passengers see your fare, not the suggestion.'
-                : 'RM ${(suggested - _fare!).toStringAsFixed(2)} below suggested. Lower fares fill seats faster.',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: !changed
-                  ? Nx.muted
-                  : (_fare! > suggested ? Nx.amber : Nx.green),
-            ),
+            'Each share is rounded up to the next RM 1. Everyone on the ride pays the same, and a share never goes up after booking. '
+            'NexRide takes a ${rules.commissionLabel} Commission from your Wallet when the trip ends.',
+            style: const TextStyle(fontSize: 12, color: Nx.muted, height: 1.35),
           ),
         ],
       ],
-    );
-  }
-
-  /// Suggested fare, then the whole ringgit below and above it (easier for cash).
-  List<(double, String)> _fareChips(double suggested) {
-    var lo = suggested.floorToDouble();
-    var hi = suggested.ceilToDouble();
-    if (lo == hi) {
-      lo = suggested - 1;
-      hi = suggested + 1;
-    }
-    lo = lo.clamp(1.0, 50.0).toDouble();
-    hi = hi.clamp(1.0, 50.0).toDouble();
-    return [
-      (suggested, 'Suggested RM ${suggested.toStringAsFixed(2)}'),
-      if (lo != suggested) (lo, 'RM ${lo.toStringAsFixed(0)}'),
-      if (hi != suggested && hi != lo) (hi, 'RM ${hi.toStringAsFixed(0)}'),
-    ];
-  }
-
-  Widget _fareChip(double value, String label) {
-    final on = _fare != null && (_fare! - value).abs() < 0.001;
-    return Material(
-      color: on ? Nx.tealSoft : Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: on ? Nx.teal : Nx.border, width: 1.5),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () {
-          FocusScope.of(context).unfocus();
-          _setFare(value);
-        },
-        child: SizedBox(
-          height: 38,
-          child: Center(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: on ? Nx.teal : const Color(0xFF3F3F46),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 

@@ -96,6 +96,7 @@ class RideService {
     required double fare,
     required String vehicleId,
     String? notes,
+    double? distanceKm,
   }) async {
     final userId = _requireUserId();
 
@@ -145,7 +146,8 @@ class RideService {
       'destination_location_id': destinationId,
       'departure_time': departureTime.toUtc().toIso8601String(),
       'available_seats': availableSeats,
-      'fare': fare,
+      'fare': fare, // the server sets the real fixed fare from distance_km
+      'distance_km': ?distanceKm,
       'notes': _normaliseNotes(notes),
       'status': 'available',
     };

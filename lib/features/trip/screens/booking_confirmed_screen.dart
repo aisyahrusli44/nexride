@@ -1,3 +1,4 @@
+import '../../../core/utils/fare.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -49,7 +50,7 @@ class _BookingConfirmedScreenState extends State<BookingConfirmedScreen> {
   String get _first => firstName(_driverName);
   bool get _accepted => _booking['status'] == 'accepted' || _booking['status'] == 'completed';
   TripStage get _stage => tripStageOf(_ride);
-  double get _fare => (_ride['fare'] as num?)?.toDouble() ?? 0;
+  double get _fare => bookingShare(_booking, _ride);
 
   @override
   void initState() {
@@ -208,7 +209,6 @@ class _BookingConfirmedScreenState extends State<BookingConfirmedScreen> {
     final status = _booking['payment_status']?.toString();
     final n = _people.isEmpty ? 1 : _people.length;
     final km = (_ride['distance_km'] as num?)?.toDouble();
-    final payBy = dep?.add(const Duration(hours: 24));
     final method = switch (_booking['payment_method']?.toString()) {
       'cash' => 'Cash',
       'duitnow_qr' => 'DuitNow QR',
@@ -254,10 +254,11 @@ class _BookingConfirmedScreenState extends State<BookingConfirmedScreen> {
             TripLabel('Payment', trailing: PayChip(status)),
             TripRow('Method', method.isEmpty ? '-' : method),
             if (km != null) TripRow('Distance', '${km.toStringAsFixed(1)} KM'),
-            TripRow('Total Fare', 'RM ${(_fare * n).toStringAsFixed(2)}'),
+            if (km != null) TripRow('Trip Fare', rm(Fare.of(km, n).tripFare)),
             TripRow('Passengers', '$n'),
-            TripRow('Your Share', 'RM ${_fare.toStringAsFixed(2)}', bold: true, color: Nx.teal),
-            if (payBy != null) TripRow('Pay By', nxFriendlyDateTime(payBy)),
+            TripRow('Your Fare (Rounded Up)', rm(_fare), bold: true, color: Nx.teal),
+            const TripRow('When to Pay', 'During the trip (Start → End)'),
+            const TripRow('Pay By', 'When the trip ends'),
             TripRow('Pay To', _driverName),
             if (_accepted && status != 'confirmed') ...[
               const SizedBox(height: 8),

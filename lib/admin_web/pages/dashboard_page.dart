@@ -217,7 +217,35 @@ class _DashboardPageState extends State<DashboardPage> {
           delta: avgDelta,
           note: 'vs last week',
         ),
+        _StatCard(
+          label: 'Commission (${_rate()})',
+          colors: const (
+            Color(0xFFFEF9E7),
+            Color(0xFFFDE68A),
+            Color(0xFFCA8A04),
+          ),
+          icon: Icons.account_balance_wallet_outlined,
+          value: 'RM ${((_s.commission['this_week'] as num?) ?? 0).toStringAsFixed(2)}',
+          delta: _commissionDelta(),
+          note: 'this week · ${_s.commission['trips_week'] ?? 0} trips',
+        ),
       ],
+    );
+  }
+
+  String _rate() {
+    final r = (_s.commission['rate'] as num?) ?? 10;
+    return '${r == r.roundToDouble() ? r.toStringAsFixed(0) : r.toStringAsFixed(1)}%';
+  }
+
+  (String, Tone)? _commissionDelta() {
+    final a = (_s.commission['this_week'] as num?)?.toDouble();
+    final b = (_s.commission['last_week'] as num?)?.toDouble();
+    if (a == null || b == null) return null;
+    final d = a - b;
+    return (
+      '${d >= 0 ? '+' : '−'}RM ${d.abs().toStringAsFixed(2)}',
+      d > 0 ? Tone.success : (d < 0 ? Tone.danger : Tone.neutral),
     );
   }
 
@@ -325,7 +353,8 @@ class _DashboardPageState extends State<DashboardPage> {
     final pending = _s.pending;
     final open = _s.openReports;
     final urgent = _s.urgentReports;
-    final total = pending + open;
+    final topups = _s.pendingTopups;
+    final total = pending + open + topups;
     return WCard(
       title: 'Needs your attention',
       subtitle: 'Tasks waiting for you today',
@@ -356,6 +385,14 @@ class _DashboardPageState extends State<DashboardPage> {
                 : (urgent == 0 ? 'None urgent' : '$urgent marked as urgent'),
             count: open,
             route: AdminRoutes.reports,
+          ),
+          _attentionRow(
+            icon: Icons.account_balance_wallet_outlined,
+            tone: Tone.success,
+            title: 'Wallet top-ups',
+            sub: topups == 0 ? 'No receipts waiting' : 'Receipts waiting for approval',
+            count: topups,
+            route: AdminRoutes.walletTopups,
           ),
         ],
       ),

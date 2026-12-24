@@ -5,6 +5,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:nexride/admin_web/pages/account_page.dart';
+import 'package:nexride/admin_web/pages/activity_log_page.dart';
+import 'package:nexride/admin_web/pages/fare_settings_page.dart';
+import 'package:nexride/admin_web/pages/sos_live_page.dart';
+import 'package:nexride/admin_web/pages/users_page.dart';
+import 'package:nexride/admin_web/pages/wallet_topups_page.dart';
 import 'package:nexride/admin_web/pages/announcement_page.dart';
 import 'package:nexride/admin_web/pages/dashboard_page.dart';
 import 'package:nexride/admin_web/pages/drivers_page.dart';
@@ -37,6 +42,11 @@ void main() {
     'places': const PlacesPage(),
     'announcement': const AnnouncementPage(),
     'account': const AccountPage(),
+    'activity log': const ActivityLogPage(),
+    'users': const UsersPage(),
+    'wallet top-ups': const WalletTopupsPage(),
+    'fare & commission': const FareSettingsPage(),
+    'sos live (public)': const SosLivePage(token: '0123456789abcdef0123456789abcdef'),
   };
 
   for (final e in pages.entries) {

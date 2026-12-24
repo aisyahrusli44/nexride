@@ -40,6 +40,11 @@ class AdminSession extends ChangeNotifier {
   bool get signedIn => user != null;
 
   int get pending => (stats['pending_verifications'] as num?)?.toInt() ?? 0;
+
+  /// Wallet commission summary (admin_commission_summary): this week,
+  /// last week, rate, and top-ups waiting for review.
+  Map<String, dynamic> commission = {};
+  int get pendingTopups => (commission['pending_topups'] as num?)?.toInt() ?? 0;
   /// All reports from admin_list_reports, minus SOS rows (see [isSosReport]).
   /// The sidebar badge, the bell, the Dashboard and the Reports page all
   /// count from this one list, so they always agree.
@@ -154,6 +159,10 @@ class AdminSession extends ChangeNotifier {
     try {
       await loadReports();
     } catch (_) {}
+    try {
+      final c = await _db.rpc('admin_commission_summary');
+      if (c is Map) commission = Map<String, dynamic>.from(c);
+    } catch (_) {}
     notifyListeners();
   }
 
@@ -168,6 +177,7 @@ class AdminSession extends ChangeNotifier {
     _isAdmin = null;
     _checkedFor = null;
     stats = {};
+    commission = {};
     sos = [];
     cache.clear();
     await _db.auth.signOut();

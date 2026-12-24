@@ -174,7 +174,9 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
     } on PostgrestException catch (e) {
       debugPrint('Book ride failed: ${e.message}');
       _showMessage(
-        e.message.contains('Female passengers only')
+        e.hint == 'nexride_user'
+            ? e.message
+            : e.message.contains('Female passengers only')
             ? 'This ride is for Female passengers only.'
             : 'Could not send your booking. Please try again.',
         error: true,

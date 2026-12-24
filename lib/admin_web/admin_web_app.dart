@@ -4,6 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'pages/account_page.dart';
+import 'pages/activity_log_page.dart';
+import 'pages/fare_settings_page.dart';
+import 'pages/users_page.dart';
+import 'pages/wallet_topups_page.dart';
 import 'pages/announcement_page.dart';
 import 'pages/notifications_page.dart';
 import 'pages/dashboard_page.dart';
@@ -13,6 +17,7 @@ import 'pages/places_page.dart';
 import 'pages/reports_page.dart';
 import 'pages/reset_password_page.dart';
 import 'pages/sos_list_page.dart';
+import 'pages/sos_live_page.dart';
 import 'pages/sos_page.dart';
 import 'services/admin_session.dart';
 import 'theme/admin_theme.dart';
@@ -79,10 +84,24 @@ class _AdminWebAppState extends State<AdminWebApp> {
       page = const AnnouncementPage();
     } else if (path == AdminRoutes.account) {
       page = const AccountPage();
+    } else if (path == AdminRoutes.activityLog) {
+      page = const ActivityLogPage();
+    } else if (path == AdminRoutes.walletTopups) {
+      page = const WalletTopupsPage();
+    } else if (path == AdminRoutes.fareSettings) {
+      page = const FareSettingsPage();
+    } else if (path == AdminRoutes.users) {
+      page = const UsersPage();
     } else if (path == AdminRoutes.notifications) {
       page = const NotificationsPage();
     } else if (path == AdminRoutes.sosList) {
       page = const SosListPage();
+    } else if (uri.pathSegments.length == 2 &&
+        uri.pathSegments[0] == 'sos' &&
+        SosLivePage.isToken(uri.pathSegments[1])) {
+      // Public live location for the Emergency Contact: no sign-in.
+      page = SosLivePage(token: uri.pathSegments[1]);
+      guarded = false;
     } else if (uri.pathSegments.length == 2 && uri.pathSegments[0] == 'sos') {
       page = SosPage(id: uri.pathSegments[1]);
     } else {

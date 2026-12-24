@@ -41,6 +41,9 @@ class EcoStats {
     this.levelAfterExpiryKey = 'none',
     this.lifetimeKm = 0,
     this.seatsShared = 0,
+    this.earnedKey,
+    this.heldUntil,
+    this.banned = false,
   });
 
   factory EcoStats.fromRow(Map row) => EcoStats(
@@ -53,6 +56,9 @@ class EcoStats {
     levelAfterExpiryKey: row['level_after_expiry']?.toString() ?? 'none',
     lifetimeKm: (row['lifetime_km_saved'] as num?)?.toDouble() ?? 0,
     seatsShared: (row['seats_shared'] as num?)?.toInt() ?? 0,
+    earnedKey: row['earned_level']?.toString(),
+    heldUntil: DateTime.tryParse(row['held_until']?.toString() ?? '')?.toLocal(),
+    banned: row['banned'] == true,
   );
 
   final double points30d;
@@ -64,6 +70,23 @@ class EcoStats {
   final String levelAfterExpiryKey;
   final double lifetimeKm;
   final int seatsShared;
+
+  /// Level from points alone (item 52 · Part 6). Differs from [levelKey]
+  /// while a suspension holds the badge one level lower.
+  final String? earnedKey;
+
+  /// The badge is held lower until this time (suspension), else null.
+  final DateTime? heldUntil;
+
+  /// Banned accounts have no badge.
+  final bool banned;
+
+  /// "Badge Dropped: Eco Advocate → Eco Starter" is shown while held.
+  bool get isHeld => heldUntil != null && heldUntil!.isAfter(DateTime.now());
+  EcoLevel? get earned {
+    final i = ecoLevelIndex(earnedKey);
+    return i < 0 ? null : kEcoLevels[i];
+  }
 
   /// -1 = no badge, 0 = Starter, 1 = Advocate, 2 = Champion.
   int get level => ecoLevelIndex(levelKey);

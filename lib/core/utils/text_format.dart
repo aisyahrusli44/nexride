@@ -54,3 +54,34 @@ Map<String, dynamic> nxTidyCar(Map<String, dynamic> row) {
   }
   return row;
 }
+
+/// Malaysian phone for display: "0198765432" → "019-876 5432",
+/// "01123456789" → "011-2345 6789", "+60198765432" → "+60 19-876 5432".
+/// Anything else is shown as typed.
+String nxPhone(String raw) {
+  final t = raw.trim();
+  var d = t.replaceAll(RegExp(r'[^0-9]'), '');
+  var prefix = '';
+  if (d.startsWith('60') && (t.startsWith('+') || d.length >= 11)) {
+    prefix = '+60 ';
+    d = d.substring(2);
+  } else if (d.startsWith('0')) {
+    d = d.substring(1);
+    prefix = '0';
+  } else {
+    return t;
+  }
+  // d is now without the leading 0 / 60, e.g. 198765432 or 1123456789.
+  if (d.startsWith('1') && (d.length == 9 || d.length == 10)) {
+    final a = d.substring(0, 2), rest = d.substring(2);
+    final cut = rest.length - 4;
+    return '$prefix$a-${rest.substring(0, cut)} ${rest.substring(cut)}';
+  }
+  if (d.length >= 8 && d.length <= 9) {
+    // landline: 3-1234 5678 / 5-123 4567
+    final a = d.substring(0, 1), rest = d.substring(1);
+    final cut = rest.length - 4;
+    return '$prefix$a-${rest.substring(0, cut)} ${rest.substring(cut)}';
+  }
+  return t;
+}

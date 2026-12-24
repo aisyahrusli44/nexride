@@ -359,7 +359,11 @@ class _ReviewPanelState extends State<_ReviewPanel> {
   Future<void> _approve() async {
     setState(() => _busy = true);
     try {
-      await _service.reviewVerification(v['id'].toString(), approve: true);
+      await _service.reviewVerification(
+        v['id'].toString(),
+        approve: true,
+        who: v['full_name']?.toString(),
+      );
       if (!mounted) return;
       setState(() => _decided = 'approved');
       wSuccess(context, '$_name is now a verified driver.');
@@ -385,6 +389,7 @@ class _ReviewPanelState extends State<_ReviewPanel> {
       await _service.reviewVerification(
         v['id'].toString(),
         approve: false,
+        who: v['full_name']?.toString(),
         title: _reason,
         reason: _reasons[_reason],
       );

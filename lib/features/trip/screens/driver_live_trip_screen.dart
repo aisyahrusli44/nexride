@@ -52,6 +52,8 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
   bool _fitted = false;
 
   StreamSubscription<Map<String, dynamic>?>? _rideSub;
+  Timer? _clock;
+  final Set<String> _marking = {};
 
   TripStage get _stage => tripStageOf(_ride);
   String get _pickupName => chatPlace(_ride['pickup_location']?.toString());
@@ -63,12 +65,17 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
     super.initState();
     _sharer.lastPosition.addListener(_onMove);
     _load();
+    // No-show countdown (5 min after Arrived).
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _stage == TripStage.arrived) setState(() {});
+    });
   }
 
   @override
   void dispose() {
     _sharer.lastPosition.removeListener(_onMove);
     _rideSub?.cancel();
+    _clock?.cancel();
     super.dispose();
   }
 
@@ -601,10 +608,92 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
     );
   }
 
+  /// Time left before "Mark No-show" (5 min after Arrived), or zero.
+  Duration get _noShowWait {
+    final at = DateTime.tryParse(_ride['arrived_at']?.toString() ?? '')?.toLocal();
+    if (at == null) return const Duration(minutes: 5);
+    final left = at.add(const Duration(minutes: 5)).difference(DateTime.now());
+    return left.isNegative ? Duration.zero : left;
+  }
+
+  Future<void> _markNoShow(Map<String, dynamic> p) async {
+    final id = p['booking_id'].toString();
+    final name = p['name']?.toString() ?? 'Passenger';
+    final first = name.split(' ').first;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Mark $first as No-show?'),
+        content: Text(
+          "$first won't pay for this trip and gets a No-show on their record. "
+          'Use this only if they did not come after you waited 5 minutes.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Keep Waiting')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: TextButton.styleFrom(foregroundColor: Nx.red),
+            child: const Text('Mark No-show'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _marking.add(id));
+    try {
+      await _trip.markNoShow(id);
+      _people = await _trip.passengers(widget.rideId);
+      if (mounted) nxSuccess(context, '$first Marked as No-show. No fare for this seat.');
+    } catch (e) {
+      if (mounted) nxError(context, tripErrorText(e, fallback: 'Could not mark the No-show. Please try again.'));
+    } finally {
+      if (mounted) setState(() => _marking.remove(id));
+    }
+  }
+
   Widget _passengerRow(Map<String, dynamic> p) {
+    final row = _passengerMain(p);
+    final uid = p['passenger_id'].toString();
+    final noShow = p['booking_status']?.toString() == 'no_show';
+    if (noShow) {
+      return Opacity(opacity: 0.55, child: row);
+    }
+    if (_stage != TripStage.arrived || _here.contains(uid)) return row;
+    final wait = _noShowWait;
+    final busy = _marking.contains(p['booking_id'].toString());
+    final mm = wait.inMinutes;
+    final ss = (wait.inSeconds % 60).toString().padLeft(2, '0');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row,
+        Padding(
+          padding: const EdgeInsets.only(left: 50, bottom: 4),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: wait > Duration.zero || busy ? null : () => _markNoShow(p),
+              icon: busy
+                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.person_off_outlined, size: 18),
+              label: Text(wait > Duration.zero ? 'Mark No-show in $mm:$ss' : 'Mark No-show'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Nx.red,
+                side: BorderSide(color: wait > Duration.zero ? Nx.border : Nx.red),
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _passengerMain(Map<String, dynamic> p) {
     final uid = p['passenger_id'].toString();
     final name = p['name']?.toString() ?? 'Passenger';
-    final (chip, fg, bg) = switch (_stage) {
+    final noShow = p['booking_status']?.toString() == 'no_show';
+    final (chip, fg, bg) = noShow ? ('No-show', Nx.red, Nx.redSoft) : switch (_stage) {
       TripStage.started || TripStage.completed => ('On Board', Nx.green, Nx.greenSoft),
       TripStage.arrived => _here.contains(uid)
           ? ('Here', Nx.green, Nx.greenSoft)
@@ -645,7 +734,7 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
             ),
           ),
           const SizedBox(width: 6),
-          _stage == TripStage.arrived
+          _stage == TripStage.arrived && !noShow
               ? Semantics(
                   button: true,
                   label: 'Mark $name as ${_here.contains(uid) ? 'coming' : 'here'}',

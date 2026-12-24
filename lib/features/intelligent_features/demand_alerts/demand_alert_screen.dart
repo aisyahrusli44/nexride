@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
-import '../../navigation/ride_actions.dart';
+import '../../rides/screens/pickup_requests_screen.dart';
 import '../../rides/screens/find_ride_screen.dart';
 import '../../rides/screens/post_ride_request_screen.dart';
 import 'demand_alert_service.dart';
@@ -97,12 +97,20 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
     return '$h:${t.minute.toString().padLeft(2, '0')} ${t.hour < 12 ? 'AM' : 'PM'}';
   }
 
+  /// "Pick Up These Passengers": the open requests on this route + window.
   Future<void> _offer(DemandSlot d) async {
-    final now = DateTime.now().hour;
-    await openOfferRide(
-      context,
-      pickupId: d.locationId,
-      hour: d.slot > now ? d.slot : null,
+    final c = d.campus.trim().toUpperCase();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => d.destinationId.isEmpty
+            ? const PickUpRequestsScreen()
+            : PickUpRequestsScreen(
+                area: c == 'KSAS' || c == 'KSAJS' ? c : 'OTHER',
+                destinationId: d.destinationId,
+                date: DateTime.now(),
+                slot: d.slot,
+              ),
+      ),
     );
     await _load();
   }
@@ -373,7 +381,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
                 const TextSpan(
-                  text: ' for this route today. Offer a ride to take them.',
+                  text: ' for this route today. Pick them up in one offer.',
                 ),
               ],
             ),
@@ -391,7 +399,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
                 ),
               ),
               icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Offer a ride from here'),
+              label: const Text('Pick Up These Passengers'),
             ),
           ),
         ],
@@ -464,7 +472,7 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
                     TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                   ),
                 ),
-                child: const Text('Offer a ride from here'),
+                child: const Text('Pick Up These Passengers'),
               ),
             ),
           ],

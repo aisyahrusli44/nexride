@@ -18,6 +18,10 @@ abstract final class AdminRoutes {
   static const account = '/account';
   static const sosList = '/sos';
   static const notifications = '/notifications';
+  static const activityLog = '/activity-log';
+  static const users = '/users';
+  static const walletTopups = '/wallet-topups';
+  static const fareSettings = '/fare-commission';
   static String sos(String id) => '/sos/$id';
 }
 
@@ -71,7 +75,10 @@ void wGo(BuildContext context, String route, {Object? arguments}) {
 }
 
 bool _isConsoleRoute(String r) =>
-    r != AdminRoutes.login && r != AdminRoutes.reset;
+    r != AdminRoutes.login &&
+    r != AdminRoutes.reset &&
+    // Public SOS live location (/sos/<32 hex token>): no sidebar.
+    !RegExp(r'^/sos/[0-9a-f]{32}$').hasMatch(r);
 
 /// Wraps the Navigator (MaterialApp.builder). On wide screens the sidebar is
 /// drawn here once and never rebuilt by page changes, so menu clicks only
@@ -322,6 +329,13 @@ class AdminSidebar extends StatelessWidget {
                         const _GroupLabel('Manage'),
                         _item(
                           context,
+                          Icons.people_alt_outlined,
+                          'Users',
+                          AdminRoutes.users,
+                          color: const Color(0xFF6366F1),
+                        ),
+                        _item(
+                          context,
                           Icons.verified_user_outlined,
                           'Driver verifications',
                           AdminRoutes.drivers,
@@ -359,8 +373,30 @@ class AdminSidebar extends StatelessWidget {
                           AdminRoutes.announcement,
                           color: const Color(0xFFF97316),
                         ),
+                        _item(
+                          context,
+                          Icons.account_balance_wallet_outlined,
+                          'Wallet top-ups',
+                          AdminRoutes.walletTopups,
+                          color: const Color(0xFF22C55E),
+                          count: s.pendingTopups,
+                        ),
                         const SizedBox(height: 18),
                         const _GroupLabel('Settings'),
+                        _item(
+                          context,
+                          Icons.payments_outlined,
+                          'Fare & commission',
+                          AdminRoutes.fareSettings,
+                          color: const Color(0xFFEAB308),
+                        ),
+                        _item(
+                          context,
+                          Icons.history_rounded,
+                          'Activity log',
+                          AdminRoutes.activityLog,
+                          color: const Color(0xFF8B5CF6),
+                        ),
                         _item(
                           context,
                           Icons.person_outline_rounded,

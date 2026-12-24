@@ -1,10 +1,10 @@
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/theme/nexride_ui.dart';
 import '../../safety/emergency_contact.dart' show cleanPhone, isValidMyPhone;
+import '../terms.dart';
 import '../widgets/auth_widgets.dart';
 import '../../../core/widgets/nx_snackbar.dart';
 
@@ -23,31 +23,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _phone = TextEditingController();
   final _password = TextEditingController();
 
-  bool _agree = false;
+  Set<int> _ticked = {};
+  bool _termsError = false;
   bool _loading = false;
-
-  late final TapGestureRecognizer _rulesTap = TapGestureRecognizer()
-    ..onTap = () => _showInfo(_rules);
-  late final TapGestureRecognizer _privacyTap = TapGestureRecognizer()
-    ..onTap = () => _showInfo(_privacy);
-
-  static const _rules = (
-    'Community rules',
-    '• Be on time. Passengers wait at the pickup point; drivers leave within their waiting time.\n'
-        '• Be respectful in chat and in the car.\n'
-        '• Pay the agreed fare by DuitNow QR or cash. NexRide never holds your money.\n'
-        '• Drive safely and follow road laws.\n'
-        '• Report unsafe behaviour. Repeated reports can lead to warnings or suspension.',
-  );
-
-  static const _privacy = (
-    'Privacy policy',
-    '• We only use your UPSI email, name and phone number to run NexRide.\n'
-        '• Your phone number is shown only to people on the same ride.\n'
-        '• A driver\'s live location is shared only with passengers on that ride, until it ends.\n'
-        '• Driver documents are seen only by NexRide admins for verification.\n'
-        '• Ratings are anonymous.',
-  );
 
   bool get _strong =>
       _password.text.length >= 8 && RegExp(r'\d').hasMatch(_password.text);
@@ -58,41 +36,36 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _email.dispose();
     _phone.dispose();
     _password.dispose();
-    _rulesTap.dispose();
-    _privacyTap.dispose();
     super.dispose();
-  }
-
-  void _showInfo((String, String) info) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(info.$1),
-        content: SingleChildScrollView(
-          child: Text(info.$2, style: const TextStyle(height: 1.5)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
   }
 
   Future<void> _register() async {
     FocusScope.of(context).unfocus();
-    if (!_agree || _loading || !_formKey.currentState!.validate()) return;
+    if (_loading) return;
+    final formOk = _formKey.currentState!.validate();
+    if (_ticked.length < kTerms.length) {
+      setState(() => _termsError = true);
+      showAppSnack(
+        context,
+        'Please tick all Terms & Conditions to create your account.',
+        success: false,
+      );
+      return;
+    }
+    if (!formOk) return;
 
     setState(() => _loading = true);
     try {
+      // Saved with the sign-up; recorded on the profile at first sign in.
+      final version = await TermsService.currentVersion();
       final res = await Supabase.instance.client.auth.signUp(
         email: _email.text.trim(),
         password: _password.text,
         data: {
           'full_name': _name.text.trim(),
           'phone': cleanPhone(_phone.text),
+          'terms_version': version,
+          'terms_accepted_at': DateTime.now().toUtc().toIso8601String(),
         },
       );
 
@@ -112,28 +85,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       }
 
       if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) => AlertDialog(
-          icon: const Icon(
-            Icons.mark_email_read_outlined,
-            color: Nx.green,
-            size: 36,
-          ),
-          title: const Text('Check your email'),
-          content: Text(
-            'We sent a verification link to ${_email.text.trim()}. Open it, then come back and sign in.',
-            textAlign: TextAlign.center,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Back to sign in'),
-            ),
-          ],
-        ),
-      );
+      showAppSnack(context, 'Account Created. Check your UPSI Email to verify.');
       if (mounted) Navigator.of(context).pop();
     } on AuthException catch (e) {
       if (!mounted) return;
@@ -166,8 +118,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const AuthHero(
-                title: 'Create your account',
-                subtitle: 'Takes less than a minute. UPSI students only.',
+                title: 'Create Student Account',
+                subtitle: 'UPSI students only. Read and accept the NexRide Rules.',
                 height: 300,
                 showBack: true,
                 big: false,
@@ -187,7 +139,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 AuthField(
-                                  label: 'Full name',
+                                  label: 'Full Name',
                                   controller: _name,
                                   icon: Icons.person_outline_rounded,
                                   hint: 'As in your student card',
@@ -200,7 +152,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 ),
                                 const SizedBox(height: 14),
                                 AuthField(
-                                  label: 'Student email',
+                                  label: 'UPSI Student Email',
                                   controller: _email,
                                   icon: Icons.mail_outline_rounded,
                                   hint: 'd2023xxxxxxx@siswa.upsi.edu.my',
@@ -214,7 +166,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 ),
                                 const SizedBox(height: 14),
                                 AuthField(
-                                  label: 'Phone number',
+                                  label: 'Phone Number',
                                   controller: _phone,
                                   icon: Icons.phone_outlined,
                                   hint: '01X-XXX XXXX',
@@ -266,114 +218,47 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                     ],
                                   ),
                                 ),
-                                const SizedBox(height: 14),
-                                Semantics(
-                                  checked: _agree,
-                                  child: InkWell(
-                                    onTap: () =>
-                                        setState(() => _agree = !_agree),
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 4,
-                                      ),
-                                      child: Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Container(
-                                            width: 22,
-                                            height: 22,
-                                            margin: const EdgeInsets.only(
-                                              top: 1,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: _agree
-                                                  ? Nx.purple
-                                                  : Colors.white,
-                                              borderRadius:
-                                                  BorderRadius.circular(6),
-                                              border: _agree
-                                                  ? null
-                                                  : Border.all(
-                                                      color: Nx.faint,
-                                                      width: 2,
-                                                    ),
-                                            ),
-                                            child: _agree
-                                                ? const Icon(
-                                                    Icons.check_rounded,
-                                                    size: 15,
-                                                    color: Colors.white,
-                                                  )
-                                                : null,
-                                          ),
-                                          const SizedBox(width: 10),
-                                          Expanded(
-                                            child: Text.rich(
-                                              TextSpan(
-                                                style: const TextStyle(
-                                                  fontSize: 13,
-                                                  color: Color(0xFF3F3F46),
-                                                  height: 1.5,
-                                                ),
-                                                children: [
-                                                  const TextSpan(
-                                                    text:
-                                                        'I agree to the NexRide ',
-                                                  ),
-                                                  TextSpan(
-                                                    text: 'community rules',
-                                                    style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      color: Nx.purple,
-                                                    ),
-                                                    recognizer: _rulesTap,
-                                                  ),
-                                                  const TextSpan(text: ' and '),
-                                                  TextSpan(
-                                                    text: 'privacy policy',
-                                                    style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      color: Nx.purple,
-                                                    ),
-                                                    recognizer: _privacyTap,
-                                                  ),
-                                                  const TextSpan(text: '.'),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                SizedBox(
-                                  height: 52,
-                                  child: ElevatedButton(
-                                    onPressed: _agree && !_loading
-                                        ? _register
-                                        : null,
-                                    style: nxPrimaryButton(),
-                                    child: _loading
-                                        ? const SizedBox(
-                                            width: 20,
-                                            height: 20,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                              color: Colors.white,
-                                            ),
-                                          )
-                                        : const Text('Create account'),
-                                  ),
-                                ),
                               ],
                             ),
                           ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      TermsChecklist(
+                        ticked: _ticked,
+                        error: _termsError,
+                        onChanged: (t) => setState(() {
+                          _ticked = t;
+                          _termsError = false;
+                        }),
+                      ),
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        height: 52,
+                        child: ElevatedButton(
+                          onPressed: _loading ? null : _register,
+                          style: nxPrimaryButton(),
+                          child: _loading
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Text('Create Account'),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Terms v$kTermsFallbackVersion · Your acceptance is saved with the date and '
+                        'time. Google Sign In shows the same Terms once.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF52525B),
+                          height: 1.5,
                         ),
                       ),
                       const SizedBox(height: 14),

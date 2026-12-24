@@ -1,3 +1,4 @@
+import '../../../core/utils/fare.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -38,7 +39,11 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
   final Map<String, int> _stars = {};
   final Map<String, Set<String>> _tags = {};
 
-  double get _fare => (_ride['fare'] as num?)?.toDouble() ?? 0;
+  FareRules _rules = const FareRules();
+
+  /// Share for one passenger: their locked fare, else the ride's share.
+  double _shareOf(Map<String, dynamic> p) => bookingShare(p, _ride);
+  double get _fare => _people.isEmpty ? bookingShare(null, _ride) : _shareOf(_people.first);
 
   @override
   void initState() {
@@ -57,6 +62,7 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
         return;
       }
       _ride = r;
+      _rules = await FareRules.load();
       _people = await _trip.passengers(widget.rideId);
       try {
         _rated = await _ratings.alreadyRated(widget.rideId);
@@ -191,8 +197,13 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
   }
 
   List<Widget> _content() {
-    final n = _people.length;
-    final paidCount = _people.where((p) => p['payment_status'] == 'confirmed').length;
+    final riding = _people.where((p) => p['booking_status'] != 'no_show').toList();
+    final n = riding.length;
+    final collect = riding.fold<double>(0, (a, p) => a + _shareOf(p));
+    final received = riding
+        .where((p) => p['payment_status'] == 'confirmed')
+        .fold<double>(0, (a, p) => a + _shareOf(p));
+    final commission = (collect * _rules.commissionRate).round() / 100;
     final km = (_ride['distance_km'] as num?)?.toDouble() ?? 0;
     final points = km * n;
     final dep = DateTime.tryParse(_ride['departure_time']?.toString() ?? '')?.toLocal();
@@ -207,7 +218,7 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
             TripLabel(
               'Payments',
               trailing: Text(
-                'RM ${(_fare * paidCount).toStringAsFixed(2)} of RM ${(_fare * n).toStringAsFixed(2)}',
+                '${rm(received)} of ${rm(collect)}',
                 style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Nx.teal),
               ),
             ),
@@ -217,7 +228,7 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
             const Divider(height: 20),
             TripRow(
               'Total Received',
-              'RM ${(_fare * paidCount).toStringAsFixed(2)}',
+              rm(received),
               bold: true,
               color: Nx.teal,
             ),
@@ -234,8 +245,12 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
             if (dep != null) TripRow('Departed', nxFriendlyDateTime(dep)),
             if (done != null) TripRow('Completed', chatTime(done)),
             if (km > 0) TripRow('Distance', '${km.toStringAsFixed(1)} KM'),
+            if (km > 0) TripRow('Trip Fare', rm(Fare.of(km, n < 1 ? 1 : n, _rules).tripFare)),
             TripRow('Passengers', '$n'),
-            TripRow('Fare Each', 'RM ${_fare.toStringAsFixed(2)}'),
+            TripRow('Your Fare (Rounded Up)', '${rm(_fare)} each'),
+            TripRow('Total', rm(collect)),
+            TripRow('Commission (${_rules.commissionLabel})', '− ${rm(commission)}', color: Nx.red),
+            TripRow('You Earn', rm(collect - commission), bold: true, color: Nx.teal),
           ],
         ),
       ),
@@ -337,6 +352,27 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
     ];
   }
 
+  Future<void> _reportPayment(Map<String, dynamic> p) async {
+    final id = p['booking_id'].toString();
+    setState(() => _busy.add(id));
+    try {
+      await Supabase.instance.client.rpc('report_payment_issue', params: {'p_booking': id});
+      if (!mounted) return;
+      showAppSnack(context, 'Payment issue reported. NexRide Admin will follow up.', success: true);
+      await _load();
+    } on PostgrestException catch (e) {
+      debugPrint('Report payment issue failed: ${e.message}');
+      if (mounted) {
+        showAppSnack(context, e.hint == 'nexride_user' ? e.message : 'Could not report the issue. Please try again.', success: false);
+      }
+    } catch (e) {
+      debugPrint('Report payment issue failed: $e');
+      if (mounted) showAppSnack(context, 'Could not report the issue. Please try again.', success: false);
+    } finally {
+      if (mounted) setState(() => _busy.remove(id));
+    }
+  }
+
   Widget _paymentRow(Map<String, dynamic> p) {
     final id = p['booking_id'].toString();
     final name = p['name']?.toString() ?? 'Passenger';
@@ -344,8 +380,11 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
     final cash = p['payment_method'] == 'cash';
     final busy = _busy.contains(id);
     final waiting = status == 'rider_marked_paid';
+    final noShow = p['booking_status'] == 'no_show';
 
-    final Widget chip = waiting && cash
+    final Widget chip = noShow
+        ? const NxPill('No-show', color: Nx.subtle, background: Color(0xFFF4F4F5))
+        : waiting && cash
         ? const NxPill('Cash', color: Nx.blue, background: Nx.blueSoft)
         : PayChip(status);
 
@@ -366,14 +405,25 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
                 ),
               ),
               Text(
-                'RM ${_fare.toStringAsFixed(2)}',
+                noShow ? 'No Fare' : rm(_shareOf(p)),
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Nx.subtle),
               ),
               const SizedBox(width: 8),
               chip,
             ],
           ),
-          if (waiting) ...[
+          if (noShow)
+            const SizedBox.shrink()
+          else if (status == 'overdue') ...[
+            const SizedBox(height: 8),
+            TripAction(
+              icon: Icons.report_gmailerrorred_rounded,
+              label: 'Report Payment Issue',
+              color: Nx.red,
+              background: Nx.redSoft,
+              onTap: busy ? null : () => _reportPayment(p),
+            ),
+          ] else if (waiting) ...[
             const SizedBox(height: 8),
             Row(
               children: [

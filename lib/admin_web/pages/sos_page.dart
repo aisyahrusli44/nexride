@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../features/admin/screens/admin_sos_screen.dart' show sosCar;
-import '../../features/admin/services/admin_service.dart';
 import '../constants/upsi_contacts.dart';
 import '../services/admin_session.dart';
 import '../services/ride_record_service.dart';
@@ -31,6 +31,7 @@ class _SosPageState extends State<SosPage> {
   String? _recordError;
   bool _loading = true;
   bool _busy = false;
+  Map<String, dynamic>? _alerted; // admin_sos_deliveries (item 52 · Part 5)
 
   bool get _active => _a?['status'] == 'active';
   String get _studentId => _s(_a?['student_id']);
@@ -70,6 +71,15 @@ class _SosPageState extends State<SosPage> {
         _recordError = 'Could not load the ride record. ${wErrorText(e)}';
       }
     }
+    try {
+      final r = await Supabase.instance.client.rpc(
+        'admin_sos_deliveries',
+        params: {'p_sos': widget.id},
+      );
+      _alerted = Map<String, dynamic>.from(r as Map);
+    } catch (e) {
+      debugPrint('admin_sos_deliveries: $e');
+    }
     if (mounted) setState(() => _loading = false);
   }
 
@@ -90,7 +100,7 @@ class _SosPageState extends State<SosPage> {
     }
     setState(() => _busy = true);
     try {
-      await _session.service.handleSos(widget.id, note);
+      await _session.service.handleSos(widget.id, note, who: _name);
       await _session.refresh();
       if (!mounted) return;
       wSuccess(context, 'SOS alert marked as handled.');
@@ -170,7 +180,7 @@ class _SosPageState extends State<SosPage> {
             side: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: W.gap,
-              children: [_calls(a), _security(), _noteCard(a)],
+              children: [_contactAlerted(), _calls(a), _security(), _noteCard(a)],
             ),
           ),
       ],
@@ -660,11 +670,68 @@ class _SosPageState extends State<SosPage> {
   );
 
   // ----------------------------------------------------------- handling note
+  // ------------------------------------------------ Emergency Contact Alerted
+  Widget _contactAlerted() {
+    final d = _alerted;
+    if (d == null) return const SizedBox.shrink();
+    final c = Map<String, dynamic>.from((d['contact'] as Map?) ?? const {});
+    final list = ((d['deliveries'] as List?) ?? const [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    final alert = Map<String, dynamic>.from((d['alert'] as Map?) ?? const {});
+    final rel = _s(c['relationship']);
+    final who = [_s(c['name']), if (rel.isNotEmpty) rel].where((e) => e.isNotEmpty).join(' · ');
+    final safe = wParse(alert['safe_at']);
+    return WCard(
+      title: 'Emergency Contact Alerted',
+      subtitle: who.isEmpty ? 'No Emergency Contact saved' : '$who · by SMS',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!list.any((x) => _s(x['channel']) != 'admin'))
+            const Text('No SMS recorded yet.', style: TextStyle(color: W.muted, fontSize: 13))
+          else
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final x in list.where((x) => _s(x['channel']) != 'admin'))
+                  Tooltip(
+                    message: _s(x['detail']),
+                    child: WBadge(
+                      '${x['kind'] == 'safe' ? "I'm Safe · " : ''}SMS · ${switch (_s(x['status'])) {
+                        'sent' => 'Sent ${wAgoShort(x['created_at'])}',
+                        'opened' => 'SMS App Opened ${wAgoShort(x['created_at'])}',
+                        _ => 'Failed',
+                      }}',
+                      switch (_s(x['status'])) {
+                        'sent' => Tone.success,
+                        'opened' => Tone.warning,
+                        _ => Tone.danger,
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          if (safe != null) ...[
+            const SizedBox(height: 10),
+            Text("Student tapped I'm Safe ${wAgoShort(alert['safe_at'])}.",
+                style: const TextStyle(color: W.success, fontSize: 13, fontWeight: FontWeight.w600)),
+          ] else if (_active && wParse(alert['live_at']) != null) ...[
+            const SizedBox(height: 10),
+            Text('Live location updated ${wAgoShort(alert['live_at'])}.',
+                style: const TextStyle(color: W.text2, fontSize: 13)),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _noteCard(Map<String, dynamic> a) => WCard(
     title: 'Handling note',
     subtitle: _active
         ? 'What happened and what you did'
-        : 'Handled ${adminAgo(a['handled_at']).toLowerCase()}',
+        : 'Handled ${wAgoShort(a['handled_at']).toLowerCase()}',
     child: _active
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

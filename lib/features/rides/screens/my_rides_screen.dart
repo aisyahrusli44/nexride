@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'pickup_requests_screen.dart';
+
 import '../../../core/widgets/women_only_icon.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
@@ -359,11 +361,102 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    await _runRpc(
-      id,
-      'cancel_driver_ride',
-      'Ride cancelled. Your passengers have been told.',
+
+    // Within 30 min of departure with passengers = late cancel: reason needed.
+    final dep = _departure(ride);
+    final hasPax = (_c(ride)['accepted'] ?? 0) > 0;
+    String? reason;
+    if (dep != null &&
+        hasPax &&
+        DateTime.now().isAfter(dep.subtract(const Duration(minutes: 30)))) {
+      reason = await _askCancelReason();
+      if (reason == null || !mounted) return;
+    }
+
+    setState(() => _processing.add(id));
+    try {
+      await _supabase.rpc(
+        'driver_cancel_ride',
+        params: {'p_ride': id, 'p_reason': reason},
+      );
+      await _loadMyRides();
+      if (mounted) nxSuccess(context, 'Ride cancelled. Your passengers have been told.');
+    } on PostgrestException catch (e) {
+      // Server says a reason is needed (late cancel): ask and try again.
+      if (e.hint == 'nexride_user' && e.message.contains('needs a reason') && reason == null) {
+        if (mounted) setState(() => _processing.remove(id));
+        final r = await _askCancelReason();
+        if (r == null || !mounted) return;
+        setState(() => _processing.add(id));
+        try {
+          await _supabase.rpc('driver_cancel_ride', params: {'p_ride': id, 'p_reason': r});
+          await _loadMyRides();
+          if (mounted) nxSuccess(context, 'Ride cancelled. Your passengers have been told.');
+        } catch (e2) {
+          _showMessage(tripErrorText(e2, fallback: 'Could not cancel the ride. Please try again.'), error: true);
+        }
+      } else {
+        _showMessage(tripErrorText(e, fallback: 'Could not cancel the ride. Please try again.'), error: true);
+      }
+    } catch (e) {
+      _showMessage(tripErrorText(e, fallback: 'Could not cancel the ride. Please try again.'), error: true);
+    } finally {
+      if (mounted) setState(() => _processing.remove(id));
+    }
+  }
+
+  /// Late driver cancel: the reason is sent to every passenger.
+  Future<String?> _askCancelReason() async {
+    final c = TextEditingController();
+    String? error;
+    final r = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setLocal) => AlertDialog(
+          title: const Text('Late Cancel'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Your ride leaves in less than 30 minutes. Tell your passengers why you are cancelling. '
+                '3 late cancels in 30 days lead to a warning.',
+                style: TextStyle(fontSize: 13.5, height: 1.45),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: c,
+                maxLength: 150,
+                decoration: InputDecoration(
+                  labelText: 'Reason',
+                  hintText: 'e.g. My car broke down',
+                  errorText: error,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Keep Ride'),
+            ),
+            TextButton(
+              onPressed: () {
+                if (c.text.trim().isEmpty) {
+                  setLocal(() => error = 'Please write a reason.');
+                  return;
+                }
+                Navigator.pop(dialogContext, c.text.trim());
+              },
+              style: TextButton.styleFrom(foregroundColor: Nx.red),
+              child: const Text('Cancel Ride'),
+            ),
+          ],
+        ),
+      ),
     );
+    c.dispose();
+    return r;
   }
 
   Future<void> _editRide(Map<String, dynamic> ride) async {
@@ -758,6 +851,27 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
               color: Nx.purple,
             ),
             onTap: _openRequests,
+          ),
+        ],
+        // Item 52 · Part 4: offer the free seats to Pick Up Requests
+        // (also shows this ride's offer waiting list).
+        if (isUpcoming && total > 0 && accepted < total) ...[
+          const SizedBox(height: 10),
+          ActivityBanner(
+            icon: Icons.groups_2_outlined,
+            svg: NxIcons.personPlus,
+            text: 'Fill ${total - accepted} Free Seat${total - accepted == 1 ? '' : 's'} from Pick Up Requests',
+            color: Nx.teal,
+            background: Nx.tealSoft,
+            trailing: const Icon(Icons.chevron_right, size: 18, color: Nx.teal),
+            onTap: () async {
+              await Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => PickUpRequestsScreen(rideId: ride['id']?.toString()),
+                ),
+              );
+              if (mounted) await _loadMyRides();
+            },
           ),
         ],
         if (isNow) ...[

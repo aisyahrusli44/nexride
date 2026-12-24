@@ -90,7 +90,8 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
       children: [
         _hero(s),
         const SizedBox(height: 12),
-        if (s.expiringPoints > 0) ...[_expiry(s), const SizedBox(height: 12)],
+        if (s.isHeld) ...[_held(s), const SizedBox(height: 12)],
+        if (s.expiringPoints > 0 && !s.isHeld) ...[_expiry(s), const SizedBox(height: 12)],
         Row(
           children: [
             Expanded(
@@ -160,6 +161,24 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
                         color: Colors.white,
                       ),
                     ),
+                    if (s.isHeld) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEE2E2),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          'Held until ${_date(s.heldUntil!)}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFFB91C1C),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -253,6 +272,48 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
   );
 
   /// Points leaving the 30-day window in the next 7 days.
+  static const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  static String _date(DateTime d) => '${d.day} ${_months[d.month - 1]}';
+
+  /// Suspension: badge held one level lower (item 52 · Part 6).
+  Widget _held(EcoStats s) {
+    final from = s.earned?.name ?? 'No Badge';
+    final to = s.current?.name ?? 'No Badge';
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        decoration: BoxDecoration(
+          color: Nx.redSoft,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFFECACA)),
+        ),
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            const Nx3d(NxIcons.shieldX, size: 30),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: 'Badge Dropped: $from → $to\n',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    TextSpan(
+                      text: 'Your account was suspended, so your Badge is held one level lower until ${_date(s.heldUntil!)}. Your Eco Points still count.',
+                    ),
+                  ],
+                ),
+                style: const TextStyle(fontSize: 13.5, color: Color(0xFF7F1D1D), height: 1.45),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _expiry(EcoStats s) {
     final n = ecoPointsText(s.expiringPoints);
     final d = s.expiringInDays ?? 7;
@@ -491,6 +552,7 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
                     'Earn 1 Eco Point for every KM you drive with each Passenger.',
                     'Example: 5 KM × 3 Passengers = 15 Points. Driving Alone = 0 Points.',
                     'Only Trips from the Last 30 Days count, so keep Sharing Rides to keep your Badge.',
+                    'A Suspension holds your Badge one Level lower for 30 Days. A Ban removes it.',
                   ])
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),

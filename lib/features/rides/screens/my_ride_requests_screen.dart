@@ -5,6 +5,7 @@ import '../../../core/theme/nexride_ui.dart';
 import '../../navigation/widgets/activity_widgets.dart';
 import '../widgets/location_picker.dart';
 import 'post_ride_request_screen.dart';
+import '../../bookings/screens/ride_offer_screen.dart';
 import '../../../core/widgets/nx_snackbar.dart';
 
 /// Rider: ride requests I posted for drivers to see.
@@ -24,6 +25,7 @@ class _MyRideRequestsScreenState extends State<MyRideRequestsScreen> {
   bool _loading = true;
   String? _error;
   List<Map<String, dynamic>> _rows = [];
+  List<Map<String, dynamic>> _offers = []; // ride offers waiting for me
   final Set<String> _cancelling = {};
 
   @override
@@ -49,8 +51,16 @@ class _MyRideRequestsScreenState extends State<MyRideRequestsScreen> {
           )
           .eq('passenger_id', me)
           .order('created_at', ascending: false);
+      List<Map<String, dynamic>> offers = [];
+      try {
+        final o = await _supabase.rpc('my_waiting_offers');
+        offers = List<Map<String, dynamic>>.from(
+          ((o as List?) ?? const []).map((e) => Map<String, dynamic>.from(e as Map)),
+        );
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
+        _offers = offers;
         _rows = List<Map<String, dynamic>>.from(rows);
         _error = null;
         _loading = false;
@@ -227,7 +237,13 @@ class _MyRideRequestsScreenState extends State<MyRideRequestsScreen> {
               offset: const Offset(0, -24),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: content,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final o in _offers) _offerBanner(o),
+                    content,
+                  ],
+                ),
               ),
             ),
           ],
@@ -235,6 +251,49 @@ class _MyRideRequestsScreenState extends State<MyRideRequestsScreen> {
       ),
     );
   }
+
+  /// A Driver sent me a ride offer: tap to Confirm or Decline.
+  Widget _offerBanner(Map<String, dynamic> o) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Material(
+      color: Nx.purple,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () async {
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => RideOfferScreen(offerId: o['id'].toString())),
+          );
+          if (mounted) _load();
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              const Icon(Icons.local_taxi_rounded, color: Colors.white),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Ride Offer from ${o['driver_name'] ?? 'a Driver'}',
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14.5),
+                    ),
+                    Text(
+                      'Pickup at ${o['pickup'] ?? 'your pickup'}. Tap to Confirm or Decline.',
+                      style: const TextStyle(color: Nx.onPurpleMuted, fontSize: 12.5),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: Colors.white),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 
   Widget _card(Map<String, dynamic> r) {
     final id = r['id'].toString();

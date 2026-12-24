@@ -357,7 +357,11 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
     if (!_allChecked || _busy || !_pending) return;
     setState(() => _busy = true);
     try {
-      await _service.reviewVerification(v['id'].toString(), approve: true);
+      await _service.reviewVerification(
+        v['id'].toString(),
+        approve: true,
+        who: v['full_name']?.toString(),
+      );
       if (mounted) setState(() => _decided = 'approved');
     } catch (e) {
       debugPrint('Could not approve: $e');
@@ -382,6 +386,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
       await _service.reviewVerification(
         v['id'].toString(),
         approve: false,
+        who: v['full_name']?.toString(),
         title: _reason,
         reason: _reasons[_reason],
       );
