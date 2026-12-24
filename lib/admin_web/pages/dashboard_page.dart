@@ -153,16 +153,6 @@ class _DashboardPageState extends State<DashboardPage> {
         );
       }
     }
-    final avg = _thisWeek?.avg;
-    final lastAvg = _lastWeek?.avg;
-    (String, Tone)? avgDelta;
-    if (avg != null && lastAvg != null) {
-      final d = double.parse((avg - lastAvg).toStringAsFixed(1));
-      avgDelta = (
-        '${d > 0 ? '+' : ''}${d.toStringAsFixed(1)}',
-        d > 0 ? Tone.success : (d < 0 ? Tone.danger : Tone.neutral),
-      );
-    }
     (String, Tone)? newDelta(int? n) =>
         n == null ? null : ('+$n', n > 0 ? Tone.success : Tone.neutral);
 
@@ -170,7 +160,7 @@ class _DashboardPageState extends State<DashboardPage> {
       minWidth: 210,
       children: [
         _StatCard(
-          label: 'Rides completed',
+          label: 'Rides Completed',
           colors: const (
             Color(0xFFF5EDFC),
             Color(0xFFE9D5FF),
@@ -182,7 +172,7 @@ class _DashboardPageState extends State<DashboardPage> {
           note: 'vs last week',
         ),
         _StatCard(
-          label: 'Verified drivers',
+          label: 'Verified Drivers',
           colors: const (
             Color(0xFFE6FAF6),
             Color(0xFFB6EDE2),
@@ -194,7 +184,7 @@ class _DashboardPageState extends State<DashboardPage> {
           note: _newDrivers == null ? 'total so far' : 'new this week',
         ),
         _StatCard(
-          label: 'Registered students',
+          label: 'Registered Students',
           colors: const (
             Color(0xFFEAF2FF),
             Color(0xFFC7DBFE),
@@ -206,28 +196,21 @@ class _DashboardPageState extends State<DashboardPage> {
           note: _newStudents == null ? 'total so far' : 'new this week',
         ),
         _StatCard(
-          label: 'Avg people per trip',
-          colors: const (
-            Color(0xFFEAF9EE),
-            Color(0xFFBFEBCB),
-            Color(0xFF16A34A),
-          ),
-          icon: Icons.groups_outlined,
-          value: avg == null ? '-' : avg.toStringAsFixed(1),
-          delta: avgDelta,
-          note: 'vs last week',
-        ),
-        _StatCard(
           label: 'Commission (${_rate()})',
           colors: const (
-            Color(0xFFFEF9E7),
-            Color(0xFFFDE68A),
-            Color(0xFFCA8A04),
+            Color(0xFFFFF7E6),
+            Color(0xFFFDE7B0),
+            Color(0xFFF59E0B),
           ),
           icon: Icons.account_balance_wallet_outlined,
           value: 'RM ${((_s.commission['this_week'] as num?) ?? 0).toStringAsFixed(2)}',
-          delta: _commissionDelta(),
-          note: 'this week · ${_s.commission['trips_week'] ?? 0} trips',
+          // Bottom line: fares collected this week, in a yellow chip.
+          delta: (
+            'RM ${((_s.commission['fares_week'] as num?) ?? 0).toStringAsFixed(2)}',
+            Tone.warning,
+          ),
+          chipColors: const (Color(0xFFFEF3C7), Color(0xFFB45309)),
+          note: 'Fares This Week',
         ),
       ],
     );
@@ -236,17 +219,6 @@ class _DashboardPageState extends State<DashboardPage> {
   String _rate() {
     final r = (_s.commission['rate'] as num?) ?? 10;
     return '${r == r.roundToDouble() ? r.toStringAsFixed(0) : r.toStringAsFixed(1)}%';
-  }
-
-  (String, Tone)? _commissionDelta() {
-    final a = (_s.commission['this_week'] as num?)?.toDouble();
-    final b = (_s.commission['last_week'] as num?)?.toDouble();
-    if (a == null || b == null) return null;
-    final d = a - b;
-    return (
-      '${d >= 0 ? '+' : '−'}RM ${d.abs().toStringAsFixed(2)}',
-      d > 0 ? Tone.success : (d < 0 ? Tone.danger : Tone.neutral),
-    );
   }
 
   // ------------------------------------------------------------------ chart
@@ -485,6 +457,7 @@ class _StatCard extends StatelessWidget {
     required this.delta,
     required this.note,
     required this.colors,
+    this.chipColors,
   });
 
   final String label;
@@ -495,6 +468,9 @@ class _StatCard extends StatelessWidget {
   final String value;
   final (String, Tone)? delta;
   final String note;
+
+  /// Chip (background, text) instead of the tone colours.
+  final (Color, Color)? chipColors;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -558,7 +534,7 @@ class _StatCard extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: toneColors(delta!.$2).$1,
+                  color: chipColors?.$1 ?? toneColors(delta!.$2).$1,
                   borderRadius: BorderRadius.circular(5),
                 ),
                 child: Text(
@@ -566,7 +542,7 @@ class _StatCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: toneColors(delta!.$2).$2,
+                    color: chipColors?.$2 ?? toneColors(delta!.$2).$2,
                   ),
                 ),
               ),

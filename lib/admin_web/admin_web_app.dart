@@ -63,6 +63,10 @@ class _AdminWebAppState extends State<AdminWebApp> {
     super.dispose();
   }
 
+  /// The list row handed to a details page (null when opened from a link).
+  static Map<String, dynamic>? _row(RouteSettings s) =>
+      s.arguments is Map ? Map<String, dynamic>.from(s.arguments as Map) : null;
+
   Route<dynamic> _route(RouteSettings settings) {
     final uri = Uri.parse(settings.name ?? AdminRoutes.dashboard);
     final path = uri.path;
@@ -104,6 +108,12 @@ class _AdminWebAppState extends State<AdminWebApp> {
       guarded = false;
     } else if (uri.pathSegments.length == 2 && uri.pathSegments[0] == 'sos') {
       page = SosPage(id: uri.pathSegments[1]);
+    } else if (uri.pathSegments.length == 2 && uri.pathSegments[0] == 'users') {
+      page = UserDetailsPage(id: uri.pathSegments[1], initial: _row(settings));
+    } else if (uri.pathSegments.length == 2 && uri.pathSegments[0] == 'drivers') {
+      page = DriverDetailsPage(id: uri.pathSegments[1], initial: _row(settings));
+    } else if (uri.pathSegments.length == 2 && uri.pathSegments[0] == 'reports') {
+      page = ReportDetailsPage(id: uri.pathSegments[1], initial: _row(settings));
     } else {
       page = const DashboardPage();
       settings = const RouteSettings(name: AdminRoutes.dashboard);

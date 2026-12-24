@@ -67,7 +67,6 @@ class _ReportsPageState extends State<ReportsPage> {
   bool _refreshing = false;
   int _tab = 0;
   int _page = 0;
-  Map<String, dynamic>? _selected;
 
   @override
   void initState() {
@@ -77,9 +76,8 @@ class _ReportsPageState extends State<ReportsPage> {
       _all = _session.reports;
       _loading = false;
       _refreshing = true;
-      _selected = _rows().firstOrNull;
     }
-    _load(selectFirst: _selected == null);
+    _load();
   }
 
   @override
@@ -88,7 +86,7 @@ class _ReportsPageState extends State<ReportsPage> {
     super.dispose();
   }
 
-  Future<void> _load({bool selectFirst = false}) async {
+  Future<void> _load() async {
     try {
       // SOS rows are filtered out by AdminSession (same rule as the badge).
       _all = await _session.loadReports();
@@ -99,11 +97,6 @@ class _ReportsPageState extends State<ReportsPage> {
     setState(() {
       _loading = false;
       _refreshing = false;
-      if (selectFirst) {
-        _selected = _rows().firstOrNull;
-      } else {
-        _reselect();
-      }
     });
   }
 
@@ -142,25 +135,9 @@ class _ReportsPageState extends State<ReportsPage> {
     }).toList();
   }
 
-  void _reselect() {
-    final list = _rows();
-    if (_selected == null || !list.any((r) => r['id'] == _selected!['id'])) {
-      _selected = list.firstOrNull;
-    }
-  }
-
-  Future<void> _resolved(String id) async {
-    await _load();
-    if (!mounted) return;
-    // The report now sits in Resolved, with the decision shown.
-    setState(() {
-      _tab = 1;
-      _page = 0;
-      _selected =
-          _all.where((r) => r['id']?.toString() == id).firstOrNull ??
-          _rows().firstOrNull;
-    });
-    await _session.refresh();
+  Future<void> _view(Map<String, dynamic> r) async {
+    await wOpen<void>(context, AdminRoutes.report(r['id'].toString()), arguments: r);
+    if (mounted) await _load(); // a decision moves the report to Resolved
   }
 
   @override
@@ -176,9 +153,7 @@ class _ReportsPageState extends State<ReportsPage> {
           title: 'Reports',
           description: 'Safety reports from students after a ride.',
         ),
-        WSplit(
-          minSide: 330,
-          main: WCard(
+        WCard(
             padding: EdgeInsets.zero,
             footer: _loading
                 ? null
@@ -200,22 +175,18 @@ class _ReportsPageState extends State<ReportsPage> {
                   onChanged: (i) => setState(() {
                     _tab = i;
                     _page = 0;
-                    _selected = _rows().firstOrNull;
                   }),
                 ),
                 WTableSearch(
                   hint: 'Search reports',
                   controller: _search,
-                  onChanged: (_) => setState(() {
-                    _page = 0;
-                    _reselect();
-                  }),
+                  onChanged: (_) => setState(() => _page = 0),
                 ),
                 if (_loading)
                   const WLoading()
                 else
                   WTable(
-                    minWidth: 660,
+                    minWidth: 820,
                     empty: _search.text.isNotEmpty
                         ? 'No match for "${_search.text}".'
                         : (_tab == 0
@@ -224,24 +195,25 @@ class _ReportsPageState extends State<ReportsPage> {
                     columns: const [
                       WColumn('Priority', flex: 4),
                       WColumn('Issue', flex: 10),
-                      WColumn('Reported by', flex: 6),
+                      WColumn('Reported By', flex: 6),
                       WColumn('Against', flex: 6),
                       WColumn('When', flex: 3),
+                      WColumn('', flex: 4, alignEnd: true),
                     ],
                     rows: [
                       for (final r in pageRows)
                         WTableRow(
-                          selected: _selected?['id'] == r['id'],
-                          onTap: () => setState(() => _selected = r),
+                          onTap: () => _view(r),
                           cells: [
                             _priority(r),
-                            WTwoLine(
+                            WLinkTwoLine(
                               _issue(r),
                               [
                                 _route(r),
                                 if (wParse(r['departure_time']) != null)
                                   wDayMonth(wParse(r['departure_time'])!),
                               ].join(' · '),
+                              onTap: () => _view(r),
                             ),
                             WCell(r['reporter_name']?.toString() ?? '-'),
                             WCell(
@@ -249,6 +221,7 @@ class _ReportsPageState extends State<ReportsPage> {
                               '(${r['reported_is_driver'] == true ? 'driver' : 'passenger'})',
                             ),
                             WCell(wAgoShort(r['created_at']), color: W.muted),
+                            WViewDetails(onPressed: () => _view(r)),
                           ],
                         ),
                     ],
@@ -256,19 +229,6 @@ class _ReportsPageState extends State<ReportsPage> {
               ],
             ),
           ),
-          side: _selected == null
-              ? const WCard(
-                  child: WEmpty(
-                    'Select a report to see the details.',
-                    icon: Icons.touch_app_outlined,
-                  ),
-                )
-              : _ReportPanel(
-                  key: ValueKey(_selected!['id']),
-                  r: _selected!,
-                  onResolved: _resolved,
-                ),
-        ),
       ],
     );
   }
@@ -295,7 +255,7 @@ class _ReportPanelState extends State<_ReportPanel> {
   bool _userLoading = true;
   final _note = TextEditingController();
   String _act = 'warned';
-  String _len = '7 days';
+  String _len = '7 Days';
   bool _busy = false;
   bool _done = false;
 
@@ -330,8 +290,8 @@ class _ReportPanelState extends State<_ReportPanel> {
   }
 
   String get _confirmLabel => switch (_act) {
-    'dismissed' => 'Dismiss report',
-    'warned' => 'Send warning',
+    'dismissed' => 'Dismiss Report',
+    'warned' => 'Send Warning',
     _ => 'Suspend $_first',
   };
 
@@ -355,7 +315,7 @@ class _ReportPanelState extends State<_ReportPanel> {
     try {
       final days = _act != 'suspended'
           ? null
-          : (_len == '7 days' ? 7 : (_len == '30 Days' ? 30 : null));
+          : (_len == '7 Days' ? 7 : (_len == '30 Days' ? 30 : null));
       await _service.resolveReport(
         r['id'].toString(),
         _act,
@@ -389,14 +349,14 @@ class _ReportPanelState extends State<_ReportPanel> {
     final verified = _user['is_verified_driver'] == true;
     final vehicle = _user['vehicle']?.toString();
 
-    return WCard(
+    final info = WCard(
       header: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             _issue(r),
             style: const TextStyle(
-              fontSize: 15,
+              fontSize: 17,
               fontWeight: FontWeight.w600,
               color: W.ink,
             ),
@@ -462,7 +422,7 @@ class _ReportPanelState extends State<_ReportPanel> {
           const SizedBox(height: 18),
 
           // Reported user
-          const WCaption('Reported user'),
+          const WCaption('Reported User'),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -525,9 +485,15 @@ class _ReportPanelState extends State<_ReportPanel> {
               ],
             ),
           ],
-          const SizedBox(height: 18),
+        ],
+      ),
+    );
 
-          // Action
+    final action = WCard(
+      title: _open ? 'Take Action' : 'Decision',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           if (_open)
             ..._actionControls()
           else if (_done)
@@ -539,11 +505,11 @@ class _ReportPanelState extends State<_ReportPanel> {
         ],
       ),
     );
+
+    return WDetailsLayout(main: info, side: action);
   }
 
   List<Widget> _actionControls() => [
-    const WCaption('Take action'),
-    const SizedBox(height: 10),
     WSegmented<String>(
       items: const [
         ('dismissed', 'Dismiss'),
@@ -560,7 +526,7 @@ class _ReportPanelState extends State<_ReportPanel> {
         spacing: 6,
         runSpacing: 6,
         children: [
-          for (final l in ['7 days', '30 Days', 'Permanent'])
+          for (final l in ['7 Days', '30 Days', 'Permanent'])
             WChip(
               l,
               selected: _len == l,
@@ -609,4 +575,78 @@ class _ReportPanelState extends State<_ReportPanel> {
       ),
     ),
   );
+}
+
+// ===========================================================================
+// /reports/:id — one report: the issue on the left, Take Action on the right
+// ===========================================================================
+
+class ReportDetailsPage extends StatefulWidget {
+  const ReportDetailsPage({super.key, required this.id, this.initial});
+
+  final String id;
+
+  /// The list row (null when opened from a link).
+  final Map<String, dynamic>? initial;
+
+  @override
+  State<ReportDetailsPage> createState() => _ReportDetailsPageState();
+}
+
+class _ReportDetailsPageState extends State<ReportDetailsPage> {
+  final _session = AdminSession.instance;
+  late Map<String, dynamic>? _r = widget.initial;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_r == null) _find();
+  }
+
+  Map<String, dynamic>? _hit(List<Map<String, dynamic>> l) =>
+      l.where((r) => r['id']?.toString() == widget.id).firstOrNull;
+
+  Future<void> _find() async {
+    try {
+      final list = _session.reportsLoaded ? _session.reports : await _session.loadReports();
+      final hit = _hit(list) ?? _hit(await _session.loadReports());
+      if (!mounted) return;
+      setState(() {
+        _r = hit;
+        _error = hit == null ? "This report couldn't be found." : null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Could not load this report. ${wErrorText(e)}');
+    }
+  }
+
+  Future<void> _resolved(String id) async {
+    // Badge + bell counts; the list reloads when you go back.
+    await _session.refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = _r;
+    return AdminPage(
+      route: AdminRoutes.reports,
+      crumbs: [
+        const Crumb('Manage'),
+        const Crumb('Reports', AdminRoutes.reports),
+        Crumb(r == null ? 'Report' : _issue(r)),
+      ],
+      children: [
+        WBackButton('Back to Reports', onPressed: () => wBack(context, AdminRoutes.reports)),
+        if (r == null)
+          WCard(
+            child: _error == null
+                ? const WLoading()
+                : WResultBox(_error!, success: false),
+          )
+        else
+          _ReportPanel(key: ValueKey(r['id']), r: r, onResolved: _resolved),
+      ],
+    );
+  }
 }

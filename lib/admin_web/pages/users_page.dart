@@ -25,7 +25,6 @@ class _UsersPageState extends State<UsersPage> {
 
   final _db = Supabase.instance.client;
   final _search = TextEditingController();
-  final _reason = TextEditingController();
   Timer? _debounce;
 
   int _tab = 0;
@@ -36,11 +35,6 @@ class _UsersPageState extends State<UsersPage> {
   List<Map<String, dynamic>> _rows = [];
   int _total = 0;
   Map<String, dynamic> _kpi = {};
-
-  Map<String, dynamic>? _sel;
-  Map<String, dynamic>? _detail;
-  String _action = 'warning';
-  bool _busy = false;
 
   @override
   void initState() {
@@ -60,7 +54,6 @@ class _UsersPageState extends State<UsersPage> {
   void dispose() {
     _debounce?.cancel();
     _search.dispose();
-    _reason.dispose();
     super.dispose();
   }
 
@@ -91,10 +84,6 @@ class _UsersPageState extends State<UsersPage> {
         _loading = false;
         _refreshing = false;
         _more = false;
-        if (_sel != null) {
-          final again = all.where((x) => x['id'] == _sel!['id']).toList();
-          if (again.isNotEmpty) _sel = again.first;
-        }
       });
     } catch (e) {
       debugPrint('Users load failed: $e');
@@ -108,65 +97,9 @@ class _UsersPageState extends State<UsersPage> {
     }
   }
 
-  Future<void> _select(Map<String, dynamic> u) async {
-    setState(() {
-      _sel = u;
-      _detail = null;
-      _reason.clear();
-      _action = _blocked(u) ? 'lift' : 'warning';
-    });
-    try {
-      final r = await _db.rpc('admin_user_detail', params: {'p_user': u['id']});
-      if (mounted && _sel?['id'] == u['id']) {
-        setState(() => _detail = Map<String, dynamic>.from(r as Map));
-      }
-    } catch (e) {
-      debugPrint('User detail failed: $e');
-    }
-  }
-
-  bool _blocked(Map<String, dynamic> u) => u['block_status'] != null;
-
-  String _first(Map<String, dynamic> u) {
-    final n = (u['full_name'] ?? 'User').toString().trim();
-    return n.isEmpty ? 'User' : n.split(' ').first;
-  }
-
-  Future<void> _apply() async {
-    final u = _sel;
-    if (u == null || _busy) return;
-    final reason = _reason.text.trim();
-    if (reason.isEmpty) return wError(context, 'Write a reason first.');
-    setState(() => _busy = true);
-    try {
-      await _db.rpc('apply_penalty', params: {
-        'p_user': u['id'],
-        'p_kind': _action,
-        'p_reason': reason,
-      });
-      if (!mounted) return;
-      final name = _first(u);
-      wSuccess(context, switch (_action) {
-        'warning' => 'Warning Sent to $name.',
-        'suspension' => '$name Suspended for 7 Days.',
-        'ban' => '$name Banned.',
-        _ => "$name's Account Restored.",
-      });
-      _reason.clear();
-      await _load();
-      final again = _rows.where((x) => x['id'] == u['id']).toList();
-      if (again.isNotEmpty) await _select(again.first);
-    } on PostgrestException catch (e) {
-      debugPrint('apply_penalty failed: ${e.message}');
-      if (mounted) {
-        wError(context, e.hint == 'nexride_user' ? e.message : 'Could not save. Try again.');
-      }
-    } catch (e) {
-      debugPrint('apply_penalty failed: $e');
-      if (mounted) wError(context, 'Could not save. Try again.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+  Future<void> _open(Map<String, dynamic> u) async {
+    await wOpen<void>(context, AdminRoutes.user(u['id'].toString()), arguments: u);
+    if (mounted) _load(); // a penalty may have changed the row
   }
 
   // ------------------------------------------------------------------ UI
@@ -212,8 +145,7 @@ class _UsersPageState extends State<UsersPage> {
             ),
           )
         else
-          WSplit(
-            main: WCard(
+          WCard(
               padding: EdgeInsets.zero,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -252,41 +184,39 @@ class _UsersPageState extends State<UsersPage> {
                     const WLoading()
                   else ...[
                     WTable(
-                      minWidth: 720,
+                      minWidth: 820,
                       empty: 'No users match.',
                       columns: const [
-                        WColumn('User', flex: 4),
+                        WColumn('User', flex: 5),
                         WColumn('Role', flex: 2),
-                        WColumn('Rides', flex: 1),
-                        WColumn('Rating', flex: 1),
-                        WColumn('Warnings', flex: 1),
-                        WColumn('No-shows (30 days)', flex: 2),
-                        WColumn('Status', flex: 2, alignEnd: true),
+                        WColumn('Phone', flex: 3),
+                        WColumn('Rating', flex: 2),
+                        WColumn('Status', flex: 2),
+                        WColumn('', flex: 2, alignEnd: true),
                       ],
                       rows: [
                         for (final u in _rows)
                           WTableRow(
-                            selected: _sel?['id'] == u['id'],
-                            onTap: () => _select(u),
+                            onTap: () => _open(u),
                             cells: [
                               Row(
                                 children: [
                                   WAvatar(u['full_name']?.toString() ?? 'User', size: 28),
                                   const SizedBox(width: 10),
                                   Expanded(
-                                    child: WTwoLine(
+                                    child: WLinkTwoLine(
                                       u['full_name']?.toString() ?? 'User',
                                       u['email']?.toString() ?? '',
+                                      onTap: () => _open(u),
                                     ),
                                   ),
                                 ],
                               ),
                               WCell(u['is_driver'] == true ? 'Driver' : 'Passenger'),
-                              WCell('${(u['rides_given'] as num? ?? 0) + (u['rides_taken'] as num? ?? 0)}'),
+                              WCell((u['phone'] ?? '-').toString()),
                               WCell(u['rating'] == null ? '-' : '★ ${u['rating']}'),
-                              _countCell(u['warnings_90d'], warnAt: 1),
-                              _countCell(u['no_shows_30d'], warnAt: 1),
-                              _statusBadge(u),
+                              userStatusBadge(u),
+                              WViewDetails(onPressed: () => _open(u)),
                             ],
                           ),
                       ],
@@ -309,31 +239,9 @@ class _UsersPageState extends State<UsersPage> {
                 ],
               ),
             ),
-            side: _panel(),
-          ),
       ],
     );
   }
-
-  Widget _countCell(dynamic v, {required int warnAt}) {
-    final n = (v as num?)?.toInt() ?? 0;
-    return Text(
-      '$n',
-      style: TextStyle(
-        fontSize: 13.5,
-        fontWeight: n >= warnAt ? FontWeight.w700 : FontWeight.w400,
-        color: n >= 3 ? W.danger : (n >= warnAt ? const Color(0xFFA16207) : W.text2),
-      ),
-    );
-  }
-
-  Widget _statusBadge(Map<String, dynamic> u) => switch (u['block_status']) {
-    'banned' => const WBadge('Banned', Tone.neutral),
-    'suspended' => const WBadge('Suspended', Tone.danger),
-    _ => ((u['warnings_90d'] as num?) ?? 0) > 0
-        ? WBadge('Warned ×${u['warnings_90d']}', Tone.warning)
-        : const WBadge('Active', Tone.success),
-  };
 
   Widget _kpiCard(String label, String value, String note, IconData icon, Tone tone) {
     final (bg, fg, _) = toneColors(tone);
@@ -357,163 +265,387 @@ class _UsersPageState extends State<UsersPage> {
       ),
     );
   }
+}
 
-  Widget _panel() {
-    final u = _sel;
-    if (u == null) {
-      return const WCard(
-        title: 'User',
-        child: WEmpty('Choose a user to see their record.', icon: Icons.person_search_outlined),
-      );
+Widget userStatusBadge(Map<String, dynamic> u) => switch (u['block_status']) {
+  'banned' => const WBadge('Banned', Tone.neutral),
+  'suspended' => const WBadge('Suspended', Tone.danger),
+  _ => ((u['warnings_90d'] as num?) ?? 0) > 0
+      ? WBadge('Warned ×${u['warnings_90d']}', Tone.warning)
+      : const WBadge('Active', Tone.success),
+};
+
+// ===========================================================================
+// /users/:id — one student's record + Take Action
+// ===========================================================================
+
+class UserDetailsPage extends StatefulWidget {
+  const UserDetailsPage({super.key, required this.id, this.initial});
+
+  final String id;
+
+  /// The list row, so the page shows at once (null when opened from a link).
+  final Map<String, dynamic>? initial;
+
+  @override
+  State<UserDetailsPage> createState() => _UserDetailsPageState();
+}
+
+class _UserDetailsPageState extends State<UserDetailsPage> {
+  final _db = Supabase.instance.client;
+  final _reason = TextEditingController();
+
+  late Map<String, dynamic>? _u = widget.initial;
+  Map<String, dynamic>? _detail;
+  String? _error;
+  String _action = 'warning';
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_u != null && _blocked) _action = 'lift';
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  bool get _blocked => _u?['block_status'] != null;
+
+  String get _first {
+    final n = (_u?['full_name'] ?? 'User').toString().trim();
+    return n.isEmpty ? 'User' : n.split(' ').first;
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = await _db.rpc('admin_user_detail', params: {'p_user': widget.id});
+      final d = Map<String, dynamic>.from(r as Map);
+      if (!mounted) return;
+      setState(() {
+        _detail = d;
+        if (d['user'] is Map) _u = Map<String, dynamic>.from(d['user'] as Map);
+        _error = _u == null ? "This user couldn't be found." : null;
+      });
+    } catch (e) {
+      debugPrint('User detail failed: $e');
+      if (!mounted) return;
+      setState(() => _error = _u == null ? "Couldn't load this user. Try again." : null);
     }
+  }
+
+  Future<void> _apply() async {
+    final u = _u;
+    if (u == null || _busy) return;
+    final reason = _reason.text.trim();
+    if (reason.isEmpty) return wError(context, 'Write a reason first.');
+    setState(() => _busy = true);
+    try {
+      await _db.rpc('apply_penalty', params: {
+        'p_user': u['id'],
+        'p_kind': _action,
+        'p_reason': reason,
+      });
+      if (!mounted) return;
+      final name = _first;
+      wSuccess(context, switch (_action) {
+        'warning' => 'Warning Sent to $name.',
+        'suspension' => '$name Suspended for 7 Days.',
+        'ban' => '$name Banned.',
+        _ => "$name's Account Restored.",
+      });
+      _reason.clear();
+      await _load();
+    } on PostgrestException catch (e) {
+      debugPrint('apply_penalty failed: ${e.message}');
+      if (mounted) {
+        wError(context, e.hint == 'nexride_user' ? e.message : 'Could not save. Try again.');
+      }
+    } catch (e) {
+      debugPrint('apply_penalty failed: $e');
+      if (mounted) wError(context, 'Could not save. Try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _back() => wBack(context, AdminRoutes.users);
+
+  @override
+  Widget build(BuildContext context) {
+    final u = _u;
+    final name = u?['full_name']?.toString() ?? 'User';
+    return AdminPage(
+      route: AdminRoutes.users,
+      refreshing: u != null && _detail == null && _error == null,
+      crumbs: [
+        const Crumb('Manage'),
+        const Crumb('Users', AdminRoutes.users),
+        Crumb(u == null ? 'User' : name),
+      ],
+      children: [
+        WBackButton('Back to Users', onPressed: _back),
+        if (u == null)
+          WCard(
+            child: _error == null
+                ? const WLoading()
+                : Row(
+                    children: [
+                      Expanded(child: WResultBox(_error!, success: false)),
+                      const SizedBox(width: 12),
+                      WButton('Retry', kind: WButtonKind.secondary, onPressed: () {
+                        setState(() => _error = null);
+                        _load();
+                      }),
+                    ],
+                  ),
+          )
+        else
+          WDetailsLayout(main: _info(u), side: _actionCard(u)),
+      ],
+    );
+  }
+
+  // ------------------------------------------------------------- left side
+
+  Widget _info(Map<String, dynamic> u) {
+    final d = _detail;
     final email = u['email']?.toString() ?? '';
     final matric = email.contains('@') ? email.split('@').first.toUpperCase() : '';
-    final blocked = _blocked(u);
-    final d = _detail;
+    final eco = Map<String, dynamic>.from((d?['eco'] as Map?) ?? const {});
     final penalties = ((d?['penalties'] as List?) ?? const [])
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
-    final eco = Map<String, dynamic>.from((d?['eco'] as Map?) ?? const {});
-    final first = _first(u);
+    final vehicle = Map<String, dynamic>.from((d?['vehicle'] as Map?) ?? const {});
+    final contact = Map<String, dynamic>.from((d?['emergency_contact'] as Map?) ?? const {});
+    final isDriver = u['is_driver'] == true;
+    String n(dynamic v) => v == null ? '-' : '$v';
 
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: W.gap,
+      children: [
+        WCard(
+          child: Row(
+            children: [
+              WAvatar(u['full_name']?.toString() ?? 'User', size: 52),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          u['full_name']?.toString() ?? 'User',
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: W.ink),
+                        ),
+                        userStatusBadge(u),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      [
+                        if (matric.isNotEmpty) matric,
+                        if (email.isNotEmpty) email,
+                        if ((u['phone'] ?? '').toString().isNotEmpty) u['phone'].toString(),
+                      ].join(' · '),
+                      style: W.small,
+                    ),
+                    Text(
+                      [
+                        switch (u['gender']) { 'female' => 'Female', 'male' => 'Male', _ => 'Gender not set' },
+                        'Joined ${adminAgo(u['created_at'])}',
+                      ].join(' · '),
+                      style: W.small,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (u['block_status'] == 'suspended' && u['block_ends'] != null)
+          WResultBox('Suspended until ${_date(u['block_ends'])}.', success: false),
+        WRow(
+          minWidth: 130,
+          gap: 10,
+          children: [
+            _stat('Rides Given', n(u['rides_given'])),
+            _stat('Rides Taken', n(u['rides_taken'])),
+            _stat('Rating', u['rating'] == null ? '-' : '★ ${u['rating']}'),
+            _stat('Reports', n(u['reports'])),
+            _stat('Warnings (90 Days)', n(u['warnings_90d'])),
+            _stat('No-shows (30 Days)', n(u['no_shows_30d'])),
+            _stat('Late Cancels (30 Days)', d == null ? '-' : n(d['late_cancels_30d'])),
+            _stat('Eco Points', eco.isEmpty ? '-' : n(eco['points_30d'])),
+          ],
+        ),
+        WCard(
+          title: 'Details',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _line('Role', isDriver ? 'Verified Driver' : 'Passenger'),
+              _line(
+                'Vehicle',
+                vehicle.isEmpty
+                    ? (isDriver ? '-' : 'No vehicle')
+                    : [
+                        [vehicle['color'], vehicle['vehicle_model']]
+                            .where((x) => x != null && '$x'.isNotEmpty)
+                            .join(' '),
+                        vehicle['registration_number'],
+                        if (vehicle['seat_capacity'] != null) '${vehicle['seat_capacity']} Seats',
+                      ].where((x) => x != null && '$x'.isNotEmpty).join(' · '),
+              ),
+              _line('Eco Badge', isDriver ? _ecoText(eco) : '-'),
+              _line(
+                'Emergency Contact',
+                contact.isEmpty
+                    ? 'Not set'
+                    : [
+                        contact['name'],
+                        contact['relationship'],
+                        contact['phone'],
+                      ].where((x) => x != null && '$x'.isNotEmpty).join(' · '),
+              ),
+              if (d?['wallet_balance'] != null)
+                _line('Driver Wallet', 'RM ${(d!['wallet_balance'] as num).toStringAsFixed(2)}'),
+            ],
+          ),
+        ),
+        WCard(
+          title: 'Account History',
+          subtitle: 'Warnings, suspensions, bans and lifts',
+          child: d == null
+              ? const WLoading()
+              : penalties.isEmpty
+              ? Text('No warnings, suspensions or bans.', style: W.small.copyWith(color: W.muted))
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final p in penalties)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _kindBadge(p['kind']?.toString()),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(p['reason']?.toString() ?? '-', style: W.body),
+                                  Text(
+                                    '${p['by']}${p['auto'] == true ? ' (automatic)' : ''} · ${_date(p['created_at'])}'
+                                    '${p['ends_at'] != null ? ' · Ends ${_date(p['ends_at'])}' : ''}'
+                                    '${p['lifted_at'] != null ? ' · Lifted' : ''}',
+                                    style: W.small.copyWith(color: W.muted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  // ------------------------------------------------------------ right side
+
+  Widget _actionCard(Map<String, dynamic> u) {
+    final first = _first;
+    final blocked = _blocked;
     final actions = <(String, String)>[
-      if (!blocked) ('warning', 'Warn'),
-      if (!blocked) ('suspension', 'Suspend 7 Days'),
+      if (!blocked) ('warning', 'Warning'),
+      if (!blocked) ('suspension', 'Suspend'),
       if (u['block_status'] != 'banned') ('ban', 'Ban'),
       if (blocked) ('lift', 'Lift'),
     ];
     if (!actions.any((a) => a.$1 == _action)) _action = actions.first.$1;
 
     final hint = switch (_action) {
-      'warning' =>
-        '$first gets a warning notification. 3 warnings in 90 days lead to a 7-day suspension.',
-      'suspension' =>
-        "$first can't book or offer rides for 7 days. Their Eco Badge is held one level lower for 30 days.",
+      'warning' => '$first gets a warning notification. 3 warnings in 90 days lead to a 7-day suspension.',
+      'suspension' => "$first can't book or offer rides for 7 days. Their Eco Badge is held one level lower for 30 days.",
       'ban' => "$first's account is blocked, their Eco Badge is removed and driver status is revoked.",
       _ => '$first can book and offer rides again straight away.',
     };
     final confirm = switch (_action) {
       'warning' => 'Send Warning',
-      'suspension' => 'Suspend $first',
+      'suspension' => 'Suspend $first for 7 Days',
       'ban' => 'Ban $first',
       _ => 'Lift Penalty',
     };
 
-    return WCard(
-      title: u['full_name']?.toString() ?? 'User',
-      subtitle: [if (matric.isNotEmpty) matric, u['is_driver'] == true ? 'Verified driver' : 'Passenger'].join(' · '),
-      trailing: _statusBadge(u),
-      footer: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('Take Action', style: W.strong),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: W.gap,
+      children: [
+        WCard(
+          title: 'Take Action',
+          subtitle: 'A reason is required and is sent to $first.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final a in actions)
-                ChoiceChip(
-                  label: Text(a.$2),
-                  selected: _action == a.$1,
-                  onSelected: (_) => setState(() => _action = a.$1),
-                  selectedColor: a.$1 == 'ban' || a.$1 == 'suspension'
-                      ? const Color(0xFFFEE2E2)
-                      : const Color(0xFFEFE8F4),
-                  labelStyle: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: _action == a.$1 ? W.ink : W.text2,
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(hint, style: W.small.copyWith(color: W.text2)),
-          const SizedBox(height: 10),
-          WField(
-            label: 'Reason (sent to $first)',
-            controller: _reason,
-            hint: 'e.g. Did not show up for 3 booked rides',
-            maxLength: 200,
-          ),
-          const SizedBox(height: 8),
-          WButton(
-            confirm,
-            kind: _action == 'lift'
-                ? WButtonKind.success
-                : (_action == 'warning' ? WButtonKind.primary : WButtonKind.danger),
-            expand: true,
-            busy: _busy,
-            onPressed: _busy ? null : _apply,
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (u['block_status'] == 'suspended' && u['block_ends'] != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: WResultBox('Suspended until ${_date(u['block_ends'])}.', success: false),
-            ),
-          _line('UPSI email', email.isEmpty ? '-' : email),
-          _line('Phone', (u['phone'] ?? '-').toString()),
-          _line('Gender', switch (u['gender']) { 'female' => 'Female', 'male' => 'Male', _ => '-' }),
-          _line('Joined', adminAgo(u['created_at'])),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              _stat('Rides', '${(u['rides_given'] as num? ?? 0) + (u['rides_taken'] as num? ?? 0)}'),
-              const SizedBox(width: 8),
-              _stat('Reports', '${u['reports'] ?? 0}'),
-              const SizedBox(width: 8),
-              _stat('Warnings', '${u['warnings_90d'] ?? 0}'),
-              const SizedBox(width: 8),
-              _stat('No-shows', '${u['no_shows_30d'] ?? 0}'),
-            ],
-          ),
-          if (u['is_driver'] == true) ...[
-            const SizedBox(height: 10),
-            _line('Rides given', '${u['rides_given'] ?? 0}'),
-            _line('Late cancels (30 days)', '${d?['late_cancels_30d'] ?? '-'}'),
-            _line('Eco Badge', _ecoText(eco)),
-          ],
-          const SizedBox(height: 12),
-          Text('Penalty History', style: W.strong),
-          const SizedBox(height: 6),
-          if (d == null)
-            const WLoading()
-          else if (penalties.isEmpty)
-            Text('No warnings, suspensions or bans.', style: W.small.copyWith(color: W.muted))
-          else
-            for (final p in penalties)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _kindBadge(p['kind']?.toString()),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(p['reason']?.toString() ?? '-', style: W.body),
-                          Text(
-                            '${p['by']}${p['auto'] == true ? ' (automatic)' : ''} · ${adminAgo(p['created_at'])}'
-                            '${p['lifted_at'] != null ? ' · Lifted' : ''}',
-                            style: W.small.copyWith(color: W.muted),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+              WSegmented<String>(
+                items: actions,
+                value: _action,
+                selectedColor: (v) => v == 'ban' || v == 'suspension' ? W.danger : null,
+                onChanged: (v) => setState(() => _action = v),
               ),
-        ],
-      ),
+              const SizedBox(height: 10),
+              Text(hint, style: W.small.copyWith(color: W.text2, height: 1.45)),
+              const SizedBox(height: 12),
+              WField(
+                label: 'Reason (Required)',
+                controller: _reason,
+                hint: 'e.g. Did not show up for 3 booked rides',
+                maxLength: 200,
+              ),
+              const SizedBox(height: 10),
+              WButton(
+                confirm,
+                kind: _action == 'lift'
+                    ? WButtonKind.success
+                    : (_action == 'warning' ? WButtonKind.primary : WButtonKind.danger),
+                expand: true,
+                busy: _busy,
+                onPressed: _busy ? null : _apply,
+              ),
+            ],
+          ),
+        ),
+        WCard(
+          title: 'Penalty Rules',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
+            children: const [
+              _Rule('Warning: the student gets a notification with your reason.'),
+              _Rule('3 Warnings in 90 Days lead to an automatic 7-day Suspension.'),
+              _Rule("Suspension: can't book or offer rides for 7 Days. Eco Badge is held one level lower for 30 Days."),
+              _Rule('Ban: the account is blocked, the Eco Badge is removed and driver status is revoked.'),
+              _Rule('Lift: ends an active Suspension or Ban straight away.'),
+            ],
+          ),
+        ),
+      ],
     );
   }
+
+  // ------------------------------------------------------------------ bits
 
   String _ecoText(Map<String, dynamic> eco) {
     if (eco.isEmpty) return '-';
@@ -543,30 +675,50 @@ class _UsersPageState extends State<UsersPage> {
     final t = DateTime.tryParse(v?.toString() ?? '')?.toLocal();
     if (t == null) return '-';
     final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
-    return '${t.day} ${_months[t.month - 1]}, $h:${t.minute.toString().padLeft(2, '0')} ${t.hour < 12 ? 'AM' : 'PM'}';
+    return '${t.day} ${_months[t.month - 1]} ${t.year}, $h:${t.minute.toString().padLeft(2, '0')} ${t.hour < 12 ? 'AM' : 'PM'}';
   }
 
-  Widget _stat(String label, String value) => Expanded(
-    child: Container(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      decoration: BoxDecoration(color: W.page, borderRadius: BorderRadius.circular(W.rControl)),
-      child: Column(
-        children: [
-          Text(value, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: W.ink)),
-          Text(label, style: W.caption),
-        ],
-      ),
+  Widget _stat(String label, String value) => Container(
+    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      border: Border.all(color: W.border),
+      borderRadius: BorderRadius.circular(W.rCard),
+    ),
+    child: Column(
+      children: [
+        Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: W.ink)),
+        const SizedBox(height: 2),
+        Text(label, textAlign: TextAlign.center, style: W.caption),
+      ],
     ),
   );
 
   Widget _line(String k, String v) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 4),
+    padding: const EdgeInsets.symmetric(vertical: 5),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(width: 150, child: Text(k, style: W.small.copyWith(color: W.muted))),
+        SizedBox(width: 160, child: Text(k, style: W.small.copyWith(color: W.muted))),
         Expanded(child: Text(v, style: W.body)),
       ],
     ),
+  );
+}
+
+class _Rule extends StatelessWidget {
+  const _Rule(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Padding(
+        padding: EdgeInsets.only(top: 6, right: 8),
+        child: Icon(Icons.circle, size: 5, color: W.muted),
+      ),
+      Expanded(child: Text(text, style: W.small.copyWith(color: W.text2, height: 1.45))),
+    ],
   );
 }

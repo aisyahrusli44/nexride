@@ -156,6 +156,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  /// Driver Wallet is only for drivers whose verification is Approved.
+  bool get _isApprovedDriver =>
+      _profile?['is_verified_driver'] == true && _verifyStatus == 'approved';
+
+  /// Header icon and the "Driver Wallet" row open the same page.
+  Future<void> _openWallet() => _push(const DriverWalletScreen());
+
   Future<void> _push(Widget screen) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
     if (mounted) _load();
@@ -321,6 +328,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                         ),
                       ),
+                      if (_isApprovedDriver) ...[
+                        Tooltip(
+                          message: 'Driver Wallet',
+                          child: Material(
+                            color: Colors.white.withValues(alpha: 0.14),
+                            shape: const CircleBorder(),
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: _openWallet,
+                              child: const SizedBox(
+                                width: 44,
+                                height: 44,
+                                child: Icon(
+                                  Icons.account_balance_wallet_outlined,
+                                  color: Colors.white,
+                                  size: 20,
+                                  semanticLabel: 'Driver Wallet',
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       Material(
                         color: Colors.white.withValues(alpha: 0.14),
                         shape: const CircleBorder(),
@@ -552,14 +583,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         _payText,
                         () => _push(const PaymentMethodsScreen()),
                       ),
-                      if (_profile?['is_verified_driver'] == true)
+                      if (_isApprovedDriver)
                         _row(
                           NxIcons.cash,
                           Nx.purple,
                           Nx.purpleSoft,
                           'Driver Wallet',
                           'Top Up · Commission history',
-                          () => _push(const DriverWalletScreen()),
+                          _openWallet,
                         ),
                       _row(
                         NxIcons.bell,

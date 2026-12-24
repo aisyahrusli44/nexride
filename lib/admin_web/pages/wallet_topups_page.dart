@@ -9,6 +9,10 @@ import '../widgets/common.dart';
 
 String _rm(dynamic v) => 'RM ${((v as num?) ?? 0).toStringAsFixed(2)}';
 
+extension on String {
+  String ifEmpty(String other) => isEmpty ? other : this;
+}
+
 /// Manage → Wallet top-ups: drivers' receipts, Approve or Reject.
 /// Data: admin_wallet_topups / admin_wallet_kpis / decide_topup
 /// (2026_12_24_e_p3_wallet_commission.sql).
@@ -20,7 +24,7 @@ class WalletTopupsPage extends StatefulWidget {
 }
 
 class _WalletTopupsPageState extends State<WalletTopupsPage> {
-  static const _tabs = ['pending', 'approved', 'rejected'];
+  static const _tabs = ['pending', 'approved', 'rejected', 'refunds'];
 
   final _db = Supabase.instance.client;
   final _reason = TextEditingController();
@@ -35,6 +39,14 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
   String? _receiptUrl;
   bool _busy = false;
   bool _rejecting = false;
+
+  /// Refund Requests tab (2026_12_24_k_item53_refunds.sql).
+  List<Map<String, dynamic>> _refunds = [];
+  bool _transferred = false;
+  String? _qrUrl;
+
+  bool get _refundTab => _tabs[_tab] == 'refunds';
+  int get _pendingRefunds => _refunds.where((r) => r['status'] == 'pending').length;
 
   @override
   void initState() {
@@ -58,12 +70,21 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
   Future<void> _load() async {
     try {
       final r = await Future.wait([
-        _db.rpc('admin_wallet_topups', params: {'p_status': _tabs[_tab]}),
+        _refundTab
+            ? Future<dynamic>.value(const [])
+            : _db.rpc('admin_wallet_topups', params: {'p_status': _tabs[_tab]}),
         _db.rpc('admin_wallet_kpis'),
+        // Refunds: always loaded, for the tab count. Empty until the SQL runs.
+        _db.rpc('admin_wallet_refunds', params: {'p_status': 'all'}).catchError((Object e) {
+          debugPrint('Wallet refunds load failed: $e');
+          return const <dynamic>[];
+        }),
       ]);
-      final rows = List<Map<String, dynamic>>.from(
-        ((r[0] as List?) ?? const []).map((e) => Map<String, dynamic>.from(e as Map)),
+      List<Map<String, dynamic>> maps(dynamic l) => List<Map<String, dynamic>>.from(
+        ((l as List?) ?? const []).map((e) => Map<String, dynamic>.from(e as Map)),
       );
+      _refunds = maps(r[2]);
+      final rows = _refundTab ? _refunds : maps(r[0]);
       final kpi = Map<String, dynamic>.from((r[1] as Map?) ?? const {});
       if (_tab == 0) AdminSession.instance.cache['walletTopups'] = [rows, kpi];
       if (!mounted) return;
@@ -93,7 +114,19 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
 
   Future<void> _loadReceipt() async {
     final path = _sel?['receipt_path']?.toString();
-    setState(() => _receiptUrl = null);
+    final qr = _sel?['duitnow_qr_path']?.toString();
+    setState(() {
+      _receiptUrl = null;
+      _qrUrl = null;
+    });
+    if (qr != null && qr.isNotEmpty) {
+      try {
+        final url = await _db.storage.from('payment-qr').createSignedUrl(qr, 60 * 30);
+        if (mounted) setState(() => _qrUrl = url);
+      } catch (e) {
+        debugPrint('DuitNow QR link failed: $e');
+      }
+    }
     if (path == null || path.isEmpty) return;
     try {
       final url = await _db.storage
@@ -109,6 +142,7 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
     setState(() {
       _sel = r;
       _rejecting = false;
+      _transferred = false;
       _reason.clear();
     });
     _loadReceipt();
@@ -149,6 +183,32 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
     } catch (e) {
       debugPrint('Decide top-up failed: $e');
       if (mounted) wError(context, 'Could not save the decision. Try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _markRefunded() async {
+    final f = _sel;
+    if (f == null || _busy || !_transferred) return;
+    setState(() => _busy = true);
+    try {
+      await _db.rpc('mark_wallet_refunded', params: {'p_refund_id': f['id']});
+      if (!mounted) return;
+      wSuccess(
+        context,
+        "Refund Done. ${f['driver_name'] ?? 'The driver'}'s Wallet is now RM 0.00 and the Driver was notified.",
+      );
+      _transferred = false;
+      await _load();
+    } on PostgrestException catch (e) {
+      debugPrint('Mark refunded failed: ${e.message}');
+      if (mounted) {
+        wError(context, e.hint == 'nexride_user' ? e.message : 'Could not save the refund. Try again.');
+      }
+    } catch (e) {
+      debugPrint('Mark refunded failed: $e');
+      if (mounted) wError(context, 'Could not save the refund. Try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -205,8 +265,8 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 18),
                     child: WTabs(
-                      labels: const ['Pending', 'Approved', 'Rejected'],
-                      counts: [(_kpi['pending_count'] as num?)?.toInt(), null, null],
+                      labels: const ['Pending', 'Approved', 'Rejected', 'Refund Requests'],
+                      counts: [(_kpi['pending_count'] as num?)?.toInt(), null, null, _pendingRefunds],
                       index: _tab,
                       onChanged: (i) {
                         setState(() {
@@ -220,6 +280,8 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
                   ),
                   if (_loading)
                     const WLoading()
+                  else if (_refundTab)
+                    _refundTable()
                   else
                     WTable(
                       minWidth: 560,
@@ -260,9 +322,185 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
                 ],
               ),
             ),
-            side: _panel(),
+            side: _refundTab ? _refundPanel() : _panel(),
           ),
       ],
+    );
+  }
+
+  Widget _refundTable() => WTable(
+    minWidth: 560,
+    empty: 'No refund requests yet.',
+    columns: const [
+      WColumn('Driver', flex: 3),
+      WColumn('Bank', flex: 2),
+      WColumn('Amount', flex: 1),
+      WColumn('Requested', flex: 2),
+      WColumn('Status', flex: 2, alignEnd: true),
+    ],
+    rows: [
+      for (final r in _rows)
+        WTableRow(
+          selected: _sel?['id'] == r['id'],
+          onTap: () => _select(r),
+          cells: [
+            Row(
+              children: [
+                WAvatar(r['driver_name']?.toString() ?? 'Driver', size: 28),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: WTwoLine(
+                    r['driver_name']?.toString() ?? 'Driver',
+                    'Wallet ${_rm(r['balance'])}',
+                  ),
+                ),
+              ],
+            ),
+            WCell(_bankLine(r)),
+            Text(_rm(r['amount']), style: W.strong),
+            WCell(adminAgo(r['requested_at'])),
+            r['status'] == 'refunded'
+                ? const WBadge('Refunded', Tone.success)
+                : const WBadge('Pending', Tone.warning),
+          ],
+        ),
+    ],
+  );
+
+  String _bankLine(Map<String, dynamic> r) {
+    final bank = r['bank_name']?.toString();
+    final last4 = r['account_last4']?.toString();
+    return [
+      if (bank != null && bank.isNotEmpty) bank,
+      if (last4 != null && last4.isNotEmpty) '•••• $last4',
+    ].join(' · ').ifEmpty('-');
+  }
+
+  Widget _refundPanel() {
+    final f = _sel;
+    if (f == null) {
+      return const WCard(
+        title: 'Refund Details',
+        child: WEmpty('Choose a refund request to see its details.', icon: Icons.undo_rounded),
+      );
+    }
+    final pending = f['status'] == 'pending';
+    final name = f['driver_name']?.toString() ?? 'The driver';
+    final amount = _rm(f['amount']);
+    final bank = f['bank_name']?.toString();
+    final last4 = f['account_last4']?.toString();
+    return WCard(
+      title: 'Refund Details',
+      subtitle: '$amount · requested ${adminAgo(f['requested_at']).toLowerCase()}',
+      trailing: pending
+          ? const WBadge('Pending', Tone.warning)
+          : const WBadge('Refunded', Tone.success),
+      footer: pending
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                InkWell(
+                  borderRadius: BorderRadius.circular(W.rControl),
+                  onTap: () => setState(() => _transferred = !_transferred),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: [
+                        Checkbox(
+                          value: _transferred,
+                          activeColor: W.plum,
+                          onChanged: (v) => setState(() => _transferred = v ?? false),
+                        ),
+                        Expanded(
+                          child: Text(
+                            "I have transferred $amount to the Driver's bank.",
+                            style: W.body,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                WButton(
+                  'Mark as Refunded · Wallet becomes RM 0.00',
+                  kind: WButtonKind.success,
+                  icon: Icons.check_rounded,
+                  expand: true,
+                  busy: _busy,
+                  onPressed: _transferred && !_busy ? _markRefunded : null,
+                ),
+              ],
+            )
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: W.infoBg,
+              borderRadius: BorderRadius.circular(W.rControl),
+              border: Border.all(color: const Color(0xFFBFDBFE)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.info_outline_rounded, size: 16, color: W.info),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '$name stopped driving and asked for the Wallet balance back.',
+                        style: const TextStyle(fontSize: 13, color: W.info, height: 1.5),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Transfer to: ${bank == null || bank.isEmpty ? 'Bank not given' : bank}'
+                        '${last4 == null || last4.isEmpty ? '' : ' · Account ending $last4'}',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: W.info),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          _line('Driver', name),
+          _line('Phone', f['phone']?.toString() ?? '-'),
+          _line('Amount', amount),
+          _line('Wallet now', _rm(f['balance'])),
+          if (!pending && f['handled_by_name'] != null)
+            _line('Refunded by', '${f['handled_by_name']} · ${adminAgo(f['handled_at'])}'),
+          if (pending) ...[
+            const SizedBox(height: 10),
+            Text("Driver's DuitNow QR", style: W.strong),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(W.rControl),
+              child: Container(
+                height: 220,
+                color: W.page,
+                alignment: Alignment.center,
+                child: f['duitnow_qr_path'] == null
+                    ? const Text('No DuitNow QR saved. Call the driver for their bank account.',
+                        textAlign: TextAlign.center, style: TextStyle(color: W.muted))
+                    : _qrUrl == null
+                    ? const Text('Loading QR…', style: TextStyle(color: W.muted))
+                    : Image.network(
+                        _qrUrl!,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) =>
+                            const Text("Couldn't open the QR.", style: TextStyle(color: W.danger)),
+                      ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

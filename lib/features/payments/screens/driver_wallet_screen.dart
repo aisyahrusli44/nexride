@@ -27,6 +27,13 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
   String? _error;
   Map<String, dynamic> _w = {};
 
+  /// False = not an Approved driver: the page shows a message instead.
+  bool _allowed = true;
+
+  /// Latest refund request (pending or refunded), from my_wallet_refund().
+  Map<String, dynamic>? _refund;
+  bool _refunding = false;
+
   bool _topOpen = false;
   int _amount = 10;
   String? _reference;
@@ -35,6 +42,7 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
 
   double _num(dynamic v) => (v as num?)?.toDouble() ?? 0;
   double get _balance => _num(_w['balance']);
+  bool get _refundPending => _refund?['status'] == 'pending';
   double get _min => _w['min_balance'] == null ? 1 : _num(_w['min_balance']);
   bool get _low => _balance < _min;
   double get _rate => _w['rate'] == null ? 10 : _num(_w['rate']);
@@ -49,12 +57,48 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
     _load();
   }
 
+  /// Route guard: only drivers whose verification is Approved.
+  Future<bool> _isApprovedDriver() async {
+    final me = _db.auth.currentUser?.id;
+    if (me == null) return false;
+    final p = await _db
+        .from('profiles')
+        .select('is_verified_driver')
+        .eq('id', me)
+        .maybeSingle();
+    if (p?['is_verified_driver'] != true) return false;
+    final d = await _db
+        .from('driver_verifications')
+        .select('status')
+        .eq('user_id', me)
+        .order('created_at', ascending: false)
+        .limit(1);
+    return (d as List).isNotEmpty && d.first['status'] == 'approved';
+  }
+
   Future<void> _load() async {
     try {
+      if (!await _isApprovedDriver()) {
+        if (!mounted) return;
+        setState(() {
+          _allowed = false;
+          _loading = false;
+        });
+        return;
+      }
       final r = await _db.rpc('my_wallet');
+      Map<String, dynamic>? refund;
+      try {
+        final f = await _db.rpc('my_wallet_refund');
+        if (f is Map) refund = Map<String, dynamic>.from(f);
+      } catch (e) {
+        debugPrint('Load wallet refund failed: $e'); // SQL not run yet
+      }
       if (!mounted) return;
       setState(() {
         _w = Map<String, dynamic>.from(r as Map);
+        _refund = refund;
+        _allowed = true;
         _error = null;
         _loading = false;
       });
@@ -211,7 +255,9 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
                       onRefresh: _load,
                       child: ListView(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                        children: _error != null
+                        children: !_allowed
+                            ? _notAllowed()
+                            : _error != null
                             ? [
                                 const SizedBox(height: 60),
                                 Text(
@@ -364,6 +410,25 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
           ),
         ),
       ],
+      if (_refundPending) ...[
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: Nx.amberSoft,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Text(
+            'Refund of ${rm(_num(_refund!['amount']))} Requested. Admin will transfer it to your bank within 3 working days. You can\'t offer rides until then.',
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Nx.amber,
+              height: 1.45,
+            ),
+          ),
+        ),
+      ],
       if (_topOpen) ...[const SizedBox(height: 12), _topUpCard()],
       const SizedBox(height: 12),
       Row(
@@ -385,6 +450,8 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
           ),
         ],
       ),
+      const SizedBox(height: 12),
+      _rulesCard(),
       const SizedBox(height: 18),
       const Padding(
         padding: EdgeInsets.only(left: 2, bottom: 10),
@@ -432,6 +499,249 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
         ),
       ),
     ];
+  }
+
+  List<Widget> _notAllowed() => [
+    const SizedBox(height: 40),
+    _card(
+      const Column(
+        children: [
+          Icon(Icons.lock_outline_rounded, size: 34, color: Nx.muted),
+          SizedBox(height: 10),
+          Text(
+            'Driver Wallet is for Approved Drivers',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+          SizedBox(height: 6),
+          Text(
+            'It opens once your driver verification is approved.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: Nx.muted, height: 1.45),
+          ),
+        ],
+      ),
+    ),
+  ];
+
+  Widget _rulesCard() {
+    final canRefund = _balance > 0 && !_refundPending && !_refunding;
+    Widget rule(String text) => Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 6, right: 10),
+            child: Icon(Icons.circle, size: 6, color: Nx.purple),
+          ),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                fontSize: 13,
+                color: Color(0xFF3F3F46),
+                height: 1.45,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return _card(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Wallet Rules',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 10),
+          rule('Your Wallet Balance is only used to pay the NexRide Commission.'),
+          rule("It can't be transferred, withdrawn or used to pay other users."),
+          rule('Top Up only RM 5, RM 10 or RM 20 at a time.'),
+          rule(
+            'Stopping as a Driver or closing your account? Request a Refund of your balance. Admin transfers it to your bank.',
+          ),
+          const SizedBox(height: 4),
+          SizedBox(
+            height: 46,
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Nx.purple,
+                side: BorderSide(
+                  color: canRefund ? Nx.purple : const Color(0xFFE4E4E7),
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              onPressed: canRefund ? _askRefund : null,
+              child: _refunding
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Nx.purple,
+                      ),
+                    )
+                  : Text(
+                      _refundPending
+                          ? 'Refund Requested'
+                          : 'Request Balance Refund',
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _askRefund() async {
+    final amount = rm(_balance);
+    final bank = TextEditingController();
+    final last4 = TextEditingController();
+    String? err;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: const Color(0xFFFFFBEB),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFFFDE68A)),
+          ),
+          title: Text(
+            'Refund $amount to your bank?',
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  "You can't offer rides after this, until you Top Up again.",
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    color: Color(0xFF92400E),
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: bank,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    labelText: 'Bank Name',
+                    hintText: 'e.g. Maybank',
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: last4,
+                  keyboardType: TextInputType.number,
+                  maxLength: 4,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(
+                    labelText: 'Last 4 Digits of Your Account',
+                    hintText: 'e.g. 4821',
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const Text(
+                  'Only the last 4 digits are saved. Admin uses your DuitNow QR or contacts you to transfer.',
+                  style: TextStyle(fontSize: 12, color: Nx.muted, height: 1.4),
+                ),
+                if (err != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    err!,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: Nx.red,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFF59E0B),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                if (bank.text.trim().isEmpty || last4.text.trim().length != 4) {
+                  setD(() => err = 'Enter your Bank Name and the last 4 digits.');
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('Request Refund'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final bankName = bank.text.trim();
+    final digits = last4.text.trim();
+    bank.dispose();
+    last4.dispose();
+    if (ok != true || !mounted) return;
+
+    setState(() => _refunding = true);
+    try {
+      final r = await _db.rpc(
+        'request_wallet_refund',
+        params: {'p_bank_name': bankName, 'p_account_last4': digits},
+      );
+      final amt = (r is Map ? _num(r['amount']) : _balance);
+      if (!mounted) return;
+      showAppSnack(
+        context,
+        'Refund Requested. Admin will transfer ${rm(amt)} to your bank within 3 working days.',
+      );
+      await _load();
+    } on PostgrestException catch (e) {
+      debugPrint('Request refund failed: ${e.message}');
+      if (mounted) {
+        showAppSnack(
+          context,
+          e.hint == 'nexride_user'
+              ? e.message
+              : 'Refund request failed. Please try again.',
+          success: false,
+        );
+      }
+    } catch (e) {
+      debugPrint('Request refund failed: $e');
+      if (mounted) {
+        showAppSnack(
+          context,
+          'Refund request failed. Please try again.',
+          success: false,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _refunding = false);
+    }
   }
 
   Widget _stat(String label, String value, String sub) => _card(
@@ -673,6 +983,13 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
       final rate = _num(h['rate']);
       sub =
           '$whenText · ${rate == rate.roundToDouble() ? rate.toStringAsFixed(0) : rate.toStringAsFixed(1)}% of ${rm(_num(h['collected']))}';
+      value = '− ${rm(amount)}';
+      fg = Nx.red;
+      bg = Nx.redSoft;
+    } else if (kind == 'refund') {
+      icon = '−';
+      title = 'Balance Refund';
+      sub = '$whenText · Sent to your bank';
       value = '− ${rm(amount)}';
       fg = Nx.red;
       bg = Nx.redSoft;

@@ -30,7 +30,6 @@ class _DriversPageState extends State<DriversPage> {
   bool _refreshing = false;
   int _tab = 0;
   int _page = 0;
-  Map<String, dynamic>? _selected;
 
   String get _status => _statuses[_tab];
 
@@ -42,9 +41,8 @@ class _DriversPageState extends State<DriversPage> {
       _data.addAll(c);
       _loading = false;
       _refreshing = true;
-      _selected = _rows().firstOrNull;
     }
-    _load(selectFirst: _selected == null);
+    _load(selectFirst: true);
   }
 
   @override
@@ -80,11 +78,6 @@ class _DriversPageState extends State<DriversPage> {
     setState(() {
       _loading = false;
       _refreshing = false;
-      if (selectFirst) {
-        _selected = _rows().firstOrNull;
-      } else {
-        _reselect();
-      }
     });
   }
 
@@ -114,15 +107,14 @@ class _DriversPageState extends State<DriversPage> {
 
   List<Map<String, dynamic>> _rows() => _filter(_data[_status] ?? const []);
 
-  void _reselect() {
-    final list = _rows();
-    if (_selected == null || !list.any((v) => v['id'] == _selected!['id'])) {
-      _selected = list.firstOrNull;
-    }
-  }
-
-  Future<void> _decided() async {
-    await _load();
+  Future<void> _open(Map<String, dynamic> v, int index) async {
+    await wOpen<void>(
+      context,
+      AdminRoutes.driver(v['id'].toString()),
+      arguments: {...v, '_index': index},
+    );
+    if (!mounted) return;
+    await _load(); // a decision moves the application to another tab
     await _session.refresh();
   }
 
@@ -140,9 +132,7 @@ class _DriversPageState extends State<DriversPage> {
           description:
               "Check each student's licence and vehicle before they can offer rides.",
         ),
-        WSplit(
-          minSide: 330,
-          main: WCard(
+        WCard(
             padding: EdgeInsets.zero,
             footer: _loading
                 ? null
@@ -164,22 +154,18 @@ class _DriversPageState extends State<DriversPage> {
                   onChanged: (i) => setState(() {
                     _tab = i;
                     _page = 0;
-                    _selected = _rows().firstOrNull;
                   }),
                 ),
                 WTableSearch(
                   hint: 'Search name, matric or plate',
                   controller: _search,
-                  onChanged: (_) => setState(() {
-                    _page = 0;
-                    _reselect();
-                  }),
+                  onChanged: (_) => setState(() => _page = 0),
                 ),
                 if (_loading)
                   const WLoading()
                 else
                   WTable(
-                    minWidth: 640,
+                    minWidth: 760,
                     empty: _search.text.isEmpty
                         ? 'No $_status applications.'
                         : 'No match for "${_search.text}".',
@@ -189,6 +175,7 @@ class _DriversPageState extends State<DriversPage> {
                       WColumn('Vehicle', flex: 8),
                       WColumn('Submitted', flex: 4),
                       WColumn('Status', flex: 4),
+                      WColumn('', flex: 4, alignEnd: true),
                     ],
                     rows: [
                       for (var i = 0; i < pageRows.length; i++)
@@ -198,20 +185,6 @@ class _DriversPageState extends State<DriversPage> {
               ],
             ),
           ),
-          side: _selected == null
-              ? const WCard(
-                  child: WEmpty(
-                    'Select an application to review.',
-                    icon: Icons.touch_app_outlined,
-                  ),
-                )
-              : _ReviewPanel(
-                  key: ValueKey(_selected!['id']),
-                  v: _selected!,
-                  index: rows.indexWhere((v) => v['id'] == _selected!['id']),
-                  onDecided: _decided,
-                ),
-        ),
       ],
     );
   }
@@ -219,15 +192,18 @@ class _DriversPageState extends State<DriversPage> {
   WTableRow _row(Map<String, dynamic> v, int index) {
     final name = v['full_name']?.toString() ?? 'Student';
     return WTableRow(
-      selected: _selected?['id'] == v['id'],
-      onTap: () => setState(() => _selected = v),
+      onTap: () => _open(v, index),
       cells: [
         Row(
           children: [
             WAvatar(name, index: index),
             const SizedBox(width: 10),
             Expanded(
-              child: WTwoLine(name, matricFromEmail(v['email']?.toString())),
+              child: WLinkTwoLine(
+                name,
+                matricFromEmail(v['email']?.toString()),
+                onTap: () => _open(v, index),
+              ),
             ),
           ],
         ),
@@ -240,6 +216,7 @@ class _DriversPageState extends State<DriversPage> {
         ),
         WCell(formatSubmitted(v['submitted_at'] ?? v['created_at'])),
         WBadge.status(v['status']?.toString()),
+        WViewDetails(onPressed: () => _open(v, index)),
       ],
     );
   }
@@ -395,7 +372,7 @@ class _ReviewPanelState extends State<_ReviewPanel> {
       );
       if (!mounted) return;
       setState(() => _decided = 'rejected');
-      wSuccess(context, 'Rejected. $_first has been notified.');
+      wError(context, 'Rejected. $_first has been notified.');
       await widget.onDecided();
     } catch (e) {
       if (mounted) wError(context, 'Could not reject. ${wErrorText(e)}');
@@ -510,17 +487,21 @@ class _ReviewPanelState extends State<_ReviewPanel> {
     ];
     final note = v['driver_note']?.toString().trim() ?? '';
 
-    return WCard(
+    final info = WCard(
       header: Row(
         children: [
-          WAvatar(_name, size: 40, index: widget.index < 0 ? 0 : widget.index),
+          WAvatar(_name, size: 48, index: widget.index < 0 ? 0 : widget.index),
           const SizedBox(width: 12),
           Expanded(
             child: WTwoLine(
               _name,
-              [matric, email].where((x) => x.isNotEmpty).join(' · '),
-              titleSize: 15,
-              weight: FontWeight.w600,
+              [
+                matric,
+                email,
+                'Submitted ${formatSubmitted(v['submitted_at'] ?? v['created_at'])}',
+              ].where((x) => x.isNotEmpty).join(' · '),
+              titleSize: 17,
+              weight: FontWeight.w700,
             ),
           ),
           const SizedBox(width: 8),
@@ -531,15 +512,28 @@ class _ReviewPanelState extends State<_ReviewPanel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const WCaption('Documents'),
+          const SizedBox(height: 4),
+          const Text('Click a photo to zoom.', style: W.tiny),
           const SizedBox(height: 10),
-          Row(
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
             children: [
-              for (var i = 0; i < docs.length; i++) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Expanded(child: _docTile(docs[i].$1, docs[i].$2, docs[i].$3)),
-              ],
+              for (final d in docs)
+                SizedBox(width: 170, child: _docTile(d.$1, d.$2, d.$3)),
             ],
           ),
+          const SizedBox(height: 16),
+          const WCaption('Licence & Vehicle'),
+          const SizedBox(height: 6),
+          _infoLine('Licence', 'Class ${v['licence_class'] ?? '-'} · expires ${_expiry()}${_expired ? ' (expired)' : ''}'),
+          _infoLine(
+            'Vehicle',
+            [v['vehicle_model'], v['registration_number']]
+                .where((x) => x != null && '$x'.isNotEmpty)
+                .join(' · '),
+          ),
+          _infoLine('Car owner', ownerName == null ? ownerLabel : '$ownerName ($ownerLabel)'),
           if (note.isNotEmpty) ...[
             const SizedBox(height: 12),
             WInfoBox(
@@ -552,9 +546,16 @@ class _ReviewPanelState extends State<_ReviewPanel> {
             const SizedBox(height: 12),
             _ownerBox(ownerLabel, ownerName),
           ],
-          const SizedBox(height: 18),
-          const WCaption('Checklist'),
-          const SizedBox(height: 4),
+        ],
+      ),
+    );
+
+    final action = WCard(
+      title: 'Checklist',
+      subtitle: _pending ? 'Tick every item before you approve.' : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           for (final c in checks) _checkRow(c.$1, c.$2, c.$3),
           if (_pending && _rejecting) ...[
             const SizedBox(height: 12),
@@ -578,7 +579,7 @@ class _ReviewPanelState extends State<_ReviewPanel> {
                 Expanded(
                   flex: 10,
                   child: WButton(
-                    _rejecting ? 'Confirm reject' : 'Reject',
+                    _rejecting ? 'Confirm Reject' : 'Reject',
                     kind: WButtonKind.danger,
                     expand: true,
                     onPressed: _busy ? null : _reject,
@@ -593,7 +594,7 @@ class _ReviewPanelState extends State<_ReviewPanel> {
                         ? ''
                         : 'Tick every checklist item first',
                     child: WButton(
-                      'Approve driver',
+                      'Approve Driver',
                       icon: Icons.check_rounded,
                       kind: WButtonKind.success,
                       expand: true,
@@ -607,7 +608,20 @@ class _ReviewPanelState extends State<_ReviewPanel> {
         ],
       ),
     );
+
+    return WDetailsLayout(main: info, side: action);
   }
+
+  Widget _infoLine(String k, String v) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(width: 110, child: Text(k, style: W.small.copyWith(color: W.muted))),
+        Expanded(child: Text(v.isEmpty ? '-' : v, style: W.body)),
+      ],
+    ),
+  );
 
   Widget _docTile(String key, String label, IconData icon) {
     final url = _urls[key];
@@ -630,8 +644,39 @@ class _ReviewPanelState extends State<_ReviewPanel> {
               ? () => launchUrl(Uri.parse(url), webOnlyWindowName: '_blank')
               : () => _zoom(label, url),
           child: SizedBox(
-            height: 84,
-            child: Column(
+            height: 150,
+            child: url != null && !(_field(key) ?? '').toLowerCase().endsWith('.pdf')
+                ? Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.network(
+                        url,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) =>
+                            Icon(icon, size: 26, color: W.subtle),
+                      ),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: Container(
+                          color: const Color(0xB3000000),
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 if (_docsLoading && has)
@@ -846,4 +891,87 @@ class _ReviewPanelState extends State<_ReviewPanel> {
       ],
     ),
   );
+}
+
+// ===========================================================================
+// /drivers/:id — one application: documents on the left, checklist on the right
+// ===========================================================================
+
+class DriverDetailsPage extends StatefulWidget {
+  const DriverDetailsPage({super.key, required this.id, this.initial});
+
+  final String id;
+
+  /// The list row (null when opened from a link).
+  final Map<String, dynamic>? initial;
+
+  @override
+  State<DriverDetailsPage> createState() => _DriverDetailsPageState();
+}
+
+class _DriverDetailsPageState extends State<DriverDetailsPage> {
+  final _session = AdminSession.instance;
+  late Map<String, dynamic>? _v = widget.initial;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_v == null) _find();
+  }
+
+  /// Opened from a link: look for the application in every tab.
+  Future<void> _find() async {
+    try {
+      final cached = _session.cache['drivers'];
+      Iterable<Map<String, dynamic>> all = cached is Map<String, List<Map<String, dynamic>>>
+          ? cached.values.expand((x) => x)
+          : const [];
+      var hit = all.where((v) => v['id']?.toString() == widget.id).firstOrNull;
+      if (hit == null) {
+        final r = await Future.wait(_statuses.map(_session.service.verifications));
+        hit = r.expand((x) => x).where((v) => v['id']?.toString() == widget.id).firstOrNull;
+      }
+      if (!mounted) return;
+      setState(() {
+        _v = hit;
+        _error = hit == null ? "This application couldn't be found." : null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Could not load this application. ${wErrorText(e)}');
+    }
+  }
+
+  void _back() => wBack(context, AdminRoutes.drivers);
+
+  @override
+  Widget build(BuildContext context) {
+    final v = _v;
+    final name = v?['full_name']?.toString() ?? 'Application';
+    return AdminPage(
+      route: AdminRoutes.drivers,
+      crumbs: [
+        const Crumb('Manage'),
+        const Crumb('Driver verifications', AdminRoutes.drivers),
+        Crumb(name),
+      ],
+      children: [
+        WBackButton('Back to Driver Verifications', onPressed: _back),
+        if (v == null)
+          WCard(
+            child: _error == null
+                ? const WLoading()
+                : WResultBox(_error!, success: false),
+          )
+        else
+          _ReviewPanel(
+            key: ValueKey(v['id']),
+            v: v,
+            index: (v['_index'] as int?) ?? 0,
+            // After Approve / Reject: back to the list (the popup stays).
+            onDecided: () async => _back(),
+          ),
+      ],
+    );
+  }
 }

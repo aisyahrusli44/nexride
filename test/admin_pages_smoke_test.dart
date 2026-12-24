@@ -44,6 +44,18 @@ void main() {
     'account': const AccountPage(),
     'activity log': const ActivityLogPage(),
     'users': const UsersPage(),
+    'user details': const UserDetailsPage(
+      id: 'u1',
+      initial: {'id': 'u1', 'full_name': 'Aina Sofea', 'email': 'd012345@siswa.upsi.edu.my', 'is_driver': true},
+    ),
+    'driver details': const DriverDetailsPage(
+      id: 'v1',
+      initial: {'id': 'v1', 'full_name': 'Amir Hakim', 'status': 'pending', 'licence_class': 'D'},
+    ),
+    'report details': const ReportDetailsPage(
+      id: 'r1',
+      initial: {'id': 'r1', 'status': 'open', 'category': 'safety', 'details': 'Drove too fast', 'reported_name': 'Amir Hakim'},
+    ),
     'wallet top-ups': const WalletTopupsPage(),
     'fare & commission': const FareSettingsPage(),
     'sos live (public)': const SosLivePage(token: '0123456789abcdef0123456789abcdef'),

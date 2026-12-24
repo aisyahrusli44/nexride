@@ -1683,3 +1683,95 @@ String wAgoShort(dynamic value) {
   if (d.inDays < 7) return '${d.inDays}d ago';
   return wDayMonth(t);
 }
+
+// ===========================================================================
+// List -> details pages (Users, Driver verifications, Reports)
+// ===========================================================================
+
+/// Purple name/title that opens the details page, with a grey line under it.
+class WLinkTwoLine extends StatelessWidget {
+  const WLinkTwoLine(this.title, this.sub, {super.key, required this.onTap});
+  final String title;
+  final String sub;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: W.plum,
+            ),
+          ),
+        ),
+      ),
+      if (sub.isNotEmpty) ...[
+        const SizedBox(height: 1),
+        Text(
+          sub,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 12, color: W.muted),
+        ),
+      ],
+    ],
+  );
+}
+
+/// "View Details" button at the end of a list row.
+class WViewDetails extends StatelessWidget {
+  const WViewDetails({super.key, required this.onPressed});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerRight,
+    child: WButton(
+      'View Details',
+      kind: WButtonKind.secondary,
+      height: 30,
+      onPressed: onPressed,
+    ),
+  );
+}
+
+/// "← Back to (page)" above a details page.
+class WBackButton extends StatelessWidget {
+  const WBackButton(this.label, {super.key, required this.onPressed});
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: WButton(
+      label,
+      icon: Icons.arrow_back_rounded,
+      kind: WButtonKind.secondary,
+      onPressed: onPressed,
+    ),
+  );
+}
+
+/// Details page body: info on the left (wider), action card on the right.
+/// Below ~1100px the action card goes under the info.
+class WDetailsLayout extends StatelessWidget {
+  const WDetailsLayout({super.key, required this.main, required this.side});
+  final Widget main;
+  final Widget side;
+
+  @override
+  Widget build(BuildContext context) =>
+      WSplit(mainFlex: 175, sideFlex: 100, minSide: 340, main: main, side: side);
+}

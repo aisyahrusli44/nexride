@@ -23,6 +23,9 @@ abstract final class AdminRoutes {
   static const walletTopups = '/wallet-topups';
   static const fareSettings = '/fare-commission';
   static String sos(String id) => '/sos/$id';
+  static String user(String id) => '/users/$id';
+  static String driver(String id) => '/drivers/$id';
+  static String report(String id) => '/reports/$id';
 }
 
 /// The console's one Navigator. Only the content area changes when it
@@ -72,6 +75,25 @@ void wGo(BuildContext context, String route, {Object? arguments}) {
   adminRoute.value = Uri.parse(route).path;
   final nav = adminNavKey.currentState ?? Navigator.of(context);
   nav.pushNamedAndRemoveUntil(route, (_) => false, arguments: arguments);
+}
+
+/// Open a details page on top of its list, so "Back" returns to the list
+/// with the same tab, search and page. Returns what the page pops with.
+Future<T?> wOpen<T>(BuildContext context, String route, {Object? arguments}) {
+  adminRoute.value = Uri.parse(route).path;
+  final nav = adminNavKey.currentState ?? Navigator.of(context);
+  return nav.pushNamed<T>(route, arguments: arguments);
+}
+
+/// Back from a details page: to the list underneath it, or (opened from a
+/// link) to a fresh copy of [listRoute].
+void wBack(BuildContext context, String listRoute, [Object? result]) {
+  final nav = adminNavKey.currentState ?? Navigator.of(context);
+  if (nav.canPop()) {
+    nav.pop(result);
+  } else {
+    wGo(context, listRoute);
+  }
 }
 
 bool _isConsoleRoute(String r) =>
@@ -500,6 +522,7 @@ class AdminSidebar extends StatelessWidget {
     // SOS alert pages also light up "SOS alerts".
     final on =
         route == target ||
+        route.startsWith('$target/') ||
         (target == AdminRoutes.sosList && route.startsWith('/sos'));
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
