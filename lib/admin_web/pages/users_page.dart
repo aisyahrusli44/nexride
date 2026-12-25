@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../features/admin/services/admin_service.dart' show adminAgo;
 import '../services/admin_session.dart';
 import '../theme/admin_theme.dart';
 import '../widgets/admin_layout.dart';
+import '../widgets/canvas.dart';
 import '../widgets/common.dart';
 
 /// Manage → Users: every student, their record, and penalties.
@@ -161,126 +161,144 @@ class _UsersPageState extends State<UsersPage> {
             ),
           )
         else
-          WCard(
-              padding: EdgeInsets.zero,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    child: WTabs(
-                      labels: const ['All', 'Passengers', 'Drivers', 'Suspended', 'Banned'],
-                      counts: [n('total'), n('passengers'), n('drivers'), n('suspended'), n('banned')],
-                      index: _tab,
-                      onChanged: (i) {
-                        setState(() {
-                          _tab = i;
-                          _loading = true;
-                        });
-                        _load();
-                      },
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
-                    child: Wrap(
-                      spacing: 12,
-                      runSpacing: 10,
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        WSearchField(
-                          hint: 'Search name, Matric No., UPSI email or phone',
-                          controller: _search,
-                          width: 460,
-                          onChanged: (_) {
-                            _debounce?.cancel();
-                            _debounce = Timer(const Duration(milliseconds: 350), () {
-                              setState(() => _loading = true);
-                              _load();
-                            });
-                          },
-                        ),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            for (var i = 0; i < _ratingLabels.length; i++)
-                              _RatingChip(
-                                _ratingLabels[i],
-                                selected: _rating == i,
-                                onTap: () => setState(() => _rating = i),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (_loading)
-                    const WLoading()
-                  else ...[
-                    WTable(
-                      minWidth: 820,
-                      empty: 'No users match.',
-                      columns: const [
-                        WColumn('User', flex: 5),
-                        WColumn('Role', flex: 2),
-                        WColumn('Phone', flex: 3),
-                        WColumn('Rating', flex: 2),
-                        WColumn('Status', flex: 2),
-                        WColumn('', flex: 2, alignEnd: true),
-                      ],
-                      rows: [
-                        for (final u in _rows.where(_ratingOk))
-                          WTableRow(
-                            onTap: () => _open(u),
-                            cells: [
-                              Row(
-                                children: [
-                                  WAvatar(u['full_name']?.toString() ?? 'User', size: 28),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: WLinkTwoLine(
-                                      u['full_name']?.toString() ?? 'User',
-                                      u['email']?.toString() ?? '',
-                                      onTap: () => _open(u),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              WCell(u['is_driver'] == true ? 'Driver' : 'Passenger'),
-                              WCell((u['phone'] ?? '-').toString()),
-                              WCell(u['rating'] == null ? '-' : '★ ${u['rating']}'),
-                              userStatusBadge(u),
-                              WViewDetails(onPressed: () => _open(u)),
-                            ],
-                          ),
-                      ],
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
-                      child: Row(
-                        children: [
-                          Text(
-                            _rating == 0
-                                ? 'Showing ${_rows.length} of $_total'
-                                : 'Showing ${_rows.where(_ratingOk).length} with ${_ratingLabels[_rating]} (of ${_rows.length} loaded)',
-                            style: W.small.copyWith(color: W.muted),
-                          ),
-                          const Spacer(),
-                          if (_rows.length < _total)
-                            WButton('Load More', kind: WButtonKind.secondary, busy: _more, onPressed: () {
-                              setState(() => _more = true);
-                              _load(more: true);
-                            }),
-                        ],
+          _listCard(n),
+      ],
+    );
+  }
+
+  void _searchChanged(String _) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 350), () {
+      setState(() => _loading = true);
+      _load();
+    });
+  }
+
+  /// "D20231077777 · Joined Dec 2026".
+  String _rowSub(Map<String, dynamic> u) {
+    final email = u['email']?.toString() ?? '';
+    final matric = (u['matric_no']?.toString().trim().isNotEmpty ?? false)
+        ? u['matric_no'].toString()
+        : (email.contains('@') ? email.split('@').first.toUpperCase() : '');
+    return [if (matric.isNotEmpty) matric, 'Joined ${cMonth(u['created_at'])}'].join(' · ');
+  }
+
+  Widget _listCard(int Function(String) n) {
+    final shown = _rows.where(_ratingOk).toList();
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: C.border),
+        boxShadow: C.shadow,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CTabs(
+            labels: const ['All', 'Passengers', 'Drivers', 'Suspended', 'Banned'],
+            counts: [n('total'), n('passengers'), n('drivers'), n('suspended'), n('banned')],
+            index: _tab,
+            onChanged: (i) {
+              setState(() {
+                _tab = i;
+                _loading = true;
+              });
+              _load();
+            },
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.divider))),
+            child: LayoutBuilder(
+              builder: (context, c) {
+                final chips = Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (var i = 0; i < _ratingLabels.length; i++)
+                      _RatingChip(
+                        _ratingLabels[i],
+                        selected: _rating == i,
+                        onTap: () => setState(() => _rating = i),
                       ),
-                    ),
                   ],
+                );
+                final search = CSearch(
+                  hint: 'Search name, matric no. or email',
+                  controller: _search,
+                  onChanged: _searchChanged,
+                );
+                // Search box min 220 + the 4 chips (~390) on one line.
+                if (c.maxWidth < 640) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 10,
+                    children: [search, chips],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: search),
+                    const SizedBox(width: 12),
+                    chips,
+                  ],
+                );
+              },
+            ),
+          ),
+          if (_loading)
+            const WLoading()
+          else ...[
+            CTable(
+              empty: 'No users match.',
+              columns: const [
+                CCol('User', flex: 1.8, minWidth: 200),
+                CCol('Role', flex: 1.1, minWidth: 120),
+                CCol('Phone', width: 120),
+                CCol('Rating', width: 70),
+                CCol('Status', width: 100),
+                CCol('', width: 116, alignEnd: true),
+              ],
+              rows: [
+                for (final u in shown)
+                  WTableRow(
+                    onTap: () => _open(u),
+                    cells: [
+                      CPerson(u['full_name']?.toString() ?? 'User', _rowSub(u), onTap: () => _open(u)),
+                      CText(u['is_driver'] == true ? 'Verified Driver' : 'Passenger'),
+                      CText((u['phone'] ?? '-').toString()),
+                      CText(u['rating'] == null ? '-' : '★ ${u['rating']}', weight: FontWeight.w500),
+                      userStatusChip(u),
+                      CViewDetails(onPressed: () => _open(u)),
+                    ],
+                  ),
+              ],
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              decoration: const BoxDecoration(border: Border(top: BorderSide(color: C.divider))),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: CFooterText(
+                      _rating == 0
+                          ? 'Showing ${_rows.length} of $_total users'
+                          : 'Showing ${shown.length} with ${_ratingLabels[_rating]} (of ${_rows.length} loaded)',
+                    ),
+                  ),
+                  if (_rows.length < _total)
+                    WButton('Load More', kind: WButtonKind.secondary, busy: _more, onPressed: () {
+                      setState(() => _more = true);
+                      _load(more: true);
+                    }),
                 ],
               ),
             ),
-      ],
+          ],
+        ],
+      ),
     );
   }
 
@@ -308,12 +326,13 @@ class _UsersPageState extends State<UsersPage> {
   }
 }
 
-Widget userStatusBadge(Map<String, dynamic> u) => switch (u['block_status']) {
-  'banned' => const WBadge('Banned', Tone.neutral),
-  'suspended' => const WBadge('Suspended', Tone.danger),
+/// Status chip in the canvas colours (Users list + details).
+Widget userStatusChip(Map<String, dynamic> u) => switch (u['block_status']) {
+  'banned' => const CChip('Banned', CTone.banned),
+  'suspended' => const CChip('Suspended', CTone.red),
   _ => ((u['warnings_90d'] as num?) ?? 0) > 0
-      ? WBadge('Warned ×${u['warnings_90d']}', Tone.warning)
-      : const WBadge('Active', Tone.success),
+      ? CChip('Warned ×${u['warnings_90d']}', CTone.amber)
+      : const CChip('Active', CTone.green),
 };
 
 // ===========================================================================
@@ -348,6 +367,20 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
     if (_u != null && _blocked) _action = 'lift';
     _load();
     _loadRides();
+    _loadUnpaid();
+  }
+
+  /// Unpaid (overdue) fares as a Passenger. Null until
+  /// 2026_12_28_a_item55_unpaid.sql is run, then the tile shows "-".
+  int? _unpaid;
+
+  Future<void> _loadUnpaid() async {
+    try {
+      final r = await _db.rpc('admin_user_unpaid', params: {'p_user': widget.id});
+      if (mounted) setState(() => _unpaid = (r as num?)?.toInt() ?? 0);
+    } catch (e) {
+      debugPrint('admin_user_unpaid: $e');
+    }
   }
 
   /// Ride History (Item 54): rides as Driver and as Passenger.
@@ -363,24 +396,20 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
     }
   }
 
-  Widget _rideStatusChip(String? st) {
-    final (label, fg, bg) = switch (st) {
-      'completed' => ('Completed', const Color(0xFF15803D), const Color(0xFFDCFCE7)),
-      'cancelled' => ('Cancelled', const Color(0xFFDC2626), const Color(0xFFFEE2E2)),
-      'no_show' => ('No-show', const Color(0xFFDC2626), const Color(0xFFFEE2E2)),
-      'driver_no_show' => ('Driver No-show', const Color(0xFFDC2626), const Color(0xFFFEE2E2)),
-      'expired' => ('Expired', W.muted, const Color(0xFFF4F4F5)),
-      'accepted' || 'available' || 'full' || 'scheduled' => ('Upcoming', const Color(0xFF1D4ED8), const Color(0xFFDBEAFE)),
-      'pending' => ('Pending', const Color(0xFFB45309), const Color(0xFFFEF3C7)),
-      'on_the_way' || 'arrived' || 'started' => ('Live', const Color(0xFF6A2C91), const Color(0xFFEFE8F4)),
-      _ => (st == null || st.isEmpty ? '-' : st[0].toUpperCase() + st.substring(1).replaceAll('_', ' '), W.muted, const Color(0xFFF4F4F5)),
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
-      child: Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: fg)),
-    );
-  }
+  Widget _rideStatusChip(String? st) => switch (st) {
+    'completed' => const CChip('Completed', CTone.green),
+    'cancelled' => const CChip('Cancelled', CTone.grey),
+    'no_show' => const CChip('No-show', CTone.red),
+    'driver_no_show' => const CChip('Driver No-show', CTone.red),
+    'expired' => const CChip('Expired', CTone.grey),
+    'accepted' || 'available' || 'full' || 'scheduled' => const CChip('Upcoming', CTone.plum),
+    'pending' => const CChip('Pending', CTone.amber),
+    'on_the_way' || 'arrived' || 'started' => const CChip('Live', CTone.plum),
+    _ => CChip(
+      st == null || st.isEmpty ? '-' : st[0].toUpperCase() + st.substring(1).replaceAll('_', ' '),
+      CTone.grey,
+    ),
+  };
 
   Future<void> _openRide(Map<String, dynamic> ride) async {
     List<Map<String, dynamic>>? people;
@@ -455,20 +484,16 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
   Widget _rideHistoryCard() {
     final all = _rides ?? const <Map<String, dynamic>>[];
     final shown = all.take(_rideLimit).toList();
-    Widget head(String t) => Text(t, style: W.caption.copyWith(color: W.neutral, fontWeight: FontWeight.w500));
-    return WCard(
+    return CCard(
       title: 'Ride History',
-      subtitle: 'As Driver or Passenger · open a ride to see everyone in it',
+      sub: 'As Driver or Passenger · open a ride to see everyone in it',
       padding: EdgeInsets.zero,
       footer: _rides == null || all.isEmpty
           ? null
           : Row(
               children: [
                 Expanded(
-                  child: Text(
-                    'Showing ${shown.length} of ${all.length} ride${all.length == 1 ? '' : 's'}',
-                    style: W.small.copyWith(color: W.muted),
-                  ),
+                  child: CFooterText('Showing ${shown.length} of ${all.length} ride${all.length == 1 ? '' : 's'}'),
                 ),
                 if (shown.length < all.length)
                   WButton('Show More', kind: WButtonKind.secondary,
@@ -478,78 +503,47 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
       child: _rides == null
           ? const Padding(padding: EdgeInsets.all(18), child: WLoading())
           : all.isEmpty
-          ? Padding(
-              padding: const EdgeInsets.all(18),
-              child: Text('No rides yet.', style: W.small.copyWith(color: W.muted)),
+          ? const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              child: Text('No rides yet.', style: TextStyle(fontSize: 12.5, color: C.muted)),
             )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  color: W.tableHead,
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-                  child: Row(
-                    children: [
-                      Expanded(flex: 9, child: head('Ride')),
-                      Expanded(flex: 16, child: head('Route')),
-                      SizedBox(width: 80, child: head('Fare')),
-                      SizedBox(width: 110, child: head('Status')),
-                    ],
-                  ),
-                ),
+          : CTable(
+              columns: const [
+                CCol('Ride', flex: 0.9, minWidth: 120),
+                CCol('Route', flex: 1.6, minWidth: 180),
+                CCol('Fare', width: 80),
+                CCol('Status', width: 96),
+              ],
+              rows: [
                 for (final r in shown)
-                  InkWell(
+                  WTableRow(
                     onTap: () => _openRide(r),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
-                      decoration: const BoxDecoration(
-                        border: Border(top: BorderSide(color: W.divider)),
-                      ),
-                      child: Row(
+                    cells: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Expanded(
-                            flex: 9,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('${r['ride_code']}',
-                                    style: W.body.copyWith(color: W.plum, fontWeight: FontWeight.w600)),
-                                Text(_date(r['departure_time']), style: W.small.copyWith(color: W.neutral)),
-                              ],
-                            ),
-                          ),
-                          Expanded(
-                            flex: 16,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('${r['route']}',
-                                    style: W.body.copyWith(fontWeight: FontWeight.w500),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis),
-                                Text('${r['role_label']}', style: W.small.copyWith(color: W.neutral)),
-                              ],
-                            ),
-                          ),
-                          SizedBox(
-                            width: 80,
-                            child: Text(
-                              (r['fare'] as num?) == null || (r['fare'] as num) == 0
-                                  ? '—'
-                                  : 'RM ${(r['fare'] as num).toStringAsFixed(2)}',
-                              style: W.body.copyWith(fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                          SizedBox(
-                            width: 110,
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: _rideStatusChip(r['status']?.toString()),
-                            ),
-                          ),
+                          CText('${r['ride_code']}', color: C.primary, weight: FontWeight.w600),
+                          CText(_date(r['departure_time']), size: 12, color: C.faint),
                         ],
                       ),
-                    ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CText('${r['route']}', weight: FontWeight.w500),
+                          CText('${r['role_label']}', size: 12, color: C.faint),
+                        ],
+                      ),
+                      CText(
+                        (r['fare'] as num?) == null || (r['fare'] as num) == 0
+                            ? '—'
+                            : 'RM ${(r['fare'] as num).toStringAsFixed(2)}',
+                        weight: FontWeight.w600,
+                        color: C.title,
+                      ),
+                      _rideStatusChip(r['status']?.toString()),
+                    ],
                   ),
               ],
             ),
@@ -627,6 +621,7 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
   Widget build(BuildContext context) {
     final u = _u;
     final name = u?['full_name']?.toString() ?? 'User';
+    final back = CBackBar(page: 'Users', details: u == null ? 'User Details' : name, onBack: _back);
     return AdminPage(
       route: AdminRoutes.users,
       refreshing: u != null && _detail == null && _error == null,
@@ -636,24 +631,30 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
         Crumb(u == null ? 'User' : name),
       ],
       children: [
-        WDetailsColumn(children: [WBackButton('Back to Users', onPressed: _back)]),
         if (u == null)
-          WCard(
-            child: _error == null
-                ? const WLoading()
-                : Row(
-                    children: [
-                      Expanded(child: WResultBox(_error!, success: false)),
-                      const SizedBox(width: 12),
-                      WButton('Retry', kind: WButtonKind.secondary, onPressed: () {
-                        setState(() => _error = null);
-                        _load();
-                      }),
-                    ],
-                  ),
+          CMax(
+            maxWidth: C.detailsMax,
+            gap: 14,
+            children: [
+              back,
+              CCard(
+                child: _error == null
+                    ? const WLoading()
+                    : Row(
+                        children: [
+                          Expanded(child: WResultBox(_error!, success: false)),
+                          const SizedBox(width: 12),
+                          WButton('Retry', kind: WButtonKind.secondary, onPressed: () {
+                            setState(() => _error = null);
+                            _load();
+                          }),
+                        ],
+                      ),
+              ),
+            ],
           )
         else
-          WDetailsLayout(header: _header(u), main: _info(u), side: _actionCard(u)),
+          CDetails(back: back, header: _header(u), main: _info(u), side: _actionCard(u)),
       ],
     );
   }
@@ -666,36 +667,48 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
     final matric = (u['matric_no']?.toString().trim().isNotEmpty ?? false)
         ? u['matric_no'].toString()
         : (email.contains('@') ? email.split('@').first.toUpperCase() : '');
-    final eco = Map<String, dynamic>.from((d?['eco'] as Map?) ?? const {});
     String n(dynamic v) => v == null ? '-' : '$v';
-    return WDetailsHeader(
-      leading: WAvatar(u['full_name']?.toString() ?? 'User', size: 56),
+    final reports = (u['reports'] as num?)?.toInt() ?? 0;
+    final wallet = d?['wallet_balance'] as num?;
+    final status = switch (u['block_status']) {
+      'banned' => 'Banned',
+      'suspended' => 'Suspended',
+      _ => ((u['warnings_90d'] as num?) ?? 0) > 0 ? 'Warned' : 'Active',
+    };
+    return CHeader(
+      leading: CAvatar(u['full_name']?.toString() ?? 'User', size: 56),
       title: u['full_name']?.toString() ?? 'User',
-      status: userStatusBadge(u),
+      status: userStatusChip(u),
       pills: [
         matric,
         email,
         u['phone']?.toString() ?? '',
         switch (u['gender']) { 'female' => 'Female', 'male' => 'Male', _ => 'Gender Not Set' },
-        'Joined ${adminAgo(u['created_at'])}',
+        'Joined ${cMonth(u['created_at'])}',
       ],
-      tileMinWidth: 96,
+      columns: 8,
+      narrowColumns: 4,
       tiles: [
-        WInfoTile('Rides Given', n(u['rides_given'])),
-        WInfoTile('Rides Taken', n(u['rides_taken'])),
-        WInfoTile('Rating', u['rating'] == null ? '-' : '★ ${u['rating']}'),
-        WInfoTile('Reports', n(u['reports'])),
-        WInfoTile('Warnings (90 Days)', n(u['warnings_90d'])),
-        WInfoTile('No-shows (30 Days)', n(u['no_shows_30d'])),
-        WInfoTile('Late Cancels (30 Days)', d == null ? '-' : n(d['late_cancels_30d'])),
-        WInfoTile('Eco Points', eco.isEmpty ? '-' : n(eco['points_30d'])),
+        CTile('Rating', u['rating'] == null ? '-' : '★ ${u['rating']}', valueSize: 15),
+        CTile('Rides Driven', n(u['rides_given']), valueSize: 15),
+        CTile('Rides Taken', n(u['rides_taken']), valueSize: 15),
+        CTile('Wallet', wallet == null ? '-' : 'RM ${wallet.toStringAsFixed(2)}', valueSize: 15),
+        CTile(
+          'Unpaid Fares',
+          _unpaid == null ? '-' : '$_unpaid',
+          valueSize: 15,
+          valueColor: (_unpaid ?? 0) > 0 ? C.red : null,
+        ),
+        CTile('Reports Against', '$reports', valueSize: 15, valueColor: reports > 0 ? C.red : null),
+        CTile('Warnings (90 Days)', n(u['warnings_90d']), valueSize: 15),
+        CTile('Status', status, valueSize: 15),
       ],
     );
   }
 
   // ------------------------------------------------------------- left side
 
-  Widget _info(Map<String, dynamic> u) {
+  List<Widget> _info(Map<String, dynamic> u) {
     final d = _detail;
     final eco = Map<String, dynamic>.from((d?['eco'] as Map?) ?? const {});
     final penalties = ((d?['penalties'] as List?) ?? const [])
@@ -705,91 +718,94 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
     final contact = Map<String, dynamic>.from((d?['emergency_contact'] as Map?) ?? const {});
     final isDriver = u['is_driver'] == true;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: W.gap,
-      children: [
-        if (u['block_status'] == 'suspended' && u['block_ends'] != null)
-          WResultBox('Suspended until ${_date(u['block_ends'])}.', success: false),
-        WCard(
-          title: 'Profile Details',
-          child: WRow(
-            minWidth: 200,
-            gap: 10,
-            children: [
-              WInfoTile('Role', isDriver ? 'Verified Driver' : 'Passenger'),
-              WInfoTile(
-                'Vehicle',
-                vehicle.isEmpty
-                    ? (isDriver ? '-' : 'No vehicle')
-                    : [
-                        [vehicle['color'], vehicle['vehicle_model']]
-                            .where((x) => x != null && '$x'.isNotEmpty)
-                            .join(' '),
-                        vehicle['registration_number'],
-                        if (vehicle['seat_capacity'] != null) '${vehicle['seat_capacity']} Seats',
-                      ].where((x) => x != null && '$x'.isNotEmpty).join(' · '),
-              ),
-              WInfoTile(
-                'Eco Badge',
-                isDriver ? _ecoText(eco) : '-',
-              ),
-              WInfoTile(
-                'Emergency Contact',
-                contact.isEmpty
-                    ? 'Not set'
-                    : [
-                        contact['name'],
-                        contact['relationship'],
-                        contact['phone'],
-                      ].where((x) => x != null && '$x'.isNotEmpty).join(' · '),
-              ),
-            ],
-          ),
+    return [
+      if (u['block_status'] == 'suspended' && u['block_ends'] != null)
+        WResultBox('Suspended until ${_date(u['block_ends'])}.', success: false),
+      CCard(
+        title: 'Profile Details',
+        child: CTileGrid(
+          columns: 2,
+          minCell: 160,
+          children: [
+            CTile('Role', isDriver ? 'Verified Driver' : 'Passenger'),
+            CTile(
+              'Vehicle',
+              vehicle.isEmpty
+                  ? (isDriver ? '-' : 'No Vehicle')
+                  : [
+                      [vehicle['color'], vehicle['vehicle_model']]
+                          .where((x) => x != null && '$x'.isNotEmpty)
+                          .join(' '),
+                      vehicle['registration_number'],
+                      if (vehicle['seat_capacity'] != null) '${vehicle['seat_capacity']} Seats',
+                    ].where((x) => x != null && '$x'.isNotEmpty).join(' · '),
+            ),
+            CTile('Eco Badge', isDriver ? _ecoText(eco) : '-'),
+            CTile(
+              'Emergency Contact',
+              contact.isEmpty
+                  ? 'Not Set'
+                  : [
+                      contact['name'],
+                      contact['relationship'],
+                      contact['phone'],
+                    ].where((x) => x != null && '$x'.isNotEmpty).join(' · '),
+            ),
+          ],
         ),
-        if (d?['wallet_balance'] != null)
-          WInfoTile('Driver Wallet', 'RM ${(d!['wallet_balance'] as num).toStringAsFixed(2)}'),
-        _rideHistoryCard(),
-        WCard(
-          title: 'Account History',
-          subtitle: 'Warnings, suspensions, bans and lifts',
-          child: d == null
-              ? const WLoading()
-              : penalties.isEmpty
-              ? Text('No warnings, suspensions or bans.', style: W.small.copyWith(color: W.muted))
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final p in penalties)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _kindBadge(p['kind']?.toString()),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(p['reason']?.toString() ?? '-', style: W.body),
-                                  Text(
-                                    '${p['by']}${p['auto'] == true ? ' (automatic)' : ''} · ${_date(p['created_at'])}'
-                                    '${p['ends_at'] != null ? ' · Ends ${_date(p['ends_at'])}' : ''}'
-                                    '${p['lifted_at'] != null ? ' · Lifted' : ''}',
-                                    style: W.small.copyWith(color: W.muted),
-                                  ),
-                                ],
-                              ),
+      ),
+      _rideHistoryCard(),
+      CCard(
+        title: 'Account History',
+        sub: 'Warnings, suspensions and bans',
+        child: d == null
+            ? const WLoading()
+            : penalties.isEmpty
+            ? const Text('No warnings, suspensions or bans.', style: TextStyle(fontSize: 12.5, color: C.muted))
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  for (final p in penalties)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 5, right: 10),
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: _kindColor(p['kind']?.toString()),
+                              shape: BoxShape.circle,
                             ),
-                          ],
+                          ),
                         ),
-                      ),
-                  ],
-                ),
-        ),
-      ],
-    );
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${_kindLabel(p['kind']?.toString())} · ${_date(p['created_at'])} · '
+                                '${p['by']}${p['auto'] == true ? ' (Automatic)' : ''}'
+                                '${p['ends_at'] != null ? ' · Ends ${_date(p['ends_at'])}' : ''}'
+                                '${p['lifted_at'] != null ? ' · Lifted' : ''}',
+                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: C.title),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                p['reason']?.toString() ?? '-',
+                                style: const TextStyle(fontSize: 12.5, color: C.muted, height: 1.45),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+      ),
+    ];
   }
 
   // ------------------------------------------------------------ right side
@@ -817,60 +833,75 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
       'ban' => 'Ban $first',
       _ => 'Lift Penalty',
     };
+    final danger = _action == 'ban' || _action == 'suspension';
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: W.gap,
-      children: [
-        WCard(
-          title: 'Take Action',
-          subtitle: 'A reason is required and is sent to $first.',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return CCard(
+      title: 'Take Action',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Reason (Required)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: C.body)),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 36,
+            child: TextField(
+              controller: _reason,
+              maxLength: 200,
+              style: const TextStyle(fontSize: 13.5, color: C.title),
+              decoration: wInputDecoration(hint: 'e.g. Did not show up for 3 booked rides')
+                  .copyWith(counterText: '', contentPadding: const EdgeInsets.symmetric(horizontal: 10)),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              WSegmented<String>(
-                items: actions,
-                value: _action,
-                selectedColor: (v) => v == 'ban' || v == 'suspension' ? W.danger : null,
-                onChanged: (v) => setState(() => _action = v),
-              ),
-              const SizedBox(height: 10),
-              Text(hint, style: W.small.copyWith(color: W.text2, height: 1.45)),
-              const SizedBox(height: 12),
-              WField(
-                label: 'Reason (Required)',
-                controller: _reason,
-                hint: 'e.g. Did not show up for 3 booked rides',
-                maxLength: 200,
-              ),
-              const SizedBox(height: 10),
-              WButton(
-                confirm,
-                kind: _action == 'lift'
-                    ? WButtonKind.success
-                    : (_action == 'warning' ? WButtonKind.primary : WButtonKind.danger),
-                expand: true,
-                busy: _busy,
-                onPressed: _busy ? null : _apply,
-              ),
+              for (final a in actions)
+                CButton(
+                  a.$2,
+                  onPressed: () => setState(() => _action = a.$1),
+                  bg: _action == a.$1
+                      ? (a.$1 == 'ban' || a.$1 == 'suspension' ? C.redBg : C.primarySoft)
+                      : Colors.white,
+                  fg: _action == a.$1
+                      ? (a.$1 == 'ban' || a.$1 == 'suspension' ? C.red : C.primary)
+                      : C.body,
+                  border: _action == a.$1
+                      ? (a.$1 == 'ban' || a.$1 == 'suspension' ? C.redBorder : C.primary)
+                      : C.border,
+                ),
             ],
           ),
-        ),
-        WCard(
-          title: 'Penalty Rules',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 6,
-            children: const [
-              _Rule('Warning: the student gets a notification with your reason.'),
-              _Rule('3 Warnings in 90 Days lead to an automatic 7-day Suspension.'),
-              _Rule("Suspension: can't book or offer rides for 7 Days. Eco Badge is held one level lower for 30 Days."),
-              _Rule('Ban: the account is blocked, the Eco Badge is removed and driver status is revoked.'),
-              _Rule('Lift: ends an active Suspension or Ban straight away.'),
-            ],
+          const SizedBox(height: 10),
+          Text(hint, style: const TextStyle(fontSize: 12.5, color: C.muted, height: 1.45)),
+          const SizedBox(height: 12),
+          CButton(
+            confirm,
+            height: 38,
+            busy: _busy,
+            bg: _action == 'lift' ? C.green : (danger ? const Color(0xFFDC2626) : C.primary),
+            fg: Colors.white,
+            border: _action == 'lift' ? C.green : (danger ? const Color(0xFFDC2626) : C.primary),
+            onPressed: _busy ? null : _apply,
           ),
-        ),
-      ],
+          const SizedBox(height: 14),
+          CNoteBox(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 6,
+              children: const [
+                Text('Penalty Rules', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: C.body)),
+                _Rule('Warning: the student gets a notification with your reason.'),
+                _Rule('3 Warnings in 90 Days lead to an automatic 7-day Suspension.'),
+                _Rule("Suspension: can't book or offer rides for 7 Days. Eco Badge is held one level lower for 30 Days."),
+                _Rule('Ban: the account is blocked, the Eco Badge is removed and driver status is revoked.'),
+                _Rule('Lift: ends an active Suspension or Ban straight away.'),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -892,11 +923,18 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
     return '$level · ${eco['points_30d'] ?? 0} Eco Points';
   }
 
-  Widget _kindBadge(String? k) => switch (k) {
-    'ban' => const WBadge('Ban', Tone.neutral),
-    'suspension' => const WBadge('Suspension', Tone.danger),
-    'lift' => const WBadge('Lifted', Tone.success),
-    _ => const WBadge('Warning', Tone.warning),
+  String _kindLabel(String? k) => switch (k) {
+    'ban' => 'Ban',
+    'suspension' => 'Suspension',
+    'lift' => 'Lifted',
+    _ => 'Warning',
+  };
+
+  Color _kindColor(String? k) => switch (k) {
+    'ban' => C.banned,
+    'suspension' => C.red,
+    'lift' => C.green,
+    _ => const Color(0xFFF59E0B),
   };
 
   static const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -920,12 +958,12 @@ class _Rule extends StatelessWidget {
         padding: EdgeInsets.only(top: 6, right: 8),
         child: Icon(Icons.circle, size: 5, color: W.muted),
       ),
-      Expanded(child: Text(text, style: W.small.copyWith(color: W.text2, height: 1.45))),
+      Expanded(child: Text(text, style: const TextStyle(fontSize: 12, color: C.muted, height: 1.45))),
     ],
   );
 }
 
-/// Rating filter chip (Users list).
+/// Rating filter chip (Users list): height 30, radius 15.
 class _RatingChip extends StatelessWidget {
   const _RatingChip(this.label, {required this.selected, required this.onTap});
   final String label;
@@ -937,19 +975,29 @@ class _RatingChip extends StatelessWidget {
     button: true,
     selected: selected,
     child: Material(
-      color: selected ? W.plum50 : Colors.white,
-      shape: StadiumBorder(side: BorderSide(color: selected ? W.plum : W.border)),
+      color: selected ? C.primarySoft : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(15),
+        side: BorderSide(color: selected ? C.primary : C.border),
+      ),
       child: InkWell(
-        customBorder: const StadiumBorder(),
+        borderRadius: BorderRadius.circular(15),
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: selected ? W.plum : W.text2,
+        child: SizedBox(
+          height: 30,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                label,
+                softWrap: false,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? C.primary : C.pillText,
+                ),
+              ),
             ),
           ),
         ),

@@ -8,6 +8,7 @@ import '../../features/verification/services/verification_service.dart'
 import '../services/admin_session.dart';
 import '../theme/admin_theme.dart';
 import '../widgets/admin_layout.dart';
+import '../widgets/canvas.dart';
 import '../widgets/common.dart';
 
 const _statuses = ['pending', 'approved', 'rejected'];
@@ -139,64 +140,81 @@ class _DriversPageState extends State<DriversPage> {
           description:
               "Check each student's licence and vehicle before they can offer rides.",
         ),
-        WCard(
-            padding: EdgeInsets.zero,
-            footer: _loading
-                ? null
-                : WPager(
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: C.border),
+            boxShadow: C.shadow,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              CTabs(
+                labels: const ['All', 'Pending', 'Approved', 'Rejected'],
+                counts: [
+                  _loading && _data.isEmpty
+                      ? null
+                      : _statuses.fold<int>(0, (a, st) => a + (_data[st]?.length ?? 0)),
+                  for (final s in _statuses) _data[s]?.length,
+                ],
+                index: _tab,
+                onChanged: (i) => setState(() {
+                  _tab = i;
+                  _page = 0;
+                }),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.divider))),
+                alignment: Alignment.centerLeft,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 320),
+                  child: CSearch(
+                    hint: 'Search name, matric or plate',
+                    controller: _search,
+                    onChanged: (_) => setState(() => _page = 0),
+                  ),
+                ),
+              ),
+              if (_loading)
+                const WLoading()
+              else
+                CTable(
+                  rowVPad: 10,
+                  empty: _search.text.isEmpty
+                      ? (_status == null ? 'No applications yet.' : 'No $_status applications.')
+                      : 'No match for "${_search.text}".',
+                  columns: const [
+                    CCol('Student', flex: 2, minWidth: 190),
+                    CCol('Class', width: 70),
+                    CCol('Vehicle', flex: 1.8, minWidth: 170),
+                    CCol('Submitted', flex: 1, minWidth: 100),
+                    CCol('Status', width: 100),
+                    CCol('', width: 116, alignEnd: true),
+                  ],
+                  rows: [
+                    for (var i = 0; i < pageRows.length; i++)
+                      _row(pageRows[i], _page * _pageSize + i),
+                  ],
+                ),
+              if (!_loading)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  decoration: const BoxDecoration(border: Border(top: BorderSide(color: C.divider))),
+                  child: WPager(
                     total: rows.length,
                     page: _page,
                     pageSize: _pageSize,
                     onPage: (p) => setState(() => _page = p),
-                    text:
-                        'Showing ${pageRows.length} of ${rows.length} application${rows.length == 1 ? '' : 's'}',
+                    text: 'Showing ${pageRows.length} application${pageRows.length == 1 ? '' : 's'}'
+                        '${rows.length > pageRows.length ? ' of ${rows.length}' : ''}',
                   ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                WTabs(
-                  labels: const ['All', 'Pending', 'Approved', 'Rejected'],
-                  counts: [
-                    _loading && _data.isEmpty
-                        ? null
-                        : _statuses.fold<int>(0, (a, st) => a + (_data[st]?.length ?? 0)),
-                    for (final s in _statuses) _data[s]?.length,
-                  ],
-                  index: _tab,
-                  onChanged: (i) => setState(() {
-                    _tab = i;
-                    _page = 0;
-                  }),
                 ),
-                WTableSearch(
-                  hint: 'Search name, matric or plate',
-                  controller: _search,
-                  onChanged: (_) => setState(() => _page = 0),
-                ),
-                if (_loading)
-                  const WLoading()
-                else
-                  WTable(
-                    minWidth: 760,
-                    empty: _search.text.isEmpty
-                        ? (_status == null ? 'No applications yet.' : 'No $_status applications.')
-                        : 'No match for "${_search.text}".',
-                    columns: const [
-                      WColumn('Student', flex: 9),
-                      WColumn('Class', flex: 3),
-                      WColumn('Vehicle', flex: 8),
-                      WColumn('Submitted', flex: 4),
-                      WColumn('Status', flex: 4),
-                      WColumn('', flex: 4, alignEnd: true),
-                    ],
-                    rows: [
-                      for (var i = 0; i < pageRows.length; i++)
-                        _row(pageRows[i], _page * _pageSize + i),
-                    ],
-                  ),
-              ],
-            ),
+            ],
           ),
+        ),
       ],
     );
   }
@@ -206,29 +224,17 @@ class _DriversPageState extends State<DriversPage> {
     return WTableRow(
       onTap: () => _open(v, index),
       cells: [
-        Row(
-          children: [
-            WAvatar(name, index: index),
-            const SizedBox(width: 10),
-            Expanded(
-              child: WLinkTwoLine(
-                name,
-                matricFromEmail(v['email']?.toString()),
-                onTap: () => _open(v, index),
-              ),
-            ),
-          ],
-        ),
-        WCell(v['licence_class'] == null ? '-' : 'Class ${v['licence_class']}'),
-        WCell(
+        CPerson(name, matricFromEmail(v['email']?.toString()), size: 30, onTap: () => _open(v, index)),
+        CText(v['licence_class'] == null ? '-' : 'Class ${v['licence_class']}'),
+        CText(
           [
             v['vehicle_model'],
             v['registration_number'],
           ].where((x) => x != null && '$x'.isNotEmpty).join(' · '),
         ),
-        WCell(formatSubmitted(v['submitted_at'] ?? v['created_at'])),
-        WBadge.status(v['status']?.toString()),
-        WViewDetails(onPressed: () => _open(v, index)),
+        CText(formatSubmitted(v['submitted_at'] ?? v['created_at']), color: C.muted),
+        CChip.verification(v['status']?.toString()),
+        CViewDetails(onPressed: () => _open(v, index)),
       ],
     );
   }
@@ -244,8 +250,10 @@ class _ReviewPanel extends StatefulWidget {
     required this.v,
     required this.index,
     required this.onDecided,
+    required this.back,
   });
 
+  final Widget back;
   final Map<String, dynamic> v;
   final int index;
   final Future<void> Function() onDecided;
@@ -341,27 +349,6 @@ class _ReviewPanelState extends State<_ReviewPanel> {
     final t = DateTime.tryParse(v['licence_expiry']?.toString() ?? '');
     if (t == null) return '-';
     return '${wDayMonth(t)} ${t.year}';
-  }
-
-  /// Yellow if within 30 days, red if expired, grey if not given.
-  Widget _expiryChip(String label, dynamic raw) {
-    final t = DateTime.tryParse(raw?.toString() ?? '');
-    final days = t?.difference(DateTime.now()).inDays;
-    final (bg, fg, note) = t == null
-        ? (const Color(0xFFF4F4F5), W.muted, 'Not given')
-        : days! < 0
-        ? (const Color(0xFFFEE2E2), const Color(0xFFDC2626), 'Expired')
-        : days <= 30
-        ? (const Color(0xFFFEF3C7), const Color(0xFFB45309), 'In $days Days')
-        : (const Color(0xFFDCFCE7), const Color(0xFF15803D), 'Valid');
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
-      child: Text(
-        '$label · ${t == null ? '-' : '${wDayMonth(t)} ${t.year}'} · $note',
-        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: fg),
-      ),
-    );
   }
 
   bool get _expired {
@@ -528,107 +515,103 @@ class _ReviewPanelState extends State<_ReviewPanel> {
     ];
     final allChecked = _checked.length == checks.length;
     final docs = [
-      ('face_photo_url', 'Face photo', Icons.face_outlined),
       ('licence_front_path', 'Licence front', Icons.badge_outlined),
       ('licence_back_path', 'Licence back', Icons.credit_card_outlined),
       ('vehicle_doc_path', 'Vehicle grant', Icons.description_outlined),
+      ('face_photo_url', 'Face photo', Icons.face_outlined),
       if (_field('vehicle_photo_path') != null)
         ('vehicle_photo_path', 'Car photo', Icons.directions_car_outlined),
     ];
     final note = v['driver_note']?.toString().trim() ?? '';
 
-    final header = WDetailsHeader(
-      leading: WAvatar(_name, size: 56, index: widget.index < 0 ? 0 : widget.index),
+    final header = CHeader(
+      leading: CAvatar(_name, size: 56),
       title: _name,
-      status: WBadge.status(status),
+      status: CChip.verification(status),
       pills: [
         matric,
         email,
         'Submitted ${formatSubmitted(v['submitted_at'] ?? v['created_at'])}',
       ],
+      columns: 4,
+      narrowColumns: 2,
       tiles: [
-        WInfoTile('Licence Class', v['licence_class'] == null ? '-' : 'Class ${v['licence_class']}'),
-        WInfoTile(
+        CTile('Licence Class', v['licence_class'] == null ? '-' : 'Class ${v['licence_class']}'),
+        CTile(
           'Vehicle',
           [v['vehicle_model'], v['registration_number']]
               .where((x) => x != null && '$x'.isNotEmpty)
               .join(' · '),
         ),
-        WInfoTile('Licence Expiry', _expiry(), valueColor: _expired ? W.danger : null),
-        WInfoTile('Road Tax Expiry', _dateText(v['road_tax_expiry'] ?? _roadTax)),
+        CTile('Licence Expiry', _expiry(), valueColor: _expired ? C.red : null),
+        CTile('Road Tax Expiry', _dateText(v['road_tax_expiry'] ?? _roadTax)),
       ],
     );
 
-    final info = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: W.gap,
-      children: [
-        WCard(
-          title: 'Documents',
-          subtitle: 'Click a photo to zoom.',
-          child: Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              for (final d in docs)
-                SizedBox(width: 180, child: _docTile(d.$1, d.$2, d.$3)),
-            ],
-          ),
+    final main = <Widget>[
+      CCard(
+        title: 'Documents',
+        sub: 'Tap a document to zoom',
+        child: CTileGrid(
+          columns: 3,
+          gap: 10,
+          minCell: 150,
+          children: [for (final d in docs) _docTile(d.$1, d.$2, d.$3)],
         ),
-        WCard(
-          title: 'Expiry Dates',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                children: [
-                  _expiryChip('Licence Expiry', v['licence_expiry']),
-                  _expiryChip('Road Tax Expiry', v['road_tax_expiry'] ?? _roadTax),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Drivers get a reminder 30 days before each date. On the expiry date the Driver is '
-                'Paused (Document Expired) and can\'t offer rides until new documents are uploaded and approved.',
-                style: W.small.copyWith(color: W.muted),
-              ),
-            ],
-          ),
-        ),
-        WCard(
-          title: 'Vehicle & Owner',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _infoLine('Car Owner', ownerName == null ? ownerLabel : '$ownerName ($ownerLabel)'),
-              if (note.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                WInfoBox(
-                  icon: Icons.chat_bubble_outline_rounded,
-                  child: Text('Note from $_first: "$note"'),
-                ),
+      ),
+      CCard(
+        title: 'Expiry Dates',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            CTileGrid(
+              columns: 2,
+              minCell: 150,
+              children: [
+                _expiryTile('Licence Expiry', v['licence_expiry']),
+                _expiryTile('Road Tax Expiry', v['road_tax_expiry'] ?? _roadTax),
               ],
-              // Owner name + phone only exist on older requests.
-              if (_relation != 'self' && ownerName != null) ...[
-                const SizedBox(height: 12),
-                _ownerBox(ownerLabel, ownerName),
-              ],
-            ],
-          ),
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'Drivers get a reminder 30 days before each date. On the expiry date the Driver is '
+              'Paused (Document Expired) and can\'t offer rides until new documents are uploaded and approved.',
+              style: TextStyle(fontSize: 12, color: C.muted, height: 1.45),
+            ),
+          ],
         ),
-      ],
-    );
+      ),
+      CCard(
+        title: 'Vehicle & Owner',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _infoLine('Car Owner', ownerName == null ? ownerLabel : '$ownerName ($ownerLabel)'),
+            if (note.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              WInfoBox(
+                icon: Icons.chat_bubble_outline_rounded,
+                child: Text('Note from $_first: "$note"'),
+              ),
+            ],
+            // Owner name + phone only exist on older requests.
+            if (_relation != 'self' && ownerName != null) ...[
+              const SizedBox(height: 12),
+              _ownerBox(ownerLabel, ownerName),
+            ],
+          ],
+        ),
+      ),
+    ];
 
-    final action = WCard(
+    final action = CCard(
       title: 'Review',
-      subtitle: _pending ? 'Tick every item before you approve.' : null,
+      sub: _pending ? 'Tick every item before you approve' : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const WCaption('Checklist'),
-          const SizedBox(height: 6),
+          const Text('Checklist', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: C.muted)),
+          const SizedBox(height: 4),
           for (final c in checks) _checkRow(c.$1, c.$2, c.$3),
           if (_pending && _rejecting) ...[
             const SizedBox(height: 12),
@@ -651,28 +634,29 @@ class _ReviewPanelState extends State<_ReviewPanel> {
               children: [
                 Expanded(
                   flex: 10,
-                  child: WButton(
+                  child: CButton(
                     _rejecting ? 'Confirm Reject' : 'Reject',
-                    kind: WButtonKind.danger,
-                    expand: true,
-                    onPressed: _busy ? null : _reject,
+                    height: 38,
+                    fg: C.red,
+                    border: C.redBorder,
                     busy: _busy && _rejecting,
+                    onPressed: _busy ? null : _reject,
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   flex: 13,
                   child: Tooltip(
-                    message: allChecked
-                        ? ''
-                        : 'Tick every checklist item first',
-                    child: WButton(
+                    message: allChecked ? '' : 'Tick every checklist item first',
+                    child: CButton(
                       'Approve Driver',
                       icon: Icons.check_rounded,
-                      kind: WButtonKind.success,
-                      expand: true,
-                      onPressed: allChecked && !_busy ? _approve : null,
+                      height: 38,
+                      bg: C.approve,
+                      fg: Colors.white,
+                      border: C.approve,
                       busy: _busy && !_rejecting,
+                      onPressed: allChecked && !_busy ? _approve : null,
                     ),
                   ),
                 ),
@@ -682,7 +666,24 @@ class _ReviewPanelState extends State<_ReviewPanel> {
       ),
     );
 
-    return WDetailsLayout(header: header, main: info, side: action);
+    return CDetails(back: widget.back, header: header, main: main, side: action);
+  }
+
+  /// Expiry tile: amber within 30 days, red when expired.
+  Widget _expiryTile(String label, dynamic raw) {
+    final t = DateTime.tryParse(raw?.toString() ?? '');
+    final days = t?.difference(DateTime.now()).inDays;
+    final value = t == null ? '-' : '${wDayMonth(t)} ${t.year}';
+    if (t == null) return CTile(label, '-');
+    if (days! < 0) {
+      return CTile(label, '$value · Expired',
+          bg: C.redBg, borderColor: C.redBorder, labelColor: C.red, valueColor: C.red);
+    }
+    if (days <= 30) {
+      return CTile(label, '$value · In $days Days',
+          bg: C.amberBg, borderColor: const Color(0xFFFDE7B0), labelColor: C.amber, valueColor: C.amber);
+    }
+    return CTile(label, value);
   }
 
   /// "6 Dec 2027", or "-" when there is no date.
@@ -711,10 +712,10 @@ class _ReviewPanelState extends State<_ReviewPanel> {
       button: url != null,
       label: '$label${url != null ? ', click to enlarge' : ''}',
       child: Material(
-        color: W.tableHead,
+        color: C.tileBg,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(W.rControl),
-          side: const BorderSide(color: W.border),
+          borderRadius: BorderRadius.circular(8),
+          side: const BorderSide(color: C.border),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -725,7 +726,7 @@ class _ReviewPanelState extends State<_ReviewPanel> {
               ? () => launchUrl(Uri.parse(url), webOnlyWindowName: '_blank')
               : () => _zoom(label, url),
           child: SizedBox(
-            height: 150,
+            height: 180,
             child: url != null && !(_field(key) ?? '').toLowerCase().endsWith('.pdf')
                 ? Stack(
                     fit: StackFit.expand,
@@ -1037,18 +1038,23 @@ class _DriverDetailsPageState extends State<DriverDetailsPage> {
         Crumb(name),
       ],
       children: [
-        WDetailsColumn(children: [WBackButton('Back to Driver Verifications', onPressed: _back)]),
         if (v == null)
-          WCard(
-            child: _error == null
-                ? const WLoading()
-                : WResultBox(_error!, success: false),
+          CMax(
+            maxWidth: C.detailsMax,
+            gap: 14,
+            children: [
+              CBackBar(page: 'Driver Verifications', details: 'Application Details', onBack: _back),
+              CCard(
+                child: _error == null ? const WLoading() : WResultBox(_error!, success: false),
+              ),
+            ],
           )
         else
           _ReviewPanel(
             key: ValueKey(v['id']),
             v: v,
             index: (v['_index'] as int?) ?? 0,
+            back: CBackBar(page: 'Driver Verifications', details: name, onBack: _back),
             // After Approve / Reject: back to the list (the popup stays).
             onDecided: () async => _back(),
           ),
