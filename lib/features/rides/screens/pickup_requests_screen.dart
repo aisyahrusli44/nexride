@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/services/route_distance_service.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/utils/fare.dart';
+import '../../../core/utils/route_geo.dart';
 import '../../../core/widgets/nx_snackbar.dart';
 import '../../drivers/vehicle_service.dart';
 import '../services/campus_location_service.dart';
@@ -74,6 +75,14 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
   bool _distanceLoading = false;
   bool _sending = false;
 
+  // "Also On Your Way": other destinations, pickup + drop-off within 500 m
+  // of the main route (Google Maps route of the group).
+  List<Map<String, dynamic>> _extras = [];
+  final Set<String> _pickedExtra = {};
+  RouteDistance? _mainRoute;
+  List<List<double>> _routePts = const [];
+  int _extraSeq = 0;
+
   // Waiting list
   String? _rideId;
   Map<String, dynamic> _offerRide = {};
@@ -87,9 +96,38 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
     return ((v.first['seat_capacity'] as num?)?.toInt() ?? 4).clamp(1, 8);
   }
 
-  int get _seatsPicked => _requests
+  int get _mainSeats => _requests
       .where((r) => _picked.contains(r['id'].toString()))
       .fold<int>(0, (a, r) => a + ((r['seats'] as num?)?.toInt() ?? 1));
+
+  int get _extraSeats => _extras
+      .where((r) => _pickedExtra.contains(r['id'].toString()))
+      .fold<int>(0, (a, r) => a + ((r['seats'] as num?)?.toInt() ?? 1));
+
+  int get _seatsPicked => _mainSeats + _extraSeats;
+
+  int get _pickedCount => _picked.length + _pickedExtra.length;
+
+  List<Map<String, dynamic>> get _chosenExtras {
+    final c = _extras.where((r) => _pickedExtra.contains(r['id'].toString())).toList();
+    c.sort((a, b) => ((a['pickup_along_m'] as num?) ?? 0).compareTo((b['pickup_along_m'] as num?) ?? 0));
+    return c;
+  }
+
+  /// KM of the main route used for the fare.
+  double? get _routeKm => _distance?.km ?? _mainRoute?.km;
+
+  /// Each Pays for a full-route Passenger with [n] Passengers.
+  double _mainShare(int n) => Fare.share(Fare.tripFareFor(_routeKm ?? 1, _rules), n, _rules);
+
+  /// Each Pays for an "Also On Your Way" Passenger (own KM) with [n] Passengers.
+  double _extraShare(Map<String, dynamic> r, int n) {
+    final trip = Fare.tripFareFor(_routeKm ?? 1, _rules);
+    final own = Fare.tripFareFor(((r['own_km'] as num?) ?? 1).toDouble(), _rules);
+    return Fare.share(own < trip ? own : trip, n, _rules);
+  }
+
+  String get _seatsFullText => 'Your car has $_capacity Seat${_capacity == 1 ? '' : 's'}. Untick a Passenger to choose another.';
 
   /// Seats you can still fill: car seats, or free seats on the ride when
   /// re-offering a freed seat.
@@ -180,6 +218,7 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
         _picked.removeWhere(
           (id) => !_requests.any((x) => x['id'].toString() == id),
         );
+        _loadExtras();
       }
       if (!mounted) return;
       setState(() {
@@ -204,6 +243,71 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
         _error = 'Could not load ride requests. Pull down to try again.';
       });
     }
+  }
+
+  /// Main route (earliest request's pickup → destination) from Google Maps,
+  /// then the requests "Also On Your Way" along it.
+  Future<void> _loadExtras() async {
+    final seq = ++_extraSeq;
+    if (_rideId != null || _requests.isEmpty || _group == null) {
+      if (mounted) setState(() => _extras = []);
+      return;
+    }
+    try {
+      final first = _requests.first;
+      final from = _place(first['pickup_id']);
+      final to = _place(_group!['destination_id']);
+      if (from == null || to == null) return;
+      final d = await RouteDistanceService().between(from, to);
+      final line = d.polyline;
+      if (line == null || line.isEmpty) {
+        // No Google route (estimate only): the section stays hidden.
+        if (mounted && seq == _extraSeq) setState(() => _extras = []);
+        return;
+      }
+      final pts = simplifyRoute(decodeRoute(line));
+      final times = [
+        for (final r in _requests) DateTime.tryParse(r['at']?.toString() ?? ''),
+      ].whereType<DateTime>().toList()..sort();
+      if (times.isEmpty) return;
+      final r = await _db.rpc(
+        'pickup_requests_on_route',
+        params: {
+          'p_destination': _group!['destination_id']?.toString(),
+          'p_points': pts,
+          'p_from': times.first.subtract(const Duration(minutes: 30)).toUtc().toIso8601String(),
+          'p_to': times.last.add(const Duration(minutes: 30)).toUtc().toIso8601String(),
+        },
+      );
+      if (!mounted || seq != _extraSeq) return;
+      final list = List<Map<String, dynamic>>.from(
+        ((r as List?) ?? const []).map((e) => Map<String, dynamic>.from(e as Map)),
+      );
+      setState(() {
+        _mainRoute = d;
+        _routePts = pts;
+        _extras = list;
+        _pickedExtra.removeWhere((id) => !list.any((x) => x['id'].toString() == id));
+      });
+    } catch (e) {
+      // Before the Item 54b SQL runs, or no network: keep the section hidden.
+      debugPrint('Also On Your Way failed: $e');
+      if (mounted && seq == _extraSeq) setState(() => _extras = []);
+    }
+  }
+
+  void _toggleExtra(Map<String, dynamic> r) {
+    final id = r['id'].toString();
+    if (_pickedExtra.contains(id)) {
+      setState(() => _pickedExtra.remove(id));
+      return;
+    }
+    final seats = (r['seats'] as num?)?.toInt() ?? 1;
+    if (_seatsPicked + seats > _limit) {
+      showAppSnack(context, _seatsFullText, success: false);
+      return;
+    }
+    setState(() => _pickedExtra.add(id));
   }
 
   List<Map<String, dynamic>> get _chosen {
@@ -260,7 +364,7 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
         showAppSnack(
           context,
           _rideId == null
-              ? 'Your car has $_capacity seat${_capacity == 1 ? '' : 's'}. You can choose up to $_capacity Passengers.'
+              ? _seatsFullText
               : 'Only $_limit seat${_limit == 1 ? '' : 's'} free on this ride.',
           success: false,
         );
@@ -272,11 +376,11 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
   }
 
   Future<void> _send() async {
-    if (_sending || _picked.isEmpty) return;
+    if (_sending || _pickedCount == 0) return;
     if (_vehicleId == null) {
       return showAppSnack(context, 'Add your vehicle first.', success: false);
     }
-    if (_rideId == null && _distance == null) {
+    if (_rideId == null && _routeKm == null) {
       return showAppSnack(
         context,
         'Wait for the route distance, then try again.',
@@ -291,14 +395,18 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
           'p_request_ids': _chosen.map((e) => e['id'].toString()).toList(),
           'p_vehicle': _vehicleId,
           'p_distance_km':
-              _distance?.km ??
+              _routeKm ??
               (_offerRide['distance_km'] as num?)?.toDouble() ??
               1,
           'p_ride': _rideId,
+          if (_pickedExtra.isNotEmpty) ...{
+            'p_extra_ids': _chosenExtras.map((e) => e['id'].toString()).toList(),
+            'p_points': _routePts,
+          },
         },
       );
       final res = Map<String, dynamic>.from(r as Map);
-      final n = (res['offers'] as num?)?.toInt() ?? _picked.length;
+      final n = (res['offers'] as num?)?.toInt() ?? _pickedCount;
       if (!mounted) return;
       showAppSnack(
         context,
@@ -307,6 +415,8 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
       );
       _rideId = res['ride_id']?.toString();
       _picked.clear();
+      _pickedExtra.clear();
+      _extras = [];
       await _loadOffers();
       _listen();
       await _load();
@@ -432,7 +542,7 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
                     ),
             ),
           ),
-          if (picking && _picked.isNotEmpty)
+          if (picking && _pickedCount > 0)
             SafeArea(
               top: false,
               child: Padding(
@@ -453,7 +563,7 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
                             ),
                           )
                         : Text(
-                            'Send Offer to ${_picked.length} Passenger${_picked.length == 1 ? '' : 's'}',
+                            'Send Offer to $_pickedCount Passenger${_pickedCount == 1 ? '' : 's'}',
                           ),
                   ),
                 ),
@@ -633,6 +743,7 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
                 onChanged: (v) => setState(() {
                   _vehicleId = v;
                   _picked.clear();
+                  _pickedExtra.clear();
                 }),
               ),
               const SizedBox(height: 10),
@@ -648,53 +759,51 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
       ),
     );
 
-    if (_rideId == null && chosen.isNotEmpty) {
-      final first = DateTime.tryParse(
-        chosen.first['at']?.toString() ?? '',
-      )?.toLocal();
-      final fare = _distance == null
+    if (_rideId == null && _extras.isNotEmpty) out.add(_alsoOnYourWay());
+
+    final extras = _chosenExtras;
+    if (_rideId == null && (chosen.isNotEmpty || extras.isNotEmpty)) {
+      final n = _seatsPicked;
+      final starts = [
+        for (final c in chosen) DateTime.tryParse(c['at']?.toString() ?? '')?.toLocal(),
+        for (final e in extras) DateTime.tryParse(e['at']?.toString() ?? '')?.toLocal(),
+      ].whereType<DateTime>().toList()..sort();
+      final first = starts.isEmpty ? null : starts.first;
+      final km = _routeKm;
+      final mainEach = km == null ? null : _mainShare(n);
+      final collect = km == null
           ? null
-          : Fare.of(_distance!.km, _seatsPicked, _rules);
+          : mainEach! * _mainSeats +
+                extras.fold<double>(
+                  0,
+                  (a, e) => a + _extraShare(e, n) * ((e['seats'] as num?)?.toInt() ?? 1),
+                );
+      final destName = chosen.isNotEmpty
+          ? chosen.first['destination']?.toString()
+          : _place(_group?['destination_id'])?['location_name']?.toString();
       out.add(
         _box(
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _label('Your Ride (Created Automatically)'),
+              const Text(
+                'Stops',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Nx.subtle),
+              ),
+              const SizedBox(height: 2),
               for (final (i, c) in chosen.indexed)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 11,
-                        backgroundColor: Nx.purpleSoft,
-                        child: Text(
-                          '${i + 1}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: Nx.purple,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          '${c['pickup'] ?? 'Pickup'} · ${c['name']?.toString().split(' ').first ?? ''}',
-                          style: const TextStyle(fontSize: 13.5, color: Nx.ink),
-                        ),
-                      ),
-                      Text(
-                        _hm(DateTime.parse(c['at'].toString()).toLocal()),
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: Nx.subtle,
-                        ),
-                      ),
-                    ],
-                  ),
+                _stopRow(
+                  '${i + 1}',
+                  '${c['pickup'] ?? 'Pickup'} · ${c['name']?.toString().split(' ').first ?? ''}',
+                  DateTime.tryParse(c['at']?.toString() ?? '')?.toLocal(),
+                ),
+              for (final e in extras)
+                _stopRow(
+                  '+',
+                  '${e['pickup'] ?? 'Pickup'} → ${e['dropoff'] ?? 'Drop-off'} · ${e['name']?.toString().split(' ').first ?? ''}',
+                  DateTime.tryParse(e['at']?.toString() ?? '')?.toLocal(),
+                  teal: true,
                 ),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
@@ -704,8 +813,7 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        chosen.first['destination']?.toString() ??
-                            'Destination',
+                        destName ?? 'Destination',
                         style: const TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w700,
@@ -716,6 +824,14 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
                   ],
                 ),
               ),
+              if (extras.isNotEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 2),
+                  child: Text(
+                    'NexRide orders the stops along your route when you send the offer.',
+                    style: TextStyle(fontSize: 12, color: Nx.muted, height: 1.4),
+                  ),
+                ),
               const Divider(height: 18),
               _kv(
                 'Leave At',
@@ -725,18 +841,29 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
                 'Distance',
                 _distanceLoading
                     ? 'Getting distance…'
-                    : (_distance == null
-                          ? '-'
-                          : '${_distance!.km.toStringAsFixed(1)} KM'),
+                    : (km == null ? '-' : '${km.round()} KM'),
               ),
-              if (fare != null) ...[
-                _kv('Trip Fare', rm(fare.tripFare)),
-                _kv(
+              if (km != null) ...[
+                _kv('Trip Fare', rm(Fare.tripFareFor(km, _rules))),
+                const SizedBox(height: 4),
+                const Text(
                   'Each Pays',
-                  '${rm(fare.eachPays)} × $_seatsPicked',
-                  strong: true,
+                  style: TextStyle(fontSize: 13, color: Nx.subtle),
                 ),
-                _kv('You Collect', rm(fare.driverCollects)),
+                if (chosen.isNotEmpty)
+                  _kv(
+                    '   Full Route ${km.round()} KM${_mainSeats > 1 ? ' × $_mainSeats' : ''}',
+                    rm(mainEach!),
+                    strong: true,
+                  ),
+                for (final e in extras)
+                  _kv(
+                    '   ${e['name']?.toString().split(' ').first ?? 'Passenger'} ${((e['own_km'] as num?) ?? 1).round()} KM',
+                    rm(_extraShare(e, n)),
+                    strong: true,
+                  ),
+                const SizedBox(height: 4),
+                _kv('You Collect', rm(collect!)),
               ],
               const SizedBox(height: 6),
               const Text(
@@ -749,6 +876,137 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
       );
     }
     return out;
+  }
+
+  Widget _stopRow(String badge, String text, DateTime? at, {bool teal = false}) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      children: [
+        CircleAvatar(
+          radius: 11,
+          backgroundColor: teal ? Nx.tealSoft : Nx.purpleSoft,
+          child: Text(
+            badge,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: teal ? Nx.teal : Nx.purple,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(text, style: const TextStyle(fontSize: 13.5, color: Nx.ink)),
+        ),
+        if (at != null)
+          Text(
+            _hm(at),
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Nx.subtle),
+          ),
+      ],
+    ),
+  );
+
+  /// "Also On Your Way": other destinations along the main route.
+  Widget _alsoOnYourWay() => _box(
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Also On Your Way',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Nx.ink),
+              ),
+            ),
+            NxPill('Google Maps', color: Nx.teal, background: Nx.tealSoft),
+          ],
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Other destinations, but pickup and drop-off are within 500 m of your route.',
+          style: TextStyle(fontSize: 12.5, color: Nx.muted, height: 1.4),
+        ),
+        for (final r in _extras) _extraRow(r),
+      ],
+    ),
+  );
+
+  Widget _extraRow(Map<String, dynamic> r) {
+    final id = r['id'].toString();
+    final on = _pickedExtra.contains(id);
+    final at = DateTime.tryParse(r['at']?.toString() ?? '')?.toLocal();
+    final seats = (r['seats'] as num?)?.toInt() ?? 1;
+    final waiting = r['my_offer']?.toString() == 'waiting';
+    // Live fare: what they pay with everyone ticked (+ them if not yet).
+    final n = on ? _seatsPicked : _seatsPicked + seats;
+    final fare = _routeKm == null ? null : _extraShare(r, n < 1 ? 1 : n);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Material(
+        color: on ? const Color(0xFFF2FAF8) : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: on ? Nx.teal : Nx.border, width: 1.5),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: waiting ? null : () => _toggleExtra(r),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Row(
+              children: [
+                Icon(
+                  on ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                  color: on ? Nx.teal : Nx.faint,
+                ),
+                const SizedBox(width: 8),
+                NxAvatar(
+                  name: r['name']?.toString() ?? 'Passenger',
+                  size: 36,
+                  color: Nx.teal,
+                  background: Nx.tealSoft,
+                  photoUrl: r['avatar_url']?.toString(),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        r['name']?.toString() ?? 'Passenger',
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Nx.ink),
+                      ),
+                      Text(
+                        '${r['pickup'] ?? 'Pickup'} → ${r['dropoff'] ?? 'Drop-off'}${at == null ? '' : ' · ${_hm(at)}'}${seats > 1 ? ' · $seats Seats' : ''}',
+                        style: const TextStyle(fontSize: 12.5, color: Nx.muted),
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          NxPill('+${r['extra_min'] ?? 0} min for you', color: Nx.amber, background: Nx.amberSoft),
+                          NxPill('${((r['own_km'] as num?) ?? 1).round()} KM', color: Nx.teal, background: Nx.tealSoft),
+                          if (waiting) const NxPill('Offer Sent', color: Nx.amber, background: Nx.amberSoft),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (fare != null)
+                  Text(
+                    rm(fare),
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Nx.teal),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _kv(String k, String v, {bool strong = false}) => Padding(
