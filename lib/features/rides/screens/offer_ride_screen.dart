@@ -498,10 +498,15 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                         _seatsAndFareCard(),
                         const SizedBox(height: 14),
                         _alongRouteCard(),
-                        if (_canOfferWomenOnly) ...[
-                          const SizedBox(height: 14),
-                          _whoCanBookCard(),
-                        ],
+                        const SizedBox(height: 14),
+                        if (_canOfferWomenOnly)
+                          _whoCanBookCard()
+                        else
+                          _card(children: [
+                            _label('Who can book this ride?'),
+                            const SizedBox(height: 10),
+                            _genderRulesNote,
+                          ]),
                         const SizedBox(height: 14),
                         _notesCard(),
                       ],
@@ -1122,9 +1127,21 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
           text:
               'Only female students can see and book a Women Passengers Only ride. Shown to verified female drivers.',
         ),
+        const SizedBox(height: 10),
+        _genderRulesNote,
       ],
     );
   }
+
+  /// Pink "Gender Safety Rules (Automatic)" box (checked on the server).
+  static const Widget _genderRulesNote = WomenOnlyNote(
+    title: 'Gender Safety Rules (Automatic)',
+    text:
+        'Female Driver: Female Passengers only. Male Driver: Female Passengers '
+        'can book only when 2 or more Female Passengers are in the ride; a '
+        'single Female Passenger waits until a 2nd one books, or the booking '
+        'cancels for free.',
+  );
 
   Widget _notesCard() {
     return _card(

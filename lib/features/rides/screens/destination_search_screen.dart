@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../../core/utils/place_search.dart';
 import '../../../core/widgets/women_only_icon.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
@@ -41,16 +40,21 @@ class _DestinationSearchScreenState extends State<DestinationSearchScreen> {
   bool _isFemale = false;
   bool _womenDrivers = false;
 
+  // Admin edits to Locations show straight away.
+  RealtimeChannel? _placesChannel;
+
   @override
   void initState() {
     super.initState();
     _loadPlaces();
+    _placesChannel = CampusLocationService().watchPlaces(_loadPlaces);
     _loadMe();
     WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
   }
 
   @override
   void dispose() {
+    _placesChannel?.unsubscribe();
     _focus.dispose();
     _textController.dispose();
     EcoMedalAvatar.clearCache();
@@ -272,10 +276,12 @@ class _DestinationSearchScreenState extends State<DestinationSearchScreen> {
       focusNode: _focus,
       textEditingController: _textController,
       displayStringForOption: (l) => l['location_name']?.toString() ?? '',
-      optionsBuilder: (value) {
+      optionsBuilder: (value) async {
         final q = value.text.trim();
         if (q.isEmpty) return _places.take(30);
-        return _places.where((l) => placeMatches(l, q)).take(30);
+        final found = await CampusLocationService()
+            .searchPlaces(q, fallback: _places);
+        return found.take(30);
       },
       onSelected: (l) {
         FocusScope.of(context).unfocus();
@@ -296,7 +302,7 @@ class _DestinationSearchScreenState extends State<DestinationSearchScreen> {
             onSubmitted: (_) => onSubmit(),
             style: const TextStyle(fontSize: 15, color: Nx.ink),
             decoration: InputDecoration(
-              hintText: 'Search destination',
+              hintText: 'Search Destination',
               hintStyle: const TextStyle(color: Nx.muted, fontSize: 15),
               prefixIcon: const Icon(
                 Icons.search_rounded,
@@ -498,7 +504,7 @@ class _DestinationSearchScreenState extends State<DestinationSearchScreen> {
 /// "Exact time" within 5 min, else "30 min earlier", "1 h later",
 /// "1 h 45 min earlier".
 String destinationGapLabel(int minutes) {
-  if (minutes.abs() <= 5) return 'Exact time';
+  if (minutes.abs() <= 5) return 'Exact Time';
   final m = minutes.abs();
   final gap = m < 60
       ? '$m min'
@@ -614,7 +620,7 @@ class _DestinationRideCard extends StatelessWidget {
                           ),
                         ),
                         const Text(
-                          'Trip fare',
+                          'Your Fare',
                           style: TextStyle(fontSize: 11.5, color: Nx.muted),
                         ),
                       ],
@@ -718,7 +724,7 @@ class _DestinationRideCard extends StatelessWidget {
                                 ),
                               ] else
                                 const Text(
-                                  'New driver',
+                                  'New Driver',
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
@@ -798,7 +804,7 @@ class _NoTimeCard extends StatelessWidget {
               onPressed: onPost,
               style: nxPrimaryButton(),
               icon: const Icon(Icons.campaign_outlined, size: 20),
-              label: const Text('Post a ride request'),
+              label: const Text('Post a Ride Request'),
             ),
           ),
         ],

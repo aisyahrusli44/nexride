@@ -77,9 +77,9 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
     if (d.inDays < 1) return 'Today';
     if (d.inDays == 1) return 'Yesterday';
     if (d.inDays < 7) return '${d.inDays} days ago';
-    if (d.inDays < 14) return 'Last week';
+    if (d.inDays < 14) return 'Last Week';
     if (d.inDays < 31) return '${d.inDays ~/ 7} weeks ago';
-    if (d.inDays < 60) return 'Last month';
+    if (d.inDays < 60) return 'Last Month';
     return '${d.inDays ~/ 30} months ago';
   }
 
@@ -162,7 +162,7 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Nx.purple),
             onPressed: _load,
-            child: const Text('Try again'),
+            child: const Text('Try Again'),
           ),
         ],
       ),
@@ -247,7 +247,7 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  _pill('Verified driver', Nx.greenSoft, Nx.green),
+                  _pill('Verified Driver', Nx.greenSoft, Nx.green),
                   if (level != null)
                     _pill(
                       level.name,
@@ -278,7 +278,7 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
                           : '${avg.toStringAsFixed(1)} ★',
                       '$count rating${count == 1 ? '' : 's'}',
                     ),
-                    _stat('$rides', 'Rides given'),
+                    _stat('$rides', 'Rides Given'),
                     _stat(points, 'Eco Points'),
                   ],
                 ),
@@ -400,7 +400,7 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
           children: [
             const Expanded(
               child: Text(
-                'Recent reviews',
+                'Recent Reviews',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -421,7 +421,7 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
               child: const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                 child: Text(
-                  'See all',
+                  'See All',
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,
@@ -456,8 +456,9 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
         // 6. Footer
         const SizedBox(height: 16),
         const Text(
-          'Reviews are anonymous. Phone numbers are private: talk and pay '
-          'only in NexRide Chat.',
+          'Reviews are anonymous. The full plate number is shown after the '
+          'Driver accepts your booking. Phone numbers are never shown: chat in '
+          'NexRide only.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 11.5, color: Nx.muted, height: 1.5),
         ),

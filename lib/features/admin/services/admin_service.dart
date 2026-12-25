@@ -201,6 +201,23 @@ class AdminService {
     );
   }
 
+  /// Item 54: send to one group ('all' | 'pax' | 'drv'). The server saves a
+  /// notification for each user (pushed by the notifications trigger) and
+  /// writes the Activity Log entry itself.
+  Future<int> announceTo(String title, String message, String audience) async {
+    try {
+      final n = await _supabase.rpc(
+        'admin_announce_to',
+        params: {'p_title': title, 'p_message': message, 'p_audience': audience},
+      );
+      return (n as num?)?.toInt() ?? 0;
+    } on PostgrestException catch (e) {
+      // Before 2026_12_26_d runs: the old send-to-everyone path.
+      if (audience == 'all' && e.code == 'PGRST202') return announce(title, message);
+      rethrow;
+    }
+  }
+
   Future<int> announce(String title, String message) async {
     final n = await _supabase.rpc(
       'admin_announce',
@@ -262,9 +279,7 @@ class AdminService {
   Future<List<Map<String, dynamic>>> locations() async {
     final rows = await _supabase
         .from('campus_locations')
-        .select(
-          'id, campus, location_name, location_code, created_by, latitude, longitude, aliases',
-        )
+        .select() // all columns, incl. is_active once the item 54 SQL ran
         .order('campus')
         .order('location_name');
     return List<Map<String, dynamic>>.from(rows);
@@ -283,6 +298,8 @@ class AdminService {
     String? code,
     required double lat,
     required double lng,
+    List<String>? aliases,
+    bool? isActive,
   }) async {
     final area = campus.trim().toUpperCase();
     final cleanName = name.trim().replaceAll(RegExp(r'\s+'), ' ');
@@ -293,9 +310,15 @@ class AdminService {
       'location_code': cleanCode.isEmpty ? null : cleanCode,
       'latitude': lat,
       'longitude': lng,
+      // "Also Known As": trimmed, no empties, no repeats (any case).
+      if (aliases != null)
+        'aliases': <String>{
+          for (final a in aliases)
+            if (a.trim().isNotEmpty) a.trim().replaceAll(RegExp(r'\s+'), ' '),
+        }.toList(),
+      'is_active': ?isActive,
     };
-    const cols =
-        'id, campus, location_name, location_code, created_by, latitude, longitude, aliases';
+    const cols = '*'; // works before and after the item 54 SQL
 
     if (id == null) {
       data['created_by'] = _supabase.auth.currentUser?.id;
@@ -322,11 +345,11 @@ class AdminService {
           .eq('id', id)
           .maybeSingle();
       final oldName = before?['location_name']?.toString().trim() ?? '';
-      final aliases = before?['aliases'];
+      final current = data['aliases'] ?? before?['aliases'];
       if (oldName.isNotEmpty &&
           oldName.toLowerCase() != cleanName.toLowerCase() &&
-          aliases is List) {
-        final list = [for (final a in aliases) a.toString()];
+          current is List) {
+        final list = [for (final a in current) a.toString()];
         if (!list.any((a) => a.toLowerCase() == oldName.toLowerCase())) {
           data['aliases'] = [...list, oldName];
         }
@@ -343,8 +366,10 @@ class AdminService {
           .eq('id', id)
           .select(cols);
     } on PostgrestException {
-      if (!data.containsKey('aliases')) rethrow;
-      data.remove('aliases'); // save the place even if aliases can't change
+      if (!data.containsKey('aliases') && !data.containsKey('is_active')) rethrow;
+      // Save the place even before the item 54 SQL (no is_active / aliases).
+      data.remove('aliases');
+      data.remove('is_active');
       rows = await _supabase
           .from('campus_locations')
           .update(data)

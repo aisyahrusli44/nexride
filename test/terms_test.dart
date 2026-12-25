@@ -53,7 +53,7 @@ void main() {
     );
     expect(find.text('2 of 7 Ticked'), findsOneWidget);
     expect(
-      find.text('Please tick all Terms & Conditions to create your account.'),
+      find.text('Please tick all 7 Rules to create your account.'),
       findsOneWidget,
     );
     await tester.tap(find.text('Along the Route'));
@@ -62,5 +62,11 @@ void main() {
     await tester.tap(find.text('Shared Fare (Win-Win)'));
     await tester.pump();
     expect(find.text('2 of 7 Ticked'), findsOneWidget);
+    // Read shows the full rule, Hide closes it.
+    expect(find.textContaining('No Surge Pricing: the fare'), findsNothing);
+    await tester.tap(find.text('Read').first);
+    await tester.pump();
+    expect(find.textContaining('No Surge Pricing: the fare'), findsOneWidget);
+    expect(find.text('Hide'), findsOneWidget);
   });
 }

@@ -122,7 +122,7 @@ class TripTimeline extends StatelessWidget {
   Widget build(BuildContext context) {
     final reached = stage.step;
     return Semantics(
-      label: 'Trip progress: ${reached == 0 ? 'Not started' : _labels[reached - 1]}',
+      label: 'Trip progress: ${reached == 0 ? 'Not Started' : _labels[reached - 1]}',
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

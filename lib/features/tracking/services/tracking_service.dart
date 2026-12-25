@@ -17,7 +17,20 @@ class TrackingService {
       'track_info',
       params: {'p_booking_id': bookingId},
     );
-    return r == null ? {} : nxTidyCar(Map<String, dynamic>.from(r as Map));
+    if (r == null) return {};
+    final info = nxTidyCar(Map<String, dynamic>.from(r as Map));
+    // Fare v2: show this Passenger's own fare (locked share), not the
+    // ride's next-seat fare.
+    try {
+      final b = await _supabase
+          .from('bookings')
+          .select('fare_locked')
+          .eq('id', bookingId)
+          .maybeSingle();
+      final locked = b?['fare_locked'];
+      if (locked is num) info['fare'] = locked;
+    } catch (_) {}
+    return info;
   }
 
   /// Pickup + destination places of a ride (ids and pins), for the route line.

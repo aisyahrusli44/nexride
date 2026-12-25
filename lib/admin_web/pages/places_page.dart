@@ -136,7 +136,10 @@ class _PlacesPageState extends State<PlacesPage> {
 
   /// Show the saved place straight away, then reload the list.
   Future<void> _saved(Map<String, dynamic> row) async {
-    wSuccess(context, 'Location Saved');
+    wSuccess(
+      context,
+      'Changes Saved. The app shows the new Name, Code and Also Known As right away.',
+    );
     setState(() {
       final i = _all.indexWhere((l) => l['id'].toString() == row['id'].toString());
       _all = [..._all];
@@ -216,7 +219,7 @@ class _PlacesPageState extends State<PlacesPage> {
                   }),
                 ),
                 WTableSearch(
-                  hint: 'Search by name, code or area',
+                  hint: 'Search by Place Name, Short Code or Also Known As',
                   controller: _search,
                   onChanged: (_) => setState(() => _page = 0),
                 ),
@@ -233,8 +236,9 @@ class _PlacesPageState extends State<PlacesPage> {
                       WColumn('Place', flex: 10),
                       WColumn('Area', flex: 4),
                       WColumn('Code', flex: 3),
-                      WColumn('Coordinates', flex: 7),
-                      WColumn('', flex: 3, alignEnd: true),
+                      WColumn('Coordinates', flex: 6),
+                      WColumn('In App', flex: 5),
+                      WColumn('Actions', flex: 3, alignEnd: true),
                     ],
                     rows: [for (final l in pageRows) _row(l)],
                   ),
@@ -258,13 +262,18 @@ class _PlacesPageState extends State<PlacesPage> {
     final lng = (l['longitude'] as num?)?.toDouble();
     final code = l['location_code']?.toString() ?? '';
     final byStudent = l['created_by'] != null && l['created_by'] != myId;
+    final aka = placeAliases(l['aliases']);
+    final shown = l['is_active'] != false && lat != null && lng != null;
     return WTableRow(
       selected: _editing?['id'] == l['id'],
       onTap: () => _edit(l),
       cells: [
         WTwoLine(
           l['location_name'].toString(),
-          byStudent ? 'Added by a student' : '',
+          [
+            if (aka.isNotEmpty) 'Also: ${aka.join(', ')}',
+            if (byStudent) 'Added by student',
+          ].join(' · '),
         ),
         _areaBadge(_areaOf(l)),
         Text(
@@ -299,6 +308,15 @@ class _PlacesPageState extends State<PlacesPage> {
                   color: W.muted,
                 ),
               ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: WBadge(
+            shown
+                ? 'Shown'
+                : (lat == null || lng == null ? 'Hidden · No Pin' : 'Hidden'),
+            shown ? Tone.success : Tone.neutral,
+          ),
+        ),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -344,7 +362,9 @@ class _PlaceForm extends StatefulWidget {
 class _PlaceFormState extends State<_PlaceForm> {
   final _name = TextEditingController();
   final _code = TextEditingController();
+  final _aka = TextEditingController();
   final _coords = TextEditingController();
+  bool _show = true;
   GoogleMapController? _map;
   Map<String, dynamic>? _place;
   String _area = 'KSAS';
@@ -359,6 +379,7 @@ class _PlaceFormState extends State<_PlaceForm> {
   void dispose() {
     _name.dispose();
     _code.dispose();
+    _aka.dispose();
     _coords.dispose();
     super.dispose();
   }
@@ -371,6 +392,8 @@ class _PlaceFormState extends State<_PlaceForm> {
       _place = place;
       _name.text = place?['location_name']?.toString() ?? '';
       _code.text = place?['location_code']?.toString() ?? '';
+      _aka.text = placeAliases(place?['aliases']).join(', ');
+      _show = place?['is_active'] != false;
       _area = place != null ? _areaOf(place) : (area ?? 'KSAS');
       _pin = lat == null || lng == null ? null : LatLng(lat, lng);
       _coords.text = _pin == null ? '' : _fmt(_pin!);
@@ -446,6 +469,8 @@ class _PlaceFormState extends State<_PlaceForm> {
         code: code,
         lat: p!.latitude,
         lng: p.longitude,
+        aliases: _aka.text.split(','),
+        isActive: _show,
       );
       open(null, area: _area);
       await widget.onSaved(row);
@@ -514,7 +539,52 @@ class _PlaceFormState extends State<_PlaceForm> {
             hint: 'e.g. KZ',
           ),
           const SizedBox(height: 14),
-          const Text('Location on map', style: W.label),
+          WField(
+            label: 'Also Known As',
+            optional: true,
+            controller: _aka,
+            maxLength: 200,
+            hint: 'Other names students type, separated by commas',
+          ),
+          const SizedBox(height: 10),
+          const _BlueNote(
+            'Students can search by Place Name, Short Code or Also Known As '
+            '(not case sensitive). Saved changes show in the app right away.',
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Show in App', style: W.label),
+                    SizedBox(height: 2),
+                    Text(
+                      'Off = hidden from search, but old rides keep the place name',
+                      style: TextStyle(fontSize: 12, color: W.muted),
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                value: _show && _pin != null,
+                activeThumbColor: Colors.white,
+                activeTrackColor: W.plum,
+                onChanged: _pin == null ? null : (v) => setState(() => _show = v),
+              ),
+            ],
+          ),
+          if (_pin == null)
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text(
+                'A place without a pin can\'t be shown in the app.',
+                style: TextStyle(fontSize: 12, color: W.warn),
+              ),
+            ),
+          const SizedBox(height: 14),
+          const Text('Location on Map', style: W.label),
           const SizedBox(height: 6),
           _mapBox(),
           const SizedBox(height: 6),
@@ -585,4 +655,33 @@ class _PlaceFormState extends State<_PlaceForm> {
       ),
     );
   }
+}
+
+/// Blue info box (Locations form).
+class _BlueNote extends StatelessWidget {
+  const _BlueNote(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    decoration: BoxDecoration(
+      color: const Color(0xFFEFF6FF),
+      borderRadius: BorderRadius.circular(W.rControl),
+      border: Border.all(color: const Color(0xFFBFDBFE)),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(Icons.info_outline_rounded, size: 16, color: Color(0xFF1D4ED8)),
+        const SizedBox(width: 9),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(fontSize: 12.5, color: Color(0xFF1E3A8A), height: 1.5),
+          ),
+        ),
+      ],
+    ),
+  );
 }

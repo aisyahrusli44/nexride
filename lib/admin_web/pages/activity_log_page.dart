@@ -19,9 +19,11 @@ const List<_Filter> _filters = [
   (label: 'All', types: null),
   (label: 'Trips', types: ['trip']),
   (label: 'Wallet', types: ['wallet', 'payment']),
+  (label: 'Safety', types: ['safety']),
+  (label: 'Penalties', types: ['penalty']),
   (label: 'Drivers', types: ['driver']),
-  (label: 'Settings', types: ['settings']),
   (label: 'Locations', types: ['place']),
+  (label: 'Settings', types: ['settings']),
   (label: 'Accounts', types: ['account']),
 ];
 
@@ -35,6 +37,7 @@ const List<_Filter> _filters = [
   'place' => ('Location', Tone.info),
   'account' => ('Account', Tone.neutral),
   'sos' => ('SOS', Tone.danger),
+  'safety' => ('Safety', Tone.danger),
   _ => (type.isEmpty ? 'Other' : type, Tone.neutral),
 };
 
@@ -63,6 +66,10 @@ class _ActivityLogPageState extends State<ActivityLogPage> {
   Timer? _debounce;
 
   int _filter = 0;
+
+  /// Date chips: null = all time, else days back (1 = Today).
+  int? _days;
+  Map<String, dynamic> _kpi = {};
   int _page = 0;
   int _total = 0;
   List<Map<String, dynamic>> _rows = [];
@@ -75,14 +82,36 @@ class _ActivityLogPageState extends State<ActivityLogPage> {
   @override
   void initState() {
     super.initState();
+    // "View My Activity" on Account.
+    final mine = _session.cache.remove('activitySearch');
+    if (mine is String && mine.trim().isNotEmpty) _search.text = mine;
     final c = _session.cache['activityLog'];
-    if (c is ({List<Map<String, dynamic>> rows, int total})) {
+    if (_search.text.isEmpty && c is ({List<Map<String, dynamic>> rows, int total})) {
       _rows = c.rows;
       _total = c.total;
       _loading = false;
       _refreshing = true;
     }
     _load();
+    _loadKpis();
+  }
+
+  Future<void> _loadKpis() async {
+    try {
+      final r = await _db.rpc('admin_activity_kpis');
+      if (mounted) setState(() => _kpi = Map<String, dynamic>.from(r as Map));
+    } catch (e) {
+      debugPrint('admin_activity_kpis: $e');
+    }
+  }
+
+  /// Start of the chosen range (Malaysia time = UTC+8).
+  DateTime? get _since {
+    final d = _days;
+    if (d == null) return null;
+    final my = DateTime.now().toUtc().add(const Duration(hours: 8));
+    final startMy = DateTime.utc(my.year, my.month, my.day).subtract(Duration(days: d - 1));
+    return startMy.subtract(const Duration(hours: 8));
   }
 
   @override
@@ -96,15 +125,22 @@ class _ActivityLogPageState extends State<ActivityLogPage> {
     required int limit,
     required int offset,
   }) async {
-    final r = await _db.rpc(
-      'admin_activity_log',
-      params: {
-        'p_types': _filters[_filter].types,
-        'p_search': _search.text.trim(),
-        'p_limit': limit,
-        'p_offset': offset,
-      },
-    );
+    final params = <String, dynamic>{
+      'p_types': _filters[_filter].types,
+      'p_search': _search.text.trim(),
+      'p_limit': limit,
+      'p_offset': offset,
+      'p_since': _since?.toIso8601String(),
+    };
+    dynamic r;
+    try {
+      r = await _db.rpc('admin_activity_log', params: params);
+    } on PostgrestException catch (e) {
+      // Before 2026_12_26_d runs there is no p_since parameter.
+      if (e.code != 'PGRST202') rethrow;
+      params.remove('p_since');
+      r = await _db.rpc('admin_activity_log', params: params);
+    }
     return [
       for (final e in (r as List? ?? const []))
         Map<String, dynamic>.from(e as Map),
@@ -124,7 +160,7 @@ class _ActivityLogPageState extends State<ActivityLogPage> {
         _total = total;
         _error = null;
       });
-      if (_filter == 0 && _page == 0 && _search.text.trim().isEmpty) {
+      if (_filter == 0 && _days == null && _page == 0 && _search.text.trim().isEmpty) {
         _session.cache['activityLog'] = (rows: rows, total: total);
       }
     } catch (e) {
@@ -144,6 +180,7 @@ class _ActivityLogPageState extends State<ActivityLogPage> {
     if (resetPage) _page = 0;
     setState(() => _refreshing = true);
     _load();
+    if (resetPage) _loadKpis();
   }
 
   void _onSearch(String _) {
@@ -163,7 +200,7 @@ class _ActivityLogPageState extends State<ActivityLogPage> {
     try {
       final rows = await _fetch(limit: 5000, offset: 0);
       final b = StringBuffer(
-        'ID,Date,Time,Who,Role,Type,Action,Target type,Target ID\r\n',
+        'ID,Date,Time,Who,Role,Type,Action,Target type,Record ID\r\n',
       );
       for (final r in rows) {
         final t = wParse(r['created_at']);
@@ -230,6 +267,15 @@ class _ActivityLogPageState extends State<ActivityLogPage> {
             ),
           ],
         ),
+        WRow(
+          minWidth: 190,
+          children: [
+            _kpiCard('Records Today', _kpi['today'], Icons.history_rounded, Tone.plum),
+            _kpiCard('Admin Actions', _kpi['admin'], Icons.admin_panel_settings_outlined, Tone.info),
+            _kpiCard('Automatic Actions', _kpi['automatic'], Icons.settings_suggest_outlined, Tone.success),
+            _kpiCard('Penalties This Week', _kpi['penalties'], Icons.gavel_rounded, Tone.danger),
+          ],
+        ),
         WCard(
           padding: EdgeInsets.zero,
           footer: _loading || _error != null
@@ -269,10 +315,35 @@ class _ActivityLogPageState extends State<ActivityLogPage> {
                   ],
                 ),
               ),
-              WTableSearch(
-                hint: 'Search name, action or ID',
-                controller: _search,
-                onChanged: _onSearch,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    WSearchField(
+                      width: 420,
+                      hint: 'Search name, action, Ride ID or Reference',
+                      controller: _search,
+                      onChanged: _onSearch,
+                    ),
+                    const SizedBox(width: 4),
+                    for (final (label, days) in const [
+                      ('Today', 1),
+                      ('Last 7 Days', 7),
+                      ('Last 30 Days', 30),
+                    ])
+                      _FilterChip(
+                        label,
+                        selected: _days == days,
+                        onTap: () {
+                          _days = _days == days ? null : days;
+                          _reload();
+                        },
+                      ),
+                  ],
+                ),
               ),
               if (_loading)
                 const WLoading()
@@ -289,7 +360,8 @@ class _ActivityLogPageState extends State<ActivityLogPage> {
                     WColumn('When', flex: 18),
                     WColumn('Who', flex: 22),
                     WColumn('Type', flex: 12),
-                    WColumn('Action', flex: 48),
+                    WColumn('Action', flex: 40),
+                    WColumn('Record ID', flex: 14),
                   ],
                   rows: [for (final r in _rows) _row(r)],
                 ),
@@ -322,13 +394,38 @@ class _ActivityLogPageState extends State<ActivityLogPage> {
           ],
         ),
         WBadge(typeLabel, tone),
-        WTwoLine(
-          _s(r['action']),
-          target.isEmpty ? '#${_s(r['id'])}' : '#${_s(r['id'])} · ID $target',
-          weight: FontWeight.w400,
-          subMaxLines: 1,
-        ),
+        Text(_s(r['action']), style: W.body),
+        WCell(target.isEmpty ? '#${_s(r['id'])}' : _shortId(target)),
       ],
+    );
+  }
+
+  /// UUIDs are long: show the first 8 characters (search still matches all).
+  static String _shortId(String id) =>
+      RegExp(r'^[0-9a-f-]{36}$').hasMatch(id) ? id.substring(0, 8).toUpperCase() : id;
+
+  Widget _kpiCard(String label, dynamic value, IconData icon, Tone tone) {
+    final (bg, fg, _) = toneColors(tone);
+    return WCard(
+      child: Row(
+        children: [
+          WIconSquare(icon, bg: bg, fg: fg, size: 38),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: W.caption),
+                const SizedBox(height: 2),
+                Text(
+                  value == null ? '-' : '$value',
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: W.ink),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

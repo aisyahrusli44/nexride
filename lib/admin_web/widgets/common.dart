@@ -584,15 +584,22 @@ class WField extends StatelessWidget {
     children: [
       Row(
         children: [
-          Text(label, style: W.label),
-          if (optional) ...[
-            const SizedBox(width: 6),
-            const Text(
-              'Optional',
-              style: TextStyle(fontSize: 12, color: W.subtle),
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(label, style: W.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+                if (optional) ...[
+                  const SizedBox(width: 6),
+                  const Text(
+                    'Optional',
+                    style: TextStyle(fontSize: 12, color: W.subtle),
+                  ),
+                ],
+              ],
             ),
-          ],
-          const Spacer(),
+          ),
           ?labelTrailing,
           if (maxLength != null)
             ListenableBuilder(
@@ -1766,12 +1773,276 @@ class WBackButton extends StatelessWidget {
 
 /// Details page body: info on the left (wider), action card on the right.
 /// Below ~1100px the action card goes under the info.
-class WDetailsLayout extends StatelessWidget {
-  const WDetailsLayout({super.key, required this.main, required this.side});
+class WDetailsLayout extends StatefulWidget {
+  const WDetailsLayout({
+    super.key,
+    required this.main,
+    required this.side,
+    this.header,
+    this.sideFirst = false,
+  });
+
+  /// Put the 340px sticky card on the LEFT (e.g. Account).
+  final bool sideFirst;
+
+  /// Left column: separate cards.
   final Widget main;
+
+  /// Right column: the action card (340px, stays in view while scrolling).
   final Widget side;
 
+  /// Full-width header card above both columns.
+  final Widget? header;
+
+  static const sideWidth = 340.0;
+
   @override
-  Widget build(BuildContext context) =>
-      WSplit(mainFlex: 175, sideFlex: 100, minSide: 340, main: main, side: side);
+  State<WDetailsLayout> createState() => _WDetailsLayoutState();
+}
+
+class _WDetailsLayoutState extends State<WDetailsLayout> {
+  final _rowKey = GlobalKey();
+  final _sideKey = GlobalKey();
+  ScrollPosition? _pos;
+  double _dy = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final pos = Scrollable.maybeOf(context)?.position;
+    if (pos != _pos) {
+      _pos?.removeListener(_follow);
+      _pos = pos?..addListener(_follow);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pos?.removeListener(_follow);
+    super.dispose();
+  }
+
+  /// Sticky right card: keep it 16px below the top of the page while the
+  /// left column scrolls, never past the bottom of the left column.
+  void _follow() {
+    final row = _rowKey.currentContext?.findRenderObject() as RenderBox?;
+    final side = _sideKey.currentContext?.findRenderObject() as RenderBox?;
+    final view = Scrollable.maybeOf(context)?.context.findRenderObject() as RenderBox?;
+    if (row == null || side == null || view == null || !row.attached) return;
+    final top = row.localToGlobal(Offset.zero, ancestor: view).dy;
+    final room = row.size.height - side.size.height;
+    final dy = room <= 0 ? 0.0 : (16 - top).clamp(0.0, room);
+    if ((dy - _dy).abs() > 0.5) setState(() => _dy = dy);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stacked = wStacked(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !stacked) _follow();
+    });
+    return WDetailsColumn(
+      children: [
+        if (widget.header != null) widget.header!,
+        if (stacked)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: W.gap,
+            children: widget.sideFirst ? [widget.side, widget.main] : [widget.main, widget.side],
+          )
+        else
+          Row(
+            key: _rowKey,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!widget.sideFirst) ...[
+                Expanded(child: widget.main),
+                const SizedBox(width: W.gap),
+              ],
+              SizedBox(
+                width: WDetailsLayout.sideWidth,
+                child: Transform.translate(
+                  offset: Offset(0, _dy),
+                  child: KeyedSubtree(key: _sideKey, child: widget.side),
+                ),
+              ),
+              if (widget.sideFirst) ...[
+                const SizedBox(width: W.gap),
+                Expanded(child: widget.main),
+              ],
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+/// Details pages (Users, Driver Verifications, Reports, Wallet Top-ups,
+/// Announcement): content max 1120px, centered.
+class WDetailsColumn extends StatelessWidget {
+  const WDetailsColumn({super.key, required this.children});
+  final List<Widget> children;
+
+  static const maxWidth = 1120.0;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: maxWidth),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: W.gap,
+        children: children,
+      ),
+    ),
+  );
+}
+
+/// Grey info pill in a details header ("D20231077777", "Joined 3 Dec").
+class WInfoPill extends StatelessWidget {
+  const WInfoPill(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: 24,
+    padding: const EdgeInsets.symmetric(horizontal: 9),
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: W.neutralBg,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(fontSize: 12, color: W.text2),
+    ),
+  );
+}
+
+/// Small grey tile: label above a bold value.
+class WInfoTile extends StatelessWidget {
+  const WInfoTile(this.label, this.value, {super.key, this.valueColor, this.child});
+  final String label;
+  final String value;
+  final Color? valueColor;
+
+  /// Shown under the value (e.g. a "View User" link).
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    decoration: BoxDecoration(
+      color: W.tableHead,
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: W.divider),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 11.5, color: W.neutral),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          value,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: valueColor ?? W.ink,
+            height: 1.3,
+          ),
+        ),
+        ?child,
+      ],
+    ),
+  );
+}
+
+/// Full-width header card on a details page: avatar or icon, title +
+/// status chip, grey pills, optional big value on the right, and a row of
+/// info tiles.
+class WDetailsHeader extends StatelessWidget {
+  const WDetailsHeader({
+    super.key,
+    required this.leading,
+    required this.title,
+    this.status,
+    this.pills = const [],
+    this.tiles = const [],
+    this.trailing,
+    this.tileMinWidth = 120,
+  });
+
+  final Widget leading;
+  final String title;
+  final Widget? status;
+  final List<String> pills;
+  final List<Widget> tiles;
+
+  /// e.g. the Top-up Amount on the right.
+  final Widget? trailing;
+  final double tileMinWidth;
+
+  @override
+  Widget build(BuildContext context) => WCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            leading,
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: W.ink,
+                        ),
+                      ),
+                      ?status,
+                    ],
+                  ),
+                  if (pills.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final p in pills)
+                          if (p.trim().isNotEmpty) WInfoPill(p),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (trailing != null) ...[const SizedBox(width: 14), trailing!],
+          ],
+        ),
+        if (tiles.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          WRow(minWidth: tileMinWidth, gap: 8, children: tiles),
+        ],
+      ],
+    ),
+  );
 }

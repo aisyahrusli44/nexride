@@ -552,10 +552,9 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
                     'Earn 1 Eco Point for every KM you drive with each Passenger.',
                     'Example: 5 KM × 3 Passengers = 15 Points. Driving Alone = 0 Points.',
                     'Only Trips from the Last 30 Days count, so keep Sharing Rides to keep your Badge.',
-                    'A Suspension holds your Badge one Level lower for 30 Days. A Ban removes it.',
-                    'An upheld Report (Warning or Suspension) takes away 25 Eco Points for 30 Days. Dismissed Reports don\'t count.',
-                    'Fair Points: the same Passenger gives you Eco Points for 1 trip a day.',
-                    'GPS Verified: a trip counts when your GPS covers at least 70% of the route KM.',
+                    'GPS Verified: a Trip counts only when your GPS moved at least 70% of the route KM. Fake trips earn 0 Points.',
+                    'Fair Points: the same Passenger gives you Points for 1 Trip per day only.',
+                    'If your Account is Suspended, your Badge drops one level for 30 days. A Banned Account loses its Badge. Each Report against you that the Admin upholds (Warn or Suspend) takes away 25 Eco Points for 30 days. Dismissed Reports don\'t count.',
                   ])
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),

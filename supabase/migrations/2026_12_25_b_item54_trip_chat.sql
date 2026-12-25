@@ -70,23 +70,8 @@ begin
                   || ' (60 min before Pickup).',
         hint = 'nexride_user';
     end if;
-    -- Gender Safety Rule: a single waiting Female Passenger can't ride alone
-    -- with a Male Driver → free cancel now.
-    for b in select id, passenger_id from bookings
-             where ride_id = p_ride and status::text = 'accepted' and gender_wait
-    loop
-      update bookings set status = 'cancelled', gender_wait = false, fare_locked = 0 where id = b.id;
-      update rides set available_seats = coalesce(available_seats, 0) + 1 where id = p_ride;
-      begin
-        perform nx_notify(b.passenger_id, 'Booking Cancelled for Free',
-          'No 2nd Female Passenger booked, so your seat was cancelled for free. No penalty. Tap to see other rides.',
-          'gender_cancel', b.id);
-        perform nx_push(array[b.passenger_id], 'Booking Cancelled for Free',
-          'No 2nd Female Passenger booked. No penalty. Tap to see other rides.',
-          'gender_cancel', 'booking', 'find_ride', p_ride::text, false, 'android');
-      exception when others then null;
-      end;
-    end loop;
+    -- Gender Safety Rule: a single waiting Female Passenger keeps her seat
+    -- until booking closes (the cron then cancels it for free).
     if not exists (
       select 1 from bookings where ride_id = p_ride and status in ('accepted', 'completed')
     ) then
@@ -112,6 +97,13 @@ begin
     update rides set trip_status = 'arrived', arrived_at = now() where id = p_ride;
 
   elsif p_status = 'started' then
+    -- Gender Safety Rule: never start with a single waiting Female Passenger.
+    if exists (select 1 from bookings where ride_id = p_ride and status::text = 'accepted'
+               and gender_wait) then
+      raise exception using
+        message = 'A Female Passenger is waiting for a 2nd Female Passenger. You can start when one more books, or after booking closes.',
+        hint = 'nexride_user';
+    end if;
     if exists (select 1 from bookings where ride_id = p_ride and status::text = 'accepted'
                and car_check = 'wrong') then
       raise exception using

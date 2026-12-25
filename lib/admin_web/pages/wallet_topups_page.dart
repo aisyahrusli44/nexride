@@ -40,6 +40,9 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
   bool _busy = false;
   bool _rejecting = false;
 
+  /// Details view (list → details page, Back keeps the tab).
+  bool _detail = false;
+
   /// Refund Requests tab (2026_12_24_k_item53_refunds.sql).
   List<Map<String, dynamic>> _refunds = [];
   bool _transferred = false;
@@ -98,7 +101,6 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
           final again = rows.where((x) => x['id'] == _sel!['id']).toList();
           _sel = again.isEmpty ? null : again.first;
         }
-        _sel ??= rows.isEmpty ? null : rows.first;
       });
       _loadReceipt();
     } catch (e) {
@@ -141,6 +143,7 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
   void _select(Map<String, dynamic> r) {
     setState(() {
       _sel = r;
+      _detail = true;
       _rejecting = false;
       _transferred = false;
       _reason.clear();
@@ -174,6 +177,7 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
       _rejecting = false;
       _reason.clear();
       _sel = null;
+      _detail = false;
       await _load();
     } on PostgrestException catch (e) {
       debugPrint('Decide top-up failed: ${e.message}');
@@ -200,6 +204,8 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
         "Refund Done. ${f['driver_name'] ?? 'The driver'}'s Wallet is now RM 0.00 and the Driver was notified.",
       );
       _transferred = false;
+      _sel = null;
+      _detail = false;
       await _load();
     } on PostgrestException catch (e) {
       debugPrint('Mark refunded failed: ${e.message}');
@@ -218,154 +224,164 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final sel = _sel;
+    final showDetail = _detail && sel != null;
     return AdminPage(
       route: AdminRoutes.walletTopups,
       refreshing: _refreshing,
-      crumbs: const [Crumb('Manage'), Crumb('Wallet top-ups')],
+      crumbs: showDetail
+          ? [
+              const Crumb('Manage'),
+              const Crumb('Wallet top-ups', AdminRoutes.walletTopups),
+              Crumb(_refundTab ? 'Refund Details' : 'Top-up Details'),
+            ]
+          : const [Crumb('Manage'), Crumb('Wallet top-ups')],
+      children: showDetail ? _details(sel) : _list(),
+    );
+  }
+
+  void _backToList() => setState(() {
+    _detail = false;
+    _rejecting = false;
+    _transferred = false;
+    _reason.clear();
+  });
+
+  List<Widget> _list() => [
+    const WPageHeader(
+      title: 'Wallet top-ups',
+      description:
+          'Drivers top up their Wallet to pay the NexRide Commission. '
+          'Check the amount and reference on each receipt, then Approve or Reject.',
+    ),
+    WRow(
+      minWidth: 200,
       children: [
-        const WPageHeader(
-          title: 'Wallet top-ups',
-          description:
-              'Drivers top up their Wallet to pay the NexRide Commission. '
-              'Check the amount and reference on each receipt, then Approve or Reject.',
-        ),
-        WRow(
-          minWidth: 200,
+        _kpiCard('Waiting for review', '${_kpi['pending_count'] ?? 0}',
+            _rm(_kpi['pending_amount']), Icons.hourglass_top_rounded, Tone.warning),
+        _kpiCard('Approved this week', _rm(_kpi['approved_week']),
+            'Added to Wallets', Icons.check_circle_outline_rounded, Tone.success),
+        _kpiCard('Commission this week', _rm(_kpi['commission_week']),
+            'Taken at End Trip', Icons.percent_rounded, Tone.plum),
+        _kpiCard('Low Wallets', '${_kpi['low_wallets'] ?? 0}',
+            "Drivers who can't offer rides", Icons.account_balance_wallet_outlined, Tone.danger),
+      ],
+    ),
+    if (_error != null)
+      WCard(
+        child: Row(
           children: [
-            _kpiCard('Waiting for review', '${_kpi['pending_count'] ?? 0}',
-                _rm(_kpi['pending_amount']), Icons.hourglass_top_rounded, Tone.warning),
-            _kpiCard('Approved this week', _rm(_kpi['approved_week']),
-                'Added to Wallets', Icons.check_circle_outline_rounded, Tone.success),
-            _kpiCard('Commission this week', _rm(_kpi['commission_week']),
-                'Taken at End Trip', Icons.percent_rounded, Tone.plum),
-            _kpiCard('Low Wallets', '${_kpi['low_wallets'] ?? 0}',
-                "Drivers who can't offer rides", Icons.account_balance_wallet_outlined, Tone.danger),
+            Expanded(child: WResultBox(_error!, success: false)),
+            const SizedBox(width: 12),
+            WButton('Retry', kind: WButtonKind.secondary, onPressed: () {
+              setState(() => _loading = true);
+              _load();
+            }),
           ],
         ),
-        if (_error != null)
-          WCard(
-            child: Row(
-              children: [
-                Expanded(child: WResultBox(_error!, success: false)),
-                const SizedBox(width: 12),
-                WButton('Retry', kind: WButtonKind.secondary, onPressed: () {
-                  setState(() => _loading = true);
+      )
+    else
+      WCard(
+        padding: EdgeInsets.zero,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: WTabs(
+                labels: const ['Pending', 'Approved', 'Rejected', 'Refund Requests'],
+                counts: [(_kpi['pending_count'] as num?)?.toInt(), null, null, _pendingRefunds],
+                index: _tab,
+                onChanged: (i) {
+                  setState(() {
+                    _tab = i;
+                    _sel = null;
+                    _loading = true;
+                  });
                   _load();
-                }),
-              ],
+                },
+              ),
             ),
-          )
-        else
-          WSplit(
-            main: WCard(
-              padding: EdgeInsets.zero,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    child: WTabs(
-                      labels: const ['Pending', 'Approved', 'Rejected', 'Refund Requests'],
-                      counts: [(_kpi['pending_count'] as num?)?.toInt(), null, null, _pendingRefunds],
-                      index: _tab,
-                      onChanged: (i) {
-                        setState(() {
-                          _tab = i;
-                          _sel = null;
-                          _loading = true;
-                        });
-                        _load();
-                      },
-                    ),
-                  ),
-                  if (_loading)
-                    const WLoading()
-                  else if (_refundTab)
-                    _refundTable()
-                  else
-                    WTable(
-                      minWidth: 560,
-                      empty: _tab == 0 ? 'No top-ups waiting. All caught up.' : 'Nothing here yet.',
-                      columns: const [
-                        WColumn('Driver', flex: 3),
-                        WColumn('Reference', flex: 2),
-                        WColumn('Amount', flex: 1),
-                        WColumn('Sent', flex: 2),
-                        WColumn('Status', flex: 2, alignEnd: true),
-                      ],
-                      rows: [
-                        for (final r in _rows)
-                          WTableRow(
-                            selected: _sel?['id'] == r['id'],
-                            onTap: () => _select(r),
-                            cells: [
-                              Row(
-                                children: [
-                                  WAvatar(r['driver_name']?.toString() ?? 'Driver', size: 28),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: WTwoLine(
-                                      r['driver_name']?.toString() ?? 'Driver',
-                                      'Wallet ${_rm(r['balance'])}',
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              WCell(r['reference']?.toString() ?? '-'),
-                              Text(_rm(r['amount']), style: W.strong),
-                              WCell(adminAgo(r['created_at'])),
-                              _statusBadge(r['status']?.toString()),
-                            ],
-                          ),
+            if (_loading)
+              const WLoading()
+            else if (_refundTab)
+              _refundTable()
+            else
+              WTable(
+                minWidth: 760,
+                empty: _tab == 0 ? 'No top-ups waiting. All caught up.' : 'Nothing here yet.',
+                columns: const [
+                  WColumn('Driver', flex: 3),
+                  WColumn('Amount', flex: 1),
+                  WColumn('Submitted', flex: 2),
+                  WColumn('Reference', flex: 2),
+                  WColumn('Status', flex: 2),
+                  WColumn('', flex: 2, alignEnd: true),
+                ],
+                rows: [
+                  for (final r in _rows)
+                    WTableRow(
+                      onTap: () => _select(r),
+                      cells: [
+                        _driverCell(r),
+                        Text(_rm(r['amount']), style: W.strong),
+                        WCell(formatSubmitted(r['created_at'])),
+                        WCell(r['reference']?.toString() ?? '-'),
+                        _statusBadge(r['status']?.toString()),
+                        WViewDetails(onPressed: () => _select(r)),
                       ],
                     ),
                 ],
               ),
-            ),
-            side: _refundTab ? _refundPanel() : _panel(),
-          ),
-      ],
-    );
-  }
+          ],
+        ),
+      ),
+  ];
+
+  Widget _driverCell(Map<String, dynamic> r) => Row(
+    children: [
+      WAvatar(r['driver_name']?.toString() ?? 'Driver', size: 28),
+      const SizedBox(width: 10),
+      Expanded(
+        child: WLinkTwoLine(
+          r['driver_name']?.toString() ?? 'Driver',
+          'Wallet ${_rm(r['balance'])}',
+          onTap: () => _select(r),
+        ),
+      ),
+    ],
+  );
 
   Widget _refundTable() => WTable(
-    minWidth: 560,
+    minWidth: 760,
     empty: 'No refund requests yet.',
     columns: const [
       WColumn('Driver', flex: 3),
-      WColumn('Bank', flex: 2),
       WColumn('Amount', flex: 1),
       WColumn('Requested', flex: 2),
-      WColumn('Status', flex: 2, alignEnd: true),
+      WColumn('Bank', flex: 2),
+      WColumn('Status', flex: 2),
+      WColumn('', flex: 2, alignEnd: true),
     ],
     rows: [
       for (final r in _rows)
         WTableRow(
-          selected: _sel?['id'] == r['id'],
           onTap: () => _select(r),
           cells: [
-            Row(
-              children: [
-                WAvatar(r['driver_name']?.toString() ?? 'Driver', size: 28),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: WTwoLine(
-                    r['driver_name']?.toString() ?? 'Driver',
-                    'Wallet ${_rm(r['balance'])}',
-                  ),
-                ),
-              ],
-            ),
-            WCell(_bankLine(r)),
+            _driverCell(r),
             Text(_rm(r['amount']), style: W.strong),
-            WCell(adminAgo(r['requested_at'])),
-            r['status'] == 'refunded'
-                ? const WBadge('Refunded', Tone.success)
-                : const WBadge('Pending', Tone.warning),
+            WCell(formatSubmitted(r['requested_at'])),
+            WCell(_bankLine(r)),
+            _refundBadge(r),
+            WViewDetails(onPressed: () => _select(r)),
           ],
         ),
     ],
   );
+
+  Widget _refundBadge(Map<String, dynamic> r) => r['status'] == 'refunded'
+      ? const WBadge('Refunded', Tone.success)
+      : const WBadge('Refund Pending', Tone.warning);
 
   String _bankLine(Map<String, dynamic> r) {
     final bank = r['bank_name']?.toString();
@@ -376,63 +392,147 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
     ].join(' · ').ifEmpty('-');
   }
 
-  Widget _refundPanel() {
-    final f = _sel;
-    if (f == null) {
-      return const WCard(
-        title: 'Refund Details',
-        child: WEmpty('Choose a refund request to see its details.', icon: Icons.undo_rounded),
-      );
-    }
+  // ------------------------------------------------------------- Details
+
+  List<Widget> _details(Map<String, dynamic> t) {
+    final refund = _refundTab;
+    final name = t['driver_name']?.toString() ?? 'Driver';
+    final date = refund ? t['requested_at'] : t['created_at'];
+    final header = WDetailsHeader(
+      leading: WAvatar(name, size: 56),
+      title: name,
+      status: refund ? _refundBadge(t) : _statusBadge(t['status']?.toString()),
+      pills: [
+        if (!refund) 'Reference ${t['reference'] ?? '-'}',
+        if (refund) _bankLine(t),
+        wDateTime(date),
+        'Verified Driver',
+        'Wallet ${_rm(t['balance'])}',
+      ],
+      trailing: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            _rm(t['amount']),
+            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: W.ink),
+          ),
+          Text(refund ? 'Refund Amount' : 'Top-up Amount', style: W.small),
+        ],
+      ),
+    );
+    return [
+      WDetailsColumn(children: [
+        WBackButton('Back to Wallet Top-ups', onPressed: _backToList),
+      ]),
+      WDetailsLayout(
+        header: header,
+        main: refund ? _refundInfo(t) : _receiptCard(t),
+        side: refund ? _refundReview(t) : _review(t),
+      ),
+    ];
+  }
+
+  Widget _receiptCard(Map<String, dynamic> t) => WCard(
+    title: 'Receipt',
+    subtitle: 'Sent ${adminAgo(t['created_at']).toLowerCase()}',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(W.rControl),
+          child: Container(
+            height: 420,
+            color: W.page,
+            alignment: Alignment.center,
+            child: t['receipt_path'] == null
+                ? const Text('No receipt uploaded.', style: TextStyle(color: W.muted))
+                : _receiptUrl == null
+                ? const Text('Loading receipt…', style: TextStyle(color: W.muted))
+                : InteractiveViewer(
+                    child: Image.network(
+                      _receiptUrl!,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) =>
+                          const Text("Couldn't open the receipt.", style: TextStyle(color: W.danger)),
+                    ),
+                  ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        _line('Amount', _rm(t['amount'])),
+        _line('Reference', t['reference']?.toString() ?? '-'),
+        _line('Wallet now', _rm(t['balance'])),
+        if (t['status'] == 'rejected') _line('Reason', t['reason']?.toString() ?? '-'),
+        if (t['status'] != 'pending' && t['decided_by_name'] != null)
+          _line('Decided by', '${t['decided_by_name']} · ${adminAgo(t['decided_at'])}'),
+      ],
+    ),
+  );
+
+  Widget _review(Map<String, dynamic> t) {
+    final pending = t['status'] == 'pending';
+    return WCard(
+      title: 'Review',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!pending)
+            WResultBox(
+              t['status'] == 'approved'
+                  ? 'Approved · ${_rm(t['amount'])} added to the Wallet.'
+                  : 'Rejected · ${t['reason'] ?? 'No reason given'}',
+              success: t['status'] == 'approved',
+            )
+          else ...[
+            const WInfoBox(
+              icon: Icons.info_outline_rounded,
+              child: Text(
+                'Check that the receipt shows the same amount and the Reference in the transfer note. '
+                'Approve adds the amount to the Wallet.',
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (_rejecting) ...[
+              WField(
+                label: 'Reason (sent to the driver)',
+                controller: _reason,
+                hint: 'e.g. Amount does not match receipt',
+                maxLength: 200,
+              ),
+              const SizedBox(height: 8),
+            ],
+            WButton(
+              'Approve · Add ${_rm(t['amount'])}',
+              kind: WButtonKind.success,
+              icon: Icons.check_rounded,
+              expand: true,
+              busy: _busy && !_rejecting,
+              onPressed: _busy ? null : () => _decide(true),
+            ),
+            const SizedBox(height: 8),
+            WButton(
+              _rejecting ? 'Confirm Reject' : 'Reject',
+              kind: WButtonKind.danger,
+              expand: true,
+              busy: _busy && _rejecting,
+              onPressed: _busy
+                  ? null
+                  : () => _rejecting ? _decide(false) : setState(() => _rejecting = true),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _refundInfo(Map<String, dynamic> f) {
     final pending = f['status'] == 'pending';
     final name = f['driver_name']?.toString() ?? 'The driver';
-    final amount = _rm(f['amount']);
     final bank = f['bank_name']?.toString();
     final last4 = f['account_last4']?.toString();
     return WCard(
-      title: 'Refund Details',
-      subtitle: '$amount · requested ${adminAgo(f['requested_at']).toLowerCase()}',
-      trailing: pending
-          ? const WBadge('Pending', Tone.warning)
-          : const WBadge('Refunded', Tone.success),
-      footer: pending
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                InkWell(
-                  borderRadius: BorderRadius.circular(W.rControl),
-                  onTap: () => setState(() => _transferred = !_transferred),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Row(
-                      children: [
-                        Checkbox(
-                          value: _transferred,
-                          activeColor: W.plum,
-                          onChanged: (v) => setState(() => _transferred = v ?? false),
-                        ),
-                        Expanded(
-                          child: Text(
-                            "I have transferred $amount to the Driver's bank.",
-                            style: W.body,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                WButton(
-                  'Mark as Refunded · Wallet becomes RM 0.00',
-                  kind: WButtonKind.success,
-                  icon: Icons.check_rounded,
-                  expand: true,
-                  busy: _busy,
-                  onPressed: _transferred && !_busy ? _markRefunded : null,
-                ),
-              ],
-            )
-          : null,
+      title: 'Balance Refund Request',
+      subtitle: 'Requested ${adminAgo(f['requested_at']).toLowerCase()}',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -469,9 +569,8 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
             ),
           ),
           const SizedBox(height: 12),
-          _line('Driver', name),
           _line('Phone', f['phone']?.toString() ?? '-'),
-          _line('Amount', amount),
+          _line('Amount', _rm(f['amount'])),
           _line('Wallet now', _rm(f['balance'])),
           if (!pending && f['handled_by_name'] != null)
             _line('Refunded by', '${f['handled_by_name']} · ${adminAgo(f['handled_at'])}'),
@@ -482,7 +581,7 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
             ClipRRect(
               borderRadius: BorderRadius.circular(W.rControl),
               child: Container(
-                height: 220,
+                height: 240,
                 color: W.page,
                 alignment: Alignment.center,
                 child: f['duitnow_qr_path'] == null
@@ -501,6 +600,52 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
           ],
         ],
       ),
+    );
+  }
+
+  Widget _refundReview(Map<String, dynamic> f) {
+    final pending = f['status'] == 'pending';
+    final amount = _rm(f['amount']);
+    return WCard(
+      title: 'Review',
+      child: !pending
+          ? WResultBox('Refunded · $amount sent to the Driver. Wallet is RM 0.00.')
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                InkWell(
+                  borderRadius: BorderRadius.circular(W.rControl),
+                  onTap: () => setState(() => _transferred = !_transferred),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: [
+                        Checkbox(
+                          value: _transferred,
+                          activeColor: W.plum,
+                          onChanged: (v) => setState(() => _transferred = v ?? false),
+                        ),
+                        Expanded(
+                          child: Text(
+                            "I have transferred $amount to the Driver's bank.",
+                            style: W.body,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                WButton(
+                  'Mark as Refunded · Wallet becomes RM 0.00',
+                  kind: WButtonKind.success,
+                  icon: Icons.check_rounded,
+                  expand: true,
+                  busy: _busy,
+                  onPressed: _transferred && !_busy ? _markRefunded : null,
+                ),
+              ],
+            ),
     );
   }
 
@@ -528,105 +673,6 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
               ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _panel() {
-    final t = _sel;
-    if (t == null) {
-      return const WCard(
-        title: 'Receipt',
-        child: WEmpty('Choose a top-up to check its receipt.', icon: Icons.receipt_long_outlined),
-      );
-    }
-    final pending = t['status'] == 'pending';
-    return WCard(
-      title: '${_rm(t['amount'])} · ${t['reference'] ?? ''}',
-      subtitle: '${t['driver_name'] ?? 'Driver'} · sent ${adminAgo(t['created_at']).toLowerCase()}',
-      trailing: _statusBadge(t['status']?.toString()),
-      footer: pending
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_rejecting) ...[
-                  WField(
-                    label: 'Reason (sent to the driver)',
-                    controller: _reason,
-                    hint: 'e.g. Amount does not match receipt',
-                    maxLength: 200,
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                Row(
-                  children: [
-                    Expanded(
-                      child: WButton(
-                        _rejecting ? 'Confirm Reject' : 'Reject',
-                        kind: WButtonKind.danger,
-                        expand: true,
-                        busy: _busy && _rejecting,
-                        onPressed: _busy
-                            ? null
-                            : () => _rejecting ? _decide(false) : setState(() => _rejecting = true),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: WButton(
-                        'Approve',
-                        kind: WButtonKind.success,
-                        icon: Icons.check_rounded,
-                        expand: true,
-                        busy: _busy && !_rejecting,
-                        onPressed: _busy ? null : () => _decide(true),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            )
-          : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(W.rControl),
-            child: Container(
-              height: 320,
-              color: W.page,
-              alignment: Alignment.center,
-              child: _receiptUrl == null
-                  ? const Text('Loading receipt…', style: TextStyle(color: W.muted))
-                  : InteractiveViewer(
-                      child: Image.network(
-                        _receiptUrl!,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, _, _) =>
-                            const Text("Couldn't open the receipt.", style: TextStyle(color: W.danger)),
-                      ),
-                    ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          _line('Driver', t['driver_name']?.toString() ?? '-'),
-          _line('Amount', _rm(t['amount'])),
-          _line('Reference', t['reference']?.toString() ?? '-'),
-          _line('Wallet now', _rm(t['balance'])),
-          if (t['status'] == 'rejected') _line('Reason', t['reason']?.toString() ?? '-'),
-          if (!pending && t['decided_by_name'] != null)
-            _line('Decided by', '${t['decided_by_name']} · ${adminAgo(t['decided_at'])}'),
-          if (pending) ...[
-            const SizedBox(height: 8),
-            const WInfoBox(
-              icon: Icons.info_outline_rounded,
-              child: Text(
-                'Check that the receipt shows the same amount and the Reference in the transfer note. '
-                'Approve adds the amount to the Wallet.',
-              ),
-            ),
-          ],
         ],
       ),
     );

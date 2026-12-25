@@ -340,7 +340,7 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
                             _ride['women_only'] == true
                                 ? const WomenOnlyChip('Women Only')
                                 : const NxPill(
-                                    'UPSI ride',
+                                    'UPSI Ride',
                                     color: Nx.purple,
                                     background: Nx.purpleSoft,
                                   ),
@@ -436,7 +436,7 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
                           value: capacity != null
                               ? '$seats of $capacity'
                               : '$seats',
-                          label: 'Seats left',
+                          label: 'Seats Left',
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -485,16 +485,20 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Pay the driver directly',
+                                'Driver Accepts',
                                 style: TextStyle(fontSize: 12, color: Nx.muted),
                               ),
                               Text(
-                                'DuitNow QR or cash',
+                                'DuitNow QR · Cash',
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,
                                   color: Nx.ink,
                                 ),
+                              ),
+                              Text(
+                                'Pay during the trip (Start → End)',
+                                style: TextStyle(fontSize: 12, color: Nx.muted),
                               ),
                             ],
                           ),
@@ -548,7 +552,7 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
                     const Padding(
                       padding: EdgeInsets.only(left: 2, bottom: 10),
                       child: Text(
-                        'Driver notes',
+                        'Driver Notes',
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
@@ -628,16 +632,16 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
                           )
                         : Text(
                             _myBookingStatus != null
-                                ? 'Already requested'
+                                ? 'Already Requested'
                                 : _closed
-                                ? 'Booking closed'
-                                : 'Request booking',
+                                ? 'Booking Closed'
+                                : 'Request Booking',
                           ),
                   ),
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'Your request stays pending until the driver accepts.',
+                  'Your Request stays Pending until the Driver Accepts.',
                   style: TextStyle(fontSize: 12, color: Nx.muted),
                 ),
               ],
@@ -698,7 +702,7 @@ class _Route extends StatelessWidget {
                 ),
               ),
               const Text(
-                'Pickup location',
+                'Pickup Location',
                 style: TextStyle(fontSize: 12.5, color: Nx.muted),
               ),
               const SizedBox(height: 10),
@@ -891,14 +895,14 @@ class _DriverCard extends StatelessWidget {
                           if (ride['driver_verified'] != false)
                             const _Badge(
                               icon: Icons.verified_user_outlined,
-                              text: 'Verified driver',
+                              text: 'Verified Driver',
                               color: Nx.green,
                               background: Nx.greenSoft,
                             ),
                           if (female)
                             const _Badge(
                               icon: Icons.person_outline_rounded,
-                              text: 'Female driver',
+                              text: 'Female Driver',
                               color: Nx.pink,
                               background: Nx.pinkSoft,
                             ),

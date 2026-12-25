@@ -453,7 +453,7 @@ begin
   with pax as (
     select r.id as ride_id,
            coalesce(r.completed_at, r.departure_time) as done_at,
-           coalesce(r.distance_km, 0)::numeric as km,
+           round(coalesce(r.distance_km, 0))::numeric as km,   -- rounded KM, like the fare
            (not v_chk or coalesce(r.distance_km, 0) = 0 or coalesce(r.gps_km, 0) >= 0.7 * r.distance_km) as gps_ok,
            row_number() over (
              partition by b.passenger_id,

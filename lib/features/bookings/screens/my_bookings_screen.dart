@@ -167,12 +167,12 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Keep booking'),
+            child: const Text('Keep Booking'),
           ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, true),
             style: TextButton.styleFrom(foregroundColor: Nx.red),
-            child: const Text('Cancel booking'),
+            child: const Text('Cancel Booking'),
           ),
         ],
       ),
@@ -317,7 +317,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
             title: 'Could not load your bookings',
             message: _errorMessage!,
             action: ActivityButton(
-              label: 'Try again',
+              label: 'Try Again',
               icon: Icons.refresh_rounded,
               primary: true,
               onPressed: _loadBookings,
@@ -359,7 +359,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
             title: 'No bookings yet',
             message: 'Rides you book will appear here.',
             action: ActivityButton(
-              label: 'Find a ride',
+              label: 'Find a Ride',
               icon: Icons.search_rounded,
               primary: true,
               onPressed: () => Navigator.of(
@@ -384,11 +384,11 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   Widget _buildNowCard(Map<String, dynamic> booking) {
     final ride = _ride(booking);
     final time = _departure(booking);
-    final fare = (ride['fare'] as num?)?.toDouble();
+    final fare = ((booking['fare_locked'] ?? ride['fare']) as num?)?.toDouble();
     final pay = booking['payment_status']?.toString() ?? 'unpaid';
 
     return ActivityNowCard(
-      status: 'On the way',
+      status: 'On the Way',
       time: time == null ? '' : nxFriendlyDateTime(time),
       sections: [
         ActivityNowSection(
@@ -409,7 +409,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
             _DriverRow(booking: booking, onChat: () => _openChat(booking)),
             const SizedBox(height: 10),
             ActivityButton(
-              label: 'Track driver',
+              label: 'Track Driver',
               icon: Icons.location_on_outlined,
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute(
@@ -439,7 +439,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
             if (pay == 'unpaid' || pay == 'disputed' || pay == 'overdue') ...[
               const SizedBox(height: 10),
               ActivityButton(
-                label: 'Pay driver',
+                label: 'Pay Driver',
                 icon: Icons.payments_outlined,
                 primary: true,
                 onPressed: () => _openPay(booking),
@@ -460,7 +460,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     final bookingId = booking['id']?.toString() ?? '';
     final busy = _processing.contains(bookingId);
     final time = _departure(booking);
-    final fare = (ride['fare'] as num?)?.toDouble();
+    final fare = ((booking['fare_locked'] ?? ride['fare']) as num?)?.toDouble();
     final completed = rideStatus == 'completed' || ride['completed_at'] != null;
 
     // Status pill (+ a reason line for expired / auto-cancelled)
@@ -468,7 +468,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     String? reason;
     if (isNow) {
       pill = const NxPill(
-        'On the way',
+        'On the Way',
         color: Nx.blue,
         background: Nx.blueSoft,
       );
@@ -481,7 +481,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     } else if (status == 'accepted' && isUpcoming && booking['gender_wait'] == true) {
       // Gender Safety Rule: 1st Female Passenger on a Male Driver's ride.
       pill = const NxPill(
-        'Waiting for 2nd Female Passenger',
+        'Accepted · Waiting for 2nd Female Passenger',
         color: Nx.pink,
         background: Nx.pinkSoft,
       );
@@ -494,7 +494,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       );
     } else if (status == 'pending' && isUpcoming) {
       pill = const NxPill(
-        'Waiting for driver',
+        'Waiting for Driver',
         color: Nx.amber,
         background: Nx.amberSoft,
       );
@@ -512,7 +512,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       reason = "Ride didn't start";
     } else if (status == 'rejected') {
       pill = const NxPill(
-        'Not accepted',
+        'Not Accepted',
         color: Nx.red,
         background: Nx.redSoft,
       );
@@ -566,7 +566,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
           pickup: ride['pickup_location']?.toString() ?? '-',
           destination: ride['destination']?.toString() ?? '-',
           fare: fare,
-          fareLabel: 'Trip fare',
+          fareLabel: 'Your Fare',
         ),
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 12),
@@ -579,7 +579,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         if (_isNow(booking)) ...[
           const SizedBox(height: 10),
           ActivityButton(
-            label: 'Track driver',
+            label: 'Track Driver',
             icon: Icons.location_on_outlined,
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(
@@ -611,7 +611,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
           ),
           const SizedBox(height: 10),
           ActivityButton(
-            label: 'Track driver',
+            label: 'Track Driver',
             icon: Icons.location_on_outlined,
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(
@@ -631,7 +631,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
               booking['payment_status'] == 'overdue') ...[
             const SizedBox(height: 10),
             ActivityButton(
-              label: 'Pay driver',
+              label: 'Pay Driver',
               icon: Icons.payments_outlined,
               primary: true,
               onPressed: () => _openPay(booking),
@@ -646,7 +646,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
             RatingService.withinRatingWindow(ride)) ...[
           const SizedBox(height: 10),
           ActivityButton(
-            label: 'Rate driver',
+            label: 'Rate Driver',
             icon: Icons.star_outline_rounded,
             onPressed: () => _openRate(booking),
           ),
@@ -654,7 +654,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         if (canCancel) ...[
           const SizedBox(height: 12),
           ActivityButton(
-            label: busy ? 'Cancelling…' : 'Cancel booking',
+            label: busy ? 'Cancelling…' : 'Cancel Booking',
             icon: Icons.close_rounded,
             danger: true,
             busy: busy,
@@ -750,7 +750,7 @@ class _DriverRow extends StatelessWidget {
                     ),
                   ] else
                     const Text(
-                      'New driver',
+                      'New Driver',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -865,7 +865,7 @@ class _RequestsLink extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'My ride requests',
+                      'My Ride Requests',
                       style: TextStyle(
                         fontSize: 14.5,
                         fontWeight: FontWeight.w700,

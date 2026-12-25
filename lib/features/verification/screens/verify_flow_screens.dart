@@ -262,7 +262,7 @@ class _VerifyLicenceScreenState extends State<VerifyLicenceScreen> {
           d.licenceExpiry ?? DateTime(now.year + 2, now.month, now.day),
       firstDate: now,
       lastDate: DateTime(now.year + 15),
-      helpText: 'Licence expiry date',
+      helpText: 'Licence Expiry Date',
     );
     if (picked != null) setState(() => d.licenceExpiry = picked);
   }
@@ -346,7 +346,7 @@ class _VerifyLicenceScreenState extends State<VerifyLicenceScreen> {
                         const SizedBox(height: 14),
 
                         const Text(
-                          'Licence class',
+                          'Licence Class',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -367,7 +367,7 @@ class _VerifyLicenceScreenState extends State<VerifyLicenceScreen> {
                         ),
                         const SizedBox(height: 14),
                         const Text(
-                          'Expiry date',
+                          'Licence Expiry Date',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -417,7 +417,7 @@ class _VerifyLicenceScreenState extends State<VerifyLicenceScreen> {
                   ),
                   const SizedBox(height: 14),
                   const VerifyNote(
-                    'Your licence must be valid and not expired. The name on it must match your UPSI profile.',
+                    'Your licence must be valid and not expired. The name on it must match your UPSI profile. We remind you 30 days before it expires, and pause offering rides on the expiry date.',
                     amber: true,
                   ),
                   const SizedBox(height: 24),

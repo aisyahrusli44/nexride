@@ -29,10 +29,12 @@ class _DriversPageState extends State<DriversPage> {
   final Map<String, List<Map<String, dynamic>>> _data = {};
   bool _loading = true;
   bool _refreshing = false;
-  int _tab = 0;
+  // Tabs: All, Pending, Approved, Rejected (Pending first by default).
+  int _tab = 1;
   int _page = 0;
 
-  String get _status => _statuses[_tab];
+  /// null = All.
+  String? get _status => _tab == 0 ? null : _statuses[_tab - 1];
 
   @override
   void initState() {
@@ -65,7 +67,7 @@ class _DriversPageState extends State<DriversPage> {
       if (selectFirst && _search.text.isNotEmpty && _rows().isEmpty) {
         for (var i = 0; i < _statuses.length; i++) {
           if (_filter(_data[_statuses[i]]!).isNotEmpty) {
-            _tab = i;
+            _tab = i + 1;
             break;
           }
         }
@@ -106,7 +108,11 @@ class _DriversPageState extends State<DriversPage> {
     return list;
   }
 
-  List<Map<String, dynamic>> _rows() => _filter(_data[_status] ?? const []);
+  List<Map<String, dynamic>> _rows() => _filter(
+        _status == null
+            ? [for (final st in _statuses) ...?_data[st]]
+            : (_data[_status] ?? const []),
+      );
 
   Future<void> _open(Map<String, dynamic> v, int index) async {
     await wOpen<void>(
@@ -149,8 +155,13 @@ class _DriversPageState extends State<DriversPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 WTabs(
-                  labels: const ['Pending', 'Approved', 'Rejected'],
-                  counts: [for (final s in _statuses) _data[s]?.length],
+                  labels: const ['All', 'Pending', 'Approved', 'Rejected'],
+                  counts: [
+                    _loading && _data.isEmpty
+                        ? null
+                        : _statuses.fold<int>(0, (a, st) => a + (_data[st]?.length ?? 0)),
+                    for (final s in _statuses) _data[s]?.length,
+                  ],
                   index: _tab,
                   onChanged: (i) => setState(() {
                     _tab = i;
@@ -168,7 +179,7 @@ class _DriversPageState extends State<DriversPage> {
                   WTable(
                     minWidth: 760,
                     empty: _search.text.isEmpty
-                        ? 'No $_status applications.'
+                        ? (_status == null ? 'No applications yet.' : 'No $_status applications.')
                         : 'No match for "${_search.text}".',
                     columns: const [
                       WColumn('Student', flex: 9),
@@ -526,92 +537,98 @@ class _ReviewPanelState extends State<_ReviewPanel> {
     ];
     final note = v['driver_note']?.toString().trim() ?? '';
 
-    final info = WCard(
-      header: Row(
-        children: [
-          WAvatar(_name, size: 48, index: widget.index < 0 ? 0 : widget.index),
-          const SizedBox(width: 12),
-          Expanded(
-            child: WTwoLine(
-              _name,
-              [
-                matric,
-                email,
-                'Submitted ${formatSubmitted(v['submitted_at'] ?? v['created_at'])}',
-              ].where((x) => x.isNotEmpty).join(' · '),
-              titleSize: 17,
-              weight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(width: 8),
-          WBadge.status(status),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const WCaption('Documents'),
-          const SizedBox(height: 4),
-          const Text('Click a photo to zoom.', style: W.tiny),
-          const SizedBox(height: 10),
-          Wrap(
+    final header = WDetailsHeader(
+      leading: WAvatar(_name, size: 56, index: widget.index < 0 ? 0 : widget.index),
+      title: _name,
+      status: WBadge.status(status),
+      pills: [
+        matric,
+        email,
+        'Submitted ${formatSubmitted(v['submitted_at'] ?? v['created_at'])}',
+      ],
+      tiles: [
+        WInfoTile('Licence Class', v['licence_class'] == null ? '-' : 'Class ${v['licence_class']}'),
+        WInfoTile(
+          'Vehicle',
+          [v['vehicle_model'], v['registration_number']]
+              .where((x) => x != null && '$x'.isNotEmpty)
+              .join(' · '),
+        ),
+        WInfoTile('Licence Expiry', _expiry(), valueColor: _expired ? W.danger : null),
+        WInfoTile('Road Tax Expiry', _dateText(v['road_tax_expiry'] ?? _roadTax)),
+      ],
+    );
+
+    final info = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: W.gap,
+      children: [
+        WCard(
+          title: 'Documents',
+          subtitle: 'Click a photo to zoom.',
+          child: Wrap(
             spacing: 10,
             runSpacing: 10,
             children: [
               for (final d in docs)
-                SizedBox(width: 170, child: _docTile(d.$1, d.$2, d.$3)),
+                SizedBox(width: 180, child: _docTile(d.$1, d.$2, d.$3)),
             ],
           ),
-          const SizedBox(height: 16),
-          const WCaption('Expiry Dates'),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
+        ),
+        WCard(
+          title: 'Expiry Dates',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _expiryChip('Licence Expiry', v['licence_expiry']),
-              _expiryChip('Road Tax Expiry', v['road_tax_expiry'] ?? _roadTax),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  _expiryChip('Licence Expiry', v['licence_expiry']),
+                  _expiryChip('Road Tax Expiry', v['road_tax_expiry'] ?? _roadTax),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Drivers get a reminder 30 days before each date. On the expiry date the Driver is '
+                'Paused (Document Expired) and can\'t offer rides until new documents are uploaded and approved.',
+                style: W.small.copyWith(color: W.muted),
+              ),
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            'Drivers get a reminder 30 days before each date. On the expiry date the Driver is '
-            'Paused (Document Expired) and can\'t offer rides until new documents are uploaded and approved.',
-            style: W.small.copyWith(color: W.muted),
+        ),
+        WCard(
+          title: 'Vehicle & Owner',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _infoLine('Car Owner', ownerName == null ? ownerLabel : '$ownerName ($ownerLabel)'),
+              if (note.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                WInfoBox(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  child: Text('Note from $_first: "$note"'),
+                ),
+              ],
+              // Owner name + phone only exist on older requests.
+              if (_relation != 'self' && ownerName != null) ...[
+                const SizedBox(height: 12),
+                _ownerBox(ownerLabel, ownerName),
+              ],
+            ],
           ),
-          const SizedBox(height: 16),
-          const WCaption('Licence & Vehicle'),
-          const SizedBox(height: 6),
-          _infoLine('Licence', 'Class ${v['licence_class'] ?? '-'} · expires ${_expiry()}${_expired ? ' (expired)' : ''}'),
-          _infoLine(
-            'Vehicle',
-            [v['vehicle_model'], v['registration_number']]
-                .where((x) => x != null && '$x'.isNotEmpty)
-                .join(' · '),
-          ),
-          _infoLine('Car owner', ownerName == null ? ownerLabel : '$ownerName ($ownerLabel)'),
-          if (note.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            WInfoBox(
-              icon: Icons.chat_bubble_outline_rounded,
-              child: Text('Note from $_first: "$note"'),
-            ),
-          ],
-          // Owner name + phone only exist on older requests.
-          if (_relation != 'self' && ownerName != null) ...[
-            const SizedBox(height: 12),
-            _ownerBox(ownerLabel, ownerName),
-          ],
-        ],
-      ),
+        ),
+      ],
     );
 
     final action = WCard(
-      title: 'Checklist',
+      title: 'Review',
       subtitle: _pending ? 'Tick every item before you approve.' : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          const WCaption('Checklist'),
+          const SizedBox(height: 6),
           for (final c in checks) _checkRow(c.$1, c.$2, c.$3),
           if (_pending && _rejecting) ...[
             const SizedBox(height: 12),
@@ -665,7 +682,15 @@ class _ReviewPanelState extends State<_ReviewPanel> {
       ),
     );
 
-    return WDetailsLayout(main: info, side: action);
+    return WDetailsLayout(header: header, main: info, side: action);
+  }
+
+  /// "6 Dec 2027", or "-" when there is no date.
+  String _dateText(dynamic raw) {
+    final d = wParse(raw);
+    if (d == null) return '-';
+    const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return '${d.day} ${m[d.month - 1]} ${d.year}';
   }
 
   Widget _infoLine(String k, String v) => Padding(
@@ -1012,7 +1037,7 @@ class _DriverDetailsPageState extends State<DriverDetailsPage> {
         Crumb(name),
       ],
       children: [
-        WBackButton('Back to Driver Verifications', onPressed: _back),
+        WDetailsColumn(children: [WBackButton('Back to Driver Verifications', onPressed: _back)]),
         if (v == null)
           WCard(
             child: _error == null

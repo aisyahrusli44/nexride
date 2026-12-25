@@ -94,38 +94,38 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       NxIcons.phone,
       Nx.red,
       Nx.redSoft,
-      cta: 'Open reports',
+      cta: 'Open Reports',
     ),
     'track' => const _Look(
       NxIcons.pin,
       Nx.purple,
       Nx.purpleSoft,
-      cta: 'Track driver',
+      cta: 'Track Driver',
     ),
     'pay_received' => const _Look(
       NxIcons.cash,
       Nx.green,
       Nx.greenSoft,
-      cta: 'Confirm payment',
+      cta: 'Confirm Payment',
     ),
     'pay_reminder' => const _Look(
       NxIcons.clockAmber,
       Nx.amber,
       Nx.amberSoft,
-      cta: 'Pay now',
+      cta: 'Pay Now',
     ),
     'rate' => const _Look(
       NxIcons.star,
       Nx.amber,
       Nx.amberSoft,
-      cta: 'Rate now',
+      cta: 'Rate Now',
     ),
     'accepted' => const _Look(NxIcons.check, Nx.green, Nx.greenSoft),
     'request' => const _Look(
       NxIcons.personPlus,
       Nx.purple,
       Nx.purpleSoft,
-      cta: 'View request',
+      cta: 'View Request',
     ),
     'rejected' => const _Look(NxIcons.cross, Nx.red, Nx.redSoft),
     'demand' => const _Look(NxIcons.demand, Nx.red, Nx.redSoft),
@@ -135,7 +135,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       NxIcons.shieldX,
       Nx.red,
       Nx.redSoft,
-      cta: 'Fix and resubmit',
+      cta: 'Fix and Resubmit',
     ),
     'warning' => const _Look(NxIcons.shieldX, Nx.red, Nx.redSoft),
     'announce' => const _Look(NxIcons.bell, Nx.orange, Nx.orangeSoft),
@@ -228,7 +228,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final now = DateTime.now();
     if (_isToday(t)) {
       final d = now.difference(t);
-      if (d.inMinutes < 1) return 'Just now';
+      if (d.inMinutes < 1) return 'Just Now';
       if (d.inMinutes < 60) return '${d.inMinutes} min ago';
       return '${d.inHours} hr ago';
     }
@@ -298,7 +298,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        child: const Text('Mark all as read'),
+                        child: const Text('Mark All as Read'),
                       )
                     : null,
               ),

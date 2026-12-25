@@ -363,7 +363,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Not yet'),
+            child: const Text('Not Yet'),
           ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, true),
@@ -390,12 +390,12 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Keep ride'),
+            child: const Text('Keep Ride'),
           ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, true),
             style: TextButton.styleFrom(foregroundColor: Nx.red),
-            child: const Text('Cancel ride'),
+            child: const Text('Cancel Ride'),
           ),
         ],
       ),
@@ -578,7 +578,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
             title: 'Could not load your rides',
             message: _error!,
             action: ActivityButton(
-              label: 'Try again',
+              label: 'Try Again',
               icon: Icons.refresh_rounded,
               primary: true,
               onPressed: _loadMyRides,
@@ -640,7 +640,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     final id = ride['id']?.toString() ?? '';
     final busy = _processing.contains(id);
     final time = _departure(ride);
-    final fare = (ride['fare'] as num?)?.toDouble();
+    final fare = ((ride['trip_fare'] ?? ride['fare']) as num?)?.toDouble();
     final c = _c(ride);
     final accepted = c['accepted']!;
     final free = (ride['available_seats'] as num?)?.toInt() ?? 0;
@@ -648,7 +648,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     final allPaid = c['paidConfirmed'] == accepted;
 
     return ActivityNowCard(
-      status: 'On the way',
+      status: 'On the Way',
       time: time == null ? '' : nxFriendlyDateTime(time),
       sections: [
         ActivityNowSection(
@@ -763,7 +763,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
                 return TextButton.icon(
                   onPressed: () => _shareLocation(id),
                   icon: const Icon(Icons.location_on_outlined, size: 18),
-                  label: const Text('Share my live location'),
+                  label: const Text('Share My Live Location'),
                   style: TextButton.styleFrom(foregroundColor: Nx.purple),
                 );
               },
@@ -783,7 +783,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     final isNow = _isNow(ride);
     final isUpcoming = _isUpcoming(ride);
     final time = _departure(ride);
-    final fare = (ride['fare'] as num?)?.toDouble();
+    final fare = ((ride['trip_fare'] ?? ride['fare']) as num?)?.toDouble();
     final c = _c(ride);
 
     final accepted = c['accepted']!;
@@ -795,7 +795,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     String? reason;
     if (isNow) {
       pill = const NxPill(
-        'On the way',
+        'On the Way',
         color: Nx.blue,
         background: Nx.blueSoft,
       );
@@ -871,7 +871,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
           pickup: ride['pickup_location']?.toString() ?? '-',
           destination: ride['destination']?.toString() ?? '-',
           fare: fare,
-          fareLabel: 'Trip fare',
+          fareLabel: 'Trip Fare',
         ),
         if (total > 0) ...[
           const SizedBox(height: 12),
@@ -954,7 +954,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
             RatingService.withinRatingWindow(ride)) ...[
           const SizedBox(height: 10),
           ActivityButton(
-            label: 'Rate passengers',
+            label: 'Rate Passengers',
             icon: Icons.star_outline_rounded,
             onPressed: () => _openRateRiders(ride),
           ),
@@ -992,7 +992,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
               ],
               Expanded(
                 child: ActivityButton(
-                  label: 'Cancel ride',
+                  label: 'Cancel Ride',
                   icon: Icons.close_rounded,
                   danger: true,
                   onPressed: busy ? null : () => _cancelRide(ride),
@@ -1008,7 +1008,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
         if (isNow || notCompletedPast) ...[
           const SizedBox(height: 12),
           ActivityButton(
-            label: isNow ? 'Open Live Trip' : 'Mark ride completed',
+            label: isNow ? 'Open Live Trip' : 'Mark Ride Completed',
             icon: isNow ? Icons.play_arrow_rounded : Icons.check_rounded,
             primary: true,
             busy: busy,
@@ -1042,7 +1042,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
                 return TextButton.icon(
                   onPressed: () => _shareLocation(id),
                   icon: const Icon(Icons.location_on_outlined, size: 18),
-                  label: const Text('Share my live location'),
+                  label: const Text('Share My Live Location'),
                   style: TextButton.styleFrom(foregroundColor: Nx.purple),
                 );
               },
@@ -1116,7 +1116,7 @@ class _DriverStatusCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  verified ? 'Verified driver' : 'Not a verified driver yet',
+                  verified ? 'Verified Driver' : 'Not a verified driver yet',
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
@@ -1173,7 +1173,7 @@ class _OfferCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Offer a new ride',
+                      'Offer a New Ride',
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
@@ -1182,7 +1182,7 @@ class _OfferCard extends StatelessWidget {
                     ),
                     SizedBox(height: 2),
                     Text(
-                      'Share Your Empty Seats, Set the Fare',
+                      'Share Your Empty Seats · NexRide Sets the Fare',
                       style: TextStyle(fontSize: 12.5, color: Nx.muted),
                     ),
                   ],

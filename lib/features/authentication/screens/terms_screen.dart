@@ -37,7 +37,7 @@ class _TermsScreenState extends State<TermsScreen> {
     if (_saving) return;
     if (_ticked.length < kTerms.length) {
       setState(() => _error = true);
-      nxError(context, 'Please tick all Terms & Conditions to continue.');
+      nxError(context, 'Please tick all 7 Rules to continue.');
       return;
     }
     setState(() => _saving = true);
@@ -93,8 +93,9 @@ class _TermsScreenState extends State<TermsScreen> {
                       TermsChecklist(
                         ticked: _ticked,
                         error: _error,
+                        version: _version,
                         errorText:
-                            'Please tick all Terms & Conditions to continue.',
+                            'Please tick all 7 Rules to continue.',
                         onChanged: (t) => setState(() {
                           _ticked = t;
                           _error = false;

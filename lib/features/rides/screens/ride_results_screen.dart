@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../widgets/along_route_rides.dart';
 
 import '../../../core/widgets/women_only_icon.dart';
@@ -51,6 +52,40 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
 
   _Sort _sort = _Sort.match;
   late bool _womenDrivers = widget.womenOnlyFirst;
+
+  /// Female Passengers already on each ride (Gender Safety Rules sections,
+  /// only for a Female Passenger). Null = not loaded / not needed.
+  Map<String, int>? _femalePax;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.canFilterWomen) _loadFemalePax();
+  }
+
+  Future<void> _loadFemalePax() async {
+    final ids = [
+      for (final r in widget.rides)
+        if (r['id'] != null) r['id'].toString(),
+    ];
+    if (ids.isEmpty) return;
+    try {
+      final rows = await Supabase.instance.client
+          .rpc('ride_female_counts', params: {'p_rides': ids});
+      if (!mounted) return;
+      setState(() => _femalePax = {
+            for (final r in (rows as List))
+              r['ride_id'].toString(): (r['female_passengers'] as num?)?.toInt() ?? 0,
+          });
+    } catch (e) {
+      debugPrint('ride_female_counts: $e'); // sections need the item 54 SQL
+    }
+  }
+
+  /// Best Match: Female Driver, or a Male Driver who already has a Female
+  /// Passenger (she makes 2).
+  bool _bestForHer(Map<String, dynamic> r) =>
+      _isFemaleDriver(r) || (_femalePax?[r['id']?.toString()] ?? 0) >= 1;
 
   bool _isFemaleDriver(Map<String, dynamic> r) =>
       r['driver_gender'] == 'female';
@@ -121,6 +156,102 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
     return '${t.day} ${m[t.month - 1]}';
   }
 
+  Widget _sectionTitle(String title, String sub) => Padding(
+        padding: const EdgeInsets.fromLTRB(2, 6, 2, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: Nx.ink,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              sub,
+              style: const TextStyle(
+                fontSize: 12,
+                color: Nx.muted,
+                height: 1.4,
+              ),
+            ),
+          ],
+        ),
+      );
+
+  /// Female Passenger view: "Best Match for You" and "Other Rides" (no ride
+  /// is hidden by the Gender Safety Rules), then closed rides.
+  List<Widget> _genderSections(List<Map<String, dynamic>> rides) {
+    final open = rides.where((r) => r['booking_closed'] != true).toList();
+    final closed = rides.where((r) => r['booking_closed'] == true).toList();
+    final best = open.where(_bestForHer).toList();
+    final other = open.where((r) => !_bestForHer(r)).toList();
+    Widget card(Map<String, dynamic> r, {required bool top}) {
+      final f = _femalePax?[r['id']?.toString()] ?? 0;
+      Widget? chip;
+      if (!_isFemaleDriver(r)) {
+        chip = f >= 1
+            ? NxPill(
+                '$f Female Passenger${f == 1 ? '' : 's'} booked · You make ${f + 1}',
+                color: Nx.green,
+                background: Nx.greenSoft,
+              )
+            : const NxPill(
+                'Needs 1 more Female Passenger',
+                color: Color(0xFFBE185D),
+                background: Color(0xFFFCE7F3),
+              );
+      }
+      return _RideCard(
+        ride: r,
+        best: top,
+        hhmm: _hhmm,
+        chip: chip,
+        onTap: () => _open(r),
+      );
+    }
+
+    return [
+      if (open.isEmpty)
+        Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(16),
+          decoration: Nx.cardBox(),
+          child: const Text(
+            'No rides on this route yet. Post a request below so drivers know you need one.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: Nx.subtle, height: 1.45),
+          ),
+        ),
+      if (best.isNotEmpty) ...[
+        _sectionTitle(
+          'Best Match for You',
+          'Ready to book now · checked with the Gender Safety Rules',
+        ),
+        for (var i = 0; i < best.length; i++)
+          card(best[i], top: i == 0 && _sort == _Sort.match),
+      ],
+      if (widget.pickupId != null && widget.destinationId != null)
+        AlongRouteRides(
+          pickupId: widget.pickupId!,
+          destinationId: widget.destinationId!,
+          wantedTime: widget.wantedTime,
+        ),
+      if (other.isNotEmpty) ...[
+        _sectionTitle(
+          'Other Rides',
+          'Male Driver with no Female Passenger yet. You can still request: '
+              'your seat is confirmed when 1 more Female Passenger books.',
+        ),
+        for (final r in other) card(r, top: false),
+      ],
+      for (final r in closed) _ClosedCard(ride: r, hhmm: _hhmm),
+    ];
+  }
+
   Future<void> _open(Map<String, dynamic> ride) async {
     final booked = await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => RideDetailsScreen(ride: ride)),
@@ -171,7 +302,7 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Edit search',
+                      tooltip: 'Edit Search',
                       onPressed: () => Navigator.of(context).maybePop(),
                       icon: const Icon(
                         Icons.edit_outlined,
@@ -258,7 +389,7 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
                     ],
                   ),
                   const SizedBox(height: 14),
-                  if (best.isEmpty)
+                  if (best.isEmpty && _femalePax == null)
                     Container(
                       margin: const EdgeInsets.only(bottom: 12),
                       padding: const EdgeInsets.all(16),
@@ -275,42 +406,46 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
                         ),
                       ),
                     ),
-                  for (var i = 0; i < best.length; i++)
-                    best[i]['booking_closed'] == true
-                        ? _ClosedCard(ride: best[i], hhmm: _hhmm)
-                        : _RideCard(
-                            ride: best[i],
-                            best: i == 0 && _sort == _Sort.match,
-                            hhmm: _hhmm,
-                            onTap: () => _open(best[i]),
+                  if (_femalePax != null)
+                    ..._genderSections(rides)
+                  else ...[
+                    for (var i = 0; i < best.length; i++)
+                      best[i]['booking_closed'] == true
+                          ? _ClosedCard(ride: best[i], hhmm: _hhmm)
+                          : _RideCard(
+                              ride: best[i],
+                              best: i == 0 && _sort == _Sort.match,
+                              hhmm: _hhmm,
+                              onTap: () => _open(best[i]),
+                            ),
+                    if (widget.pickupId != null && widget.destinationId != null)
+                      AlongRouteRides(
+                        pickupId: widget.pickupId!,
+                        destinationId: widget.destinationId!,
+                        wantedTime: widget.wantedTime,
+                      ),
+                    if (others.isNotEmpty) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(2, 8, 2, 10),
+                        child: Text(
+                          'Other rides on ${_dayLabel(widget.wantedTime).toLowerCase() == 'today' || _dayLabel(widget.wantedTime).toLowerCase() == 'tomorrow' ? _dayLabel(widget.wantedTime).toLowerCase() : _dayLabel(widget.wantedTime)}',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: Nx.ink,
                           ),
-                  if (widget.pickupId != null && widget.destinationId != null)
-                    AlongRouteRides(
-                      pickupId: widget.pickupId!,
-                      destinationId: widget.destinationId!,
-                      wantedTime: widget.wantedTime,
-                    ),
-                  if (others.isNotEmpty) ...[
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(2, 8, 2, 10),
-                      child: Text(
-                        'Other rides on ${_dayLabel(widget.wantedTime).toLowerCase() == 'today' || _dayLabel(widget.wantedTime).toLowerCase() == 'tomorrow' ? _dayLabel(widget.wantedTime).toLowerCase() : _dayLabel(widget.wantedTime)}',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: Nx.ink,
                         ),
                       ),
-                    ),
-                    for (final r in others)
-                      r['booking_closed'] == true
-                          ? _ClosedCard(ride: r, hhmm: _hhmm)
-                          : _RideCard(
-                              ride: r,
-                              best: false,
-                              hhmm: _hhmm,
-                              onTap: () => _open(r),
-                            ),
+                      for (final r in others)
+                        r['booking_closed'] == true
+                            ? _ClosedCard(ride: r, hhmm: _hhmm)
+                            : _RideCard(
+                                ride: r,
+                                best: false,
+                                hhmm: _hhmm,
+                                onTap: () => _open(r),
+                              ),
+                    ],
                   ],
                   const SizedBox(height: 4),
                   _NotRightTime(
@@ -374,11 +509,11 @@ class _SortBar extends StatelessWidget {
       decoration: Nx.cardBox(),
       child: Row(
         children: [
-          seg('Best match', _Sort.match),
+          seg('Best Match', _Sort.match),
           const SizedBox(width: 4),
           seg('Earliest', _Sort.earliest),
           const SizedBox(width: 4),
-          seg('Lowest fare', _Sort.fare),
+          seg('Lowest Fare', _Sort.fare),
         ],
       ),
     );
@@ -387,7 +522,7 @@ class _SortBar extends StatelessWidget {
 
 String _diffLabel(int? minutes) {
   if (minutes == null) return '';
-  if (minutes == 0) return 'Exact time';
+  if (minutes == 0) return 'Exact Time';
   final m = minutes.abs();
   final gap = m < 60
       ? '$m min'
@@ -401,12 +536,16 @@ class _RideCard extends StatelessWidget {
     required this.best,
     required this.hhmm,
     required this.onTap,
+    this.chip,
   });
 
   final Map<String, dynamic> ride;
   final bool best;
   final String Function(DateTime) hhmm;
   final VoidCallback onTap;
+
+  /// Gender Safety Rules chip (Female Passenger view), under the pickup.
+  final Widget? chip;
 
   @override
   Widget build(BuildContext context) {
@@ -507,7 +646,7 @@ class _RideCard extends StatelessWidget {
                               ),
                             ),
                             const Text(
-                              'Trip fare',
+                              'Your Fare',
                               style: TextStyle(fontSize: 11.5, color: Nx.muted),
                             ),
                           ],
@@ -530,6 +669,10 @@ class _RideCard extends StatelessWidget {
                         ),
                       ],
                     ),
+                    if (chip != null) ...[
+                      const SizedBox(height: 8),
+                      Align(alignment: Alignment.centerLeft, child: chip!),
+                    ],
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 10),
                       child: Divider(height: 1, color: Nx.line),
@@ -613,7 +756,7 @@ class _RideCard extends StatelessWidget {
                                     ),
                                   ] else
                                     const Text(
-                                      'New driver',
+                                      'New Driver',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
@@ -638,7 +781,7 @@ class _RideCard extends StatelessWidget {
                                 womenOnly
                                     ? const WomenOnlyChip('Women Only')
                                     : const NxPill(
-                                        'Female driver',
+                                        'Female Driver',
                                         color: Nx.pink,
                                         background: Nx.pinkSoft,
                                       ),
@@ -689,7 +832,7 @@ class _RideCard extends StatelessWidget {
               top: -10,
               left: 14,
               child: NxPill(
-                'Best match',
+                'Best Match',
                 color: Nx.purple,
                 background: Nx.purpleSoft,
               ),
@@ -814,7 +957,7 @@ class _NotRightTime extends StatelessWidget {
                     ),
                   ),
                   child: const Text(
-                    'Change time',
+                    'Change Time',
                     style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
@@ -833,7 +976,7 @@ class _NotRightTime extends StatelessWidget {
                     ),
                   ),
                   child: const Text(
-                    'Post a request',
+                    'Post a Request',
                     style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),

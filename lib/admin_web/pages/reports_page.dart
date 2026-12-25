@@ -352,84 +352,85 @@ class _ReportPanelState extends State<_ReportPanel> {
     final verified = _user['is_verified_driver'] == true;
     final vehicle = _user['vehicle']?.toString();
 
-    final info = WCard(
-      header: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            _issue(r),
-            style: const TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-              color: W.ink,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              _priority(
-                _done ? {...r, 'status': 'resolved', 'action': _act} : r,
-              ),
-              const SizedBox(width: 8),
-              Text(wAgoShort(r['created_at']), style: W.small),
-            ],
-          ),
-        ],
+    final when = wParse(r['departure_time']);
+    final rideText = [
+      _route(r),
+      if (when != null) wDayMonth(when),
+      if (when != null) wTime(when),
+      if (_extra['passengers'] != null)
+        '${_extra['passengers']} Passenger${_extra['passengers'] == 1 ? '' : 's'}',
+    ].join(' · ');
+    final reportedId = r['reported_user_id']?.toString();
+
+    final header = WDetailsHeader(
+      leading: Container(
+        width: 56,
+        height: 56,
+        decoration: BoxDecoration(
+          color: W.dangerBg,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: const Icon(Icons.flag_outlined, color: W.danger, size: 26),
       ),
+      title: _issue(r),
+      status: _priority(
+        _done ? {...r, 'status': 'resolved', 'action': _act} : r,
+      ),
+      pills: ['Reported ${wAgoShort(r['created_at'])}'],
+      tileMinWidth: 160,
+      tiles: [
+        WInfoTile('Reported By', reporter),
+        WInfoTile('Reported User', _name),
+        WInfoTile('Ride', r['ride_id'] == null ? 'No ride' : _route(r)),
+      ],
+    );
+
+    final reportCard = WCard(
+      title: 'Report',
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: W.tableHead,
+          borderRadius: BorderRadius.circular(W.rControl),
+          border: const Border(left: BorderSide(color: W.plum, width: 3)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              details.isEmpty ? '(No message)' : '"$details"',
+              style: const TextStyle(fontSize: 13.5, height: 1.6, color: W.text2),
+            ),
+            const SizedBox(height: 8),
+            Text.rich(
+              TextSpan(
+                style: W.small,
+                children: [
+                  const TextSpan(text: 'From '),
+                  TextSpan(
+                    text: reporter,
+                    style: const TextStyle(fontWeight: FontWeight.w600, color: W.text2),
+                  ),
+                  if (r['ride_id'] != null)
+                    TextSpan(
+                      text: ' · ${againstDriver ? 'Passenger' : 'Driver'} on this ride',
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final userCard = WCard(
+      title: 'Reported User',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Quote
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: W.tableHead,
-              borderRadius: BorderRadius.circular(W.rControl),
-              border: const Border(left: BorderSide(color: W.border, width: 3)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  details.isEmpty ? '(No message)' : '"$details"',
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    height: 1.6,
-                    color: W.text2,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text.rich(
-                  TextSpan(
-                    style: W.small,
-                    children: [
-                      const TextSpan(text: 'From '),
-                      TextSpan(
-                        text: reporter,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: W.text2,
-                        ),
-                      ),
-                      if (r['ride_id'] != null)
-                        TextSpan(
-                          text:
-                              ' · ${againstDriver ? 'Passenger' : 'Driver'} on this ride',
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-
-          // Reported user
-          const WCaption('Reported User'),
-          const SizedBox(height: 10),
           Row(
             children: [
-              WAvatar(_name, size: 36, index: 2),
+              WAvatar(_name, size: 40, index: 2),
               const SizedBox(width: 10),
               Expanded(
                 child: WTwoLine(
@@ -437,59 +438,55 @@ class _ReportPanelState extends State<_ReportPanel> {
                   _userLoading
                       ? 'Loading…'
                       : verified
-                      ? 'Verified driver${vehicle == null || vehicle.isEmpty ? '' : ' · $vehicle'}'
+                      ? 'Verified Driver${vehicle == null || vehicle.isEmpty ? '' : ' · $vehicle'}'
                       : (againstDriver ? 'Driver' : 'Passenger'),
                 ),
               ),
+              if (reportedId != null)
+                TextButton(
+                  onPressed: () => wOpen(context, AdminRoutes.user(reportedId)),
+                  child: const Text(
+                    'View User',
+                    style: TextStyle(color: W.plum, fontWeight: FontWeight.w600),
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 12),
-          Container(
-            decoration: BoxDecoration(
-              border: Border.all(color: W.border),
-              borderRadius: BorderRadius.circular(W.rControl),
-            ),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _stat(
-                    '${_extra['rides'] ?? _user['rides_driven'] ?? '-'}',
-                    'Rides',
-                  ),
-                  const VerticalDivider(width: 1, color: W.divider),
-                  _stat('${_user['reports_total'] ?? '-'}', 'Reports'),
-                  const VerticalDivider(width: 1, color: W.divider),
-                  _stat('${_user['warnings'] ?? '-'}', 'Warnings'),
-                ],
-              ),
-            ),
+          WRow(
+            minWidth: 110,
+            children: [
+              WInfoTile('Rides', '${_extra['rides'] ?? _user['rides_driven'] ?? '-'}'),
+              WInfoTile('Reports', '${_user['reports_total'] ?? '-'}'),
+              WInfoTile('Warnings', '${_user['warnings'] ?? '-'}'),
+            ],
           ),
-          if (r['ride_id'] != null) ...[
-            const SizedBox(height: 12),
-            Row(
+        ],
+      ),
+    );
+
+    final rideCard = WCard(
+      title: 'Ride',
+      child: r['ride_id'] == null
+          ? const Text('This report is not linked to a ride.', style: W.small)
+          : Row(
               children: [
                 const Icon(Icons.route_outlined, size: 16, color: W.muted),
                 const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    [
-                      _route(r),
-                      if (wParse(r['departure_time']) != null)
-                        wDayMonth(wParse(r['departure_time'])!),
-                      if (wParse(r['departure_time']) != null)
-                        wTime(wParse(r['departure_time'])!),
-                      if (_extra['passengers'] != null)
-                        '${_extra['passengers']} passenger${_extra['passengers'] == 1 ? '' : 's'}',
-                    ].join(' · '),
-                    style: W.small,
-                  ),
-                ),
+                Expanded(child: Text(rideText, style: W.small)),
               ],
             ),
-          ],
-        ],
-      ),
+    );
+
+    final info = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        reportCard,
+        const SizedBox(height: W.gap),
+        userCard,
+        const SizedBox(height: W.gap),
+        rideCard,
+      ],
     );
 
     final action = WCard(
@@ -509,7 +506,7 @@ class _ReportPanelState extends State<_ReportPanel> {
       ),
     );
 
-    return WDetailsLayout(main: info, side: action);
+    return WDetailsLayout(header: header, main: info, side: action);
   }
 
   List<Widget> _actionControls() => [
@@ -559,25 +556,6 @@ class _ReportPanelState extends State<_ReportPanel> {
     ),
   ];
 
-  Widget _stat(String value, String label) => Expanded(
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Column(
-        children: [
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: W.ink,
-            ),
-          ),
-          const SizedBox(height: 1),
-          Text(label, style: W.tiny),
-        ],
-      ),
-    ),
-  );
 }
 
 // ===========================================================================
@@ -640,7 +618,9 @@ class _ReportDetailsPageState extends State<ReportDetailsPage> {
         Crumb(r == null ? 'Report' : _issue(r)),
       ],
       children: [
-        WBackButton('Back to Reports', onPressed: () => wBack(context, AdminRoutes.reports)),
+        WDetailsColumn(children: [
+          WBackButton('Back to Reports', onPressed: () => wBack(context, AdminRoutes.reports)),
+        ]),
         if (r == null)
           WCard(
             child: _error == null

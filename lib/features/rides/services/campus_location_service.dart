@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../../core/utils/place_search.dart';
 
 class CampusLocationService {
   CampusLocationService({SupabaseClient? client})
@@ -86,11 +89,15 @@ class CampusLocationService {
     try {
       final response = await _supabase
           .from('campus_locations')
-          .select('id, campus, location_name, location_code, aliases')
+          .select('id, campus, location_name, location_code, aliases, is_active, latitude, longitude')
           .order('location_name');
 
       return [
         for (final row in List<Map<String, dynamic>>.from(response))
+          // Only places shown in the app with a pin (RLS does the same).
+          if (row['is_active'] != false &&
+              row['latitude'] != null &&
+              row['longitude'] != null)
           {
             ...row,
             'campus': _areaOf(row['campus']),
@@ -101,6 +108,50 @@ class CampusLocationService {
     } catch (e) {
       throw Exception('Failed to retrieve all campus locations: $e');
     }
+  }
+
+  /// Server search (search_locations RPC): name, Short Code or any Also
+  /// Known As, case-insensitive; exact code first, then names starting with
+  /// the text, then Busy Places. Falls back to searching [fallback] here if
+  /// the RPC is not there yet.
+  Future<List<Map<String, dynamic>>> searchPlaces(
+    String query, {
+    List<Map<String, dynamic>> fallback = const [],
+  }) async {
+    final q = query.trim();
+    try {
+      final rows = await _supabase.rpc('search_locations', params: {'q': q});
+      return [
+        for (final r in List<Map<String, dynamic>>.from(rows as List))
+          {
+            ...r,
+            'campus': _areaOf(r['campus']),
+            'location_name': (r['location_name'] ?? '')
+                .toString()
+                .trim()
+                .replaceAll(RegExp(r'\s+'), ' '),
+          },
+      ];
+    } catch (e) {
+      debugPrint('search_locations: $e');
+      return fallback.where((l) => placeMatches(l, q)).toList();
+    }
+  }
+
+  /// Calls [onChange] whenever an admin adds, edits or deletes a place.
+  /// Cancel with [RealtimeChannel.unsubscribe].
+  RealtimeChannel watchPlaces(VoidCallback onChange) {
+    final ch = _supabase.channel(
+        'places-${DateTime.now().microsecondsSinceEpoch}');
+    ch
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'campus_locations',
+          callback: (_) => onChange(),
+        )
+        .subscribe();
+    return ch;
   }
 
   /// Search locations by name, code, or alias.

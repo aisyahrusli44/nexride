@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/theme/nexride_ui.dart';
-import '../../safety/emergency_contact.dart' show cleanPhone, isValidMyPhone;
 import '../terms.dart';
 import '../widgets/auth_widgets.dart';
 import '../../../core/widgets/nx_snackbar.dart';
@@ -21,7 +20,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _email = TextEditingController();
-  final _phone = TextEditingController();
   final _matric = TextEditingController();
   final _password = TextEditingController();
 
@@ -36,7 +34,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   void dispose() {
     _name.dispose();
     _email.dispose();
-    _phone.dispose();
     _matric.dispose();
     _password.dispose();
     super.dispose();
@@ -50,7 +47,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       setState(() => _termsError = true);
       showAppSnack(
         context,
-        'Please tick all Terms & Conditions to create your account.',
+        'Please tick all 7 Rules to create your account.',
         success: false,
       );
       return;
@@ -81,7 +78,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
         password: _password.text,
         data: {
           'full_name': _name.text.trim(),
-          'phone': cleanPhone(_phone.text),
           'matric_no': matric,
           'terms_version': version,
           'terms_accepted_at': DateTime.now().toUtc().toIso8601String(),
@@ -96,8 +92,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               .from('profiles')
               .update({
                 'full_name': _name.text.trim(),
-                'phone': cleanPhone(_phone.text),
-              })
+                    })
               .eq('id', user.id);
         } catch (_) {}
         await Supabase.instance.client.auth.signOut();
@@ -132,6 +127,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
         backgroundColor: Nx.page,
+        bottomNavigationBar: _createBar(),
         body: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -157,6 +153,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
+                                const Text(
+                                  'Your Details',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                    color: Nx.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
                                 AuthField(
                                   label: 'Full Name',
                                   controller: _name,
@@ -168,20 +173,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                   validator: (v) => (v ?? '').trim().length < 3
                                       ? 'Please enter your full name.'
                                       : null,
-                                ),
-                                const SizedBox(height: 14),
-                                AuthField(
-                                  label: 'UPSI Student Email',
-                                  controller: _email,
-                                  icon: Icons.mail_outline_rounded,
-                                  hint: 'd2023xxxxxxx@siswa.upsi.edu.my',
-                                  keyboardType: TextInputType.emailAddress,
-                                  textInputAction: TextInputAction.next,
-                                  autofillHints: const [AutofillHints.email],
-                                  validator: validateUpsiEmail,
-                                  helper: const AuthHelper(
-                                    'Must end with @siswa.upsi.edu.my. We will email you a verification link.',
-                                  ),
                                 ),
                                 const SizedBox(height: 14),
                                 AuthField(
@@ -197,20 +188,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 ),
                                 const SizedBox(height: 14),
                                 AuthField(
-                                  label: 'Phone Number',
-                                  controller: _phone,
-                                  icon: Icons.phone_outlined,
-                                  hint: '01X-XXX XXXX',
-                                  keyboardType: TextInputType.phone,
+                                  label: 'UPSI Student Email',
+                                  controller: _email,
+                                  icon: Icons.mail_outline_rounded,
+                                  hint: 'd2023xxxxxxx@siswa.upsi.edu.my',
+                                  keyboardType: TextInputType.emailAddress,
                                   textInputAction: TextInputAction.next,
-                                  autofillHints: const [
-                                    AutofillHints.telephoneNumber,
-                                  ],
-                                  validator: (v) => isValidMyPhone(v ?? '')
-                                      ? null
-                                      : 'Enter a valid Malaysian number, e.g. 012-345 6789.',
+                                  autofillHints: const [AutofillHints.email],
+                                  validator: validateUpsiEmail,
                                   helper: const AuthHelper(
-                                    'Only NexRide Admin can see your phone number.',
+                                    'Must end with @siswa.upsi.edu.my. We will email you a verification link.',
                                   ),
                                 ),
                                 const SizedBox(height: 14),
@@ -263,31 +250,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           _termsError = false;
                         }),
                       ),
-                      const SizedBox(height: 14),
-                      SizedBox(
-                        height: 52,
-                        child: ElevatedButton(
-                          onPressed: _loading ? null : _register,
-                          style: nxPrimaryButton(),
-                          child: _loading
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Text('Create Account'),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 12),
                       const Text(
-                        'Terms v$kTermsFallbackVersion · Your acceptance is saved with the date and '
-                        'time. Google Sign In shows the same Terms once.',
+                        'Your acceptance is saved with the date and time. '
+                        'Google Sign In shows the same Rules once.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 11.5,
                           color: Color(0xFF52525B),
                           height: 1.5,
                         ),
@@ -325,6 +294,44 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  /// Sticky bottom button: grey "Create Account · n of 7 Ticked" until every
+  /// Rule is ticked, then purple "Create Account".
+  Widget _createBar() {
+    final n = _ticked.length;
+    final all = n == kTerms.length;
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: Color(0xFFECECEE))),
+      ),
+      padding: EdgeInsets.fromLTRB(
+          16, 10, 16, 10 + MediaQuery.of(context).padding.bottom),
+      child: SizedBox(
+        height: 52,
+        child: ElevatedButton(
+          onPressed: _loading ? null : _register,
+          style: ElevatedButton.styleFrom(
+            elevation: 0,
+            backgroundColor: all ? Nx.purple : const Color(0xFFE4E4E7),
+            foregroundColor: all ? Colors.white : const Color(0xFF52525B),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14)),
+            textStyle:
+                const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          ),
+          child: _loading
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.white),
+                )
+              : Text(all ? 'Create Account' : 'Create Account · $n of 7 Ticked'),
         ),
       ),
     );

@@ -259,7 +259,7 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
         .where((p) => p['payment_status'] == 'confirmed')
         .fold<double>(0, (a, p) => a + _shareOf(p));
     final commission = (collect * _rules.commissionRate).round() / 100;
-    final km = (_ride['distance_km'] as num?)?.toDouble() ?? 0;
+    final km = ((_ride['distance_km'] as num?)?.toDouble() ?? 0).roundToDouble(); // rounded KM, like the fare
     final points = km * n;
     final dep = DateTime.tryParse(_ride['departure_time']?.toString() ?? '')?.toLocal();
     final done = DateTime.tryParse(_ride['completed_at']?.toString() ?? '')?.toLocal();

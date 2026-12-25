@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/utils/place_search.dart';
-import '../../../core/utils/text_format.dart';
 import '../services/campus_location_service.dart';
 
 /// Areas used for places. 'OTHER' = around Tanjong Malim (KTM, Proton City…).
@@ -57,6 +56,33 @@ Future<Map<String, dynamic>?> pickCampusLocation(
 
   final controller = TextEditingController();
   String area = 'ALL';
+  // Server search results for the typed text (null = show the full list).
+  List<Map<String, dynamic>>? hits;
+  var searchToken = 0;
+  void Function(void Function())? refresh;
+
+  Future<void> runSearch() async {
+    final q = controller.text.trim();
+    final token = ++searchToken;
+    if (q.isEmpty) {
+      hits = null;
+      refresh?.call(() {});
+      return;
+    }
+    final found = await service.searchPlaces(q, fallback: all);
+    if (token != searchToken) return; // a newer search is running
+    hits = found;
+    refresh?.call(() {});
+  }
+
+  // Admin edits show straight away.
+  final channel = service.watchPlaces(() async {
+    try {
+      all = await service.getAllCampusLocations();
+    } catch (_) {}
+    await runSearch();
+    refresh?.call(() {});
+  });
 
   final result = await showModalBottomSheet<Map<String, dynamic>>(
     context: context,
@@ -67,35 +93,20 @@ Future<Map<String, dynamic>?> pickCampusLocation(
     ),
     builder: (sheetContext) => StatefulBuilder(
       builder: (context, setSheet) {
+        refresh = setSheet;
         final q = controller.text.trim();
 
         bool matches(Map<String, dynamic> l) {
           final campus = l['campus'].toString();
           if (area != 'ALL' && campus != area) return false;
-          return placeMatches(l, q);
+          return hits != null || placeMatches(l, q);
         }
 
-        final list = all.where(matches).toList();
+        final list = (q.isEmpty ? all : (hits ?? all)).where(matches).toList();
         final groups = <String, List<Map<String, dynamic>>>{};
         for (final key in ['KSAS', 'KSAJS', 'OTHER']) {
           final items = list.where((l) => l['campus'] == key).toList();
           if (items.isNotEmpty) groups[key] = items;
-        }
-
-        Future<void> addNew() async {
-          final created = await _showAddPlaceDialog(
-            context,
-            service: service,
-            initialName: controller.text.trim(),
-            initialArea: area == 'ALL'
-                ? (blockCampus == 'KSAS' ? 'KSAJS' : 'KSAS')
-                : area,
-          );
-          if (created != null && sheetContext.mounted) {
-            // Let the "Add place" dialog finish closing before closing this list.
-            await Future<void>.delayed(const Duration(milliseconds: 350));
-            if (sheetContext.mounted) Navigator.pop(sheetContext, created);
-          }
         }
 
         Widget chip(String key, String label) {
@@ -151,7 +162,10 @@ Future<Map<String, dynamic>?> pickCampusLocation(
                   const SizedBox(height: 12),
                   TextField(
                     controller: controller,
-                    onChanged: (_) => setSheet(() {}),
+                    onChanged: (_) {
+                      setSheet(() {});
+                      runSearch();
+                    },
                     textInputAction: TextInputAction.search,
                     decoration: InputDecoration(
                       hintText: 'Search e.g. Blok 1, PTB, KTM, kolej',
@@ -276,11 +290,9 @@ Future<Map<String, dynamic>?> pickCampusLocation(
                             ),
                           ),
                         const SizedBox(height: 4),
-                        ListTile(
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                          ),
-                          leading: const NxTint(
+                        const ListTile(
+                          contentPadding: EdgeInsets.symmetric(horizontal: 4),
+                          leading: NxTint(
                             icon: Icons.add_location_alt_outlined,
                             color: Nx.teal,
                             background: Nx.tealSoft,
@@ -289,18 +301,15 @@ Future<Map<String, dynamic>?> pickCampusLocation(
                             radius: 10,
                           ),
                           title: Text(
-                            q.isEmpty
-                                ? 'Add a new place'
-                                : 'Add "${controller.text.trim()}" as a new place',
-                            style: const TextStyle(
+                            "Can't Find Your Place?",
+                            style: TextStyle(
                               fontWeight: FontWeight.w700,
                               color: Nx.teal,
                             ),
                           ),
-                          subtitle: const Text(
-                            "Can't find it? Add it for everyone",
+                          subtitle: Text(
+                            'Ask NexRide Admin to add it. New places show here right away.',
                           ),
-                          onTap: addNew,
                         ),
                       ],
                     ),
@@ -313,126 +322,13 @@ Future<Map<String, dynamic>?> pickCampusLocation(
       },
     ),
   );
+  channel.unsubscribe();
+  refresh = null;
   // Wait for the sheet's close animation before disposing.
   Future.delayed(const Duration(milliseconds: 400), controller.dispose);
   return result;
 }
 
-Future<Map<String, dynamic>?> _showAddPlaceDialog(
-  BuildContext context, {
-  required CampusLocationService service,
-  required String initialName,
-  required String initialArea,
-}) {
-  final nameController = TextEditingController(text: initialName);
-  final codeController = TextEditingController();
-  var area = initialArea;
-  var saving = false;
-  String? error;
-
-  return showDialog<Map<String, dynamic>>(
-    context: context,
-    builder: (dialogContext) => StatefulBuilder(
-      builder: (context, setDialog) => AlertDialog(
-        title: const Text('Add a new place'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            DropdownButtonFormField<String>(
-              initialValue: area,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Area'),
-              items: kAreaNames.entries
-                  .map(
-                    (e) => DropdownMenuItem(
-                      value: e.key,
-                      child: Text(
-                        e.value,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (v) => setDialog(() => area = v ?? area),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: nameController,
-              autofocus: initialName.isEmpty,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Place name',
-                hintText: 'e.g. Kedai Mamak Proton City',
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: codeController,
-              textCapitalization: TextCapitalization.characters,
-              decoration: const InputDecoration(
-                labelText: 'Short code (optional)',
-                hintText: 'e.g. KMP',
-              ),
-            ),
-            if (error != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                error!,
-                style: const TextStyle(color: Nx.red, fontSize: 12.5),
-              ),
-            ],
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: saving
-                ? null
-                : () async {
-                    final name = nxTitleCase(nameController.text);
-                    if (name.length < 3) {
-                      setDialog(
-                        () => error = 'Please enter at least 3 letters.',
-                      );
-                      return;
-                    }
-                    setDialog(() {
-                      saving = true;
-                      error = null;
-                    });
-                    try {
-                      final created = await service.addLocation(
-                        campus: area,
-                        locationName: name,
-                        locationCode: nxPlate(codeController.text),
-                      );
-                      if (dialogContext.mounted) {
-                        Navigator.pop(dialogContext, created);
-                      }
-                    } catch (e) {
-                      setDialog(() {
-                        saving = false;
-                        error = 'Could not add place. Please try again.';
-                      });
-                    }
-                  },
-            child: Text(saving ? 'Adding…' : 'Add place'),
-          ),
-        ],
-      ),
-    ),
-  ).whenComplete(() {
-    Future.delayed(const Duration(milliseconds: 400), () {
-      nameController.dispose();
-      codeController.dispose();
-    });
-  });
-}
 
 /// Tappable white field with a small label, used on forms.
 class NxFieldButton extends StatelessWidget {

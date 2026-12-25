@@ -9,6 +9,15 @@
 
 
 -- ===========================================================================
+-- 0. Activity Log: new type 'safety' (Not This Car, Gender Safety Rule cancels).
+-- ===========================================================================
+alter table public.activity_log drop constraint if exists activity_log_type_check;
+alter table public.activity_log add constraint activity_log_type_check
+  check (type in ('trip', 'wallet', 'driver', 'settings', 'place',
+                  'account', 'sos', 'payment', 'safety'));
+
+
+-- ===========================================================================
 -- 1. Fare v2
 --    Trip Fare  = round(KM) × Fare per KM            (5.4 → 5, 5.5 → 6)
 --    Each Pays  = min(Own Trip Fare,
@@ -153,20 +162,20 @@ declare
   kx  double precision := 111320 * cos(radians(p_lat));
   ky  double precision := 110540;
   i   int;
-  ax double precision; ay double precision; bx double precision; by double precision;
+  p_ax double precision; p_ay double precision; p_bx double precision; p_by double precision;
   dx double precision; dy double precision; len2 double precision; t double precision;
   cx double precision; cy double precision; d double precision; acc double precision := 0;
 begin
   off_m := null; along_m := null;
   if n < 2 or p_lat is null or p_lng is null then return; end if;
   for i in 0 .. n - 2 loop
-    ax := ((p_points->i->>1)::double precision - p_lng) * kx;
-    ay := ((p_points->i->>0)::double precision - p_lat) * ky;
-    bx := ((p_points->(i+1)->>1)::double precision - p_lng) * kx;
-    by := ((p_points->(i+1)->>0)::double precision - p_lat) * ky;
-    dx := bx - ax; dy := by - ay; len2 := dx*dx + dy*dy;
-    t := case when len2 = 0 then 0 else greatest(0, least(1, -(ax*dx + ay*dy) / len2)) end;
-    cx := ax + t*dx; cy := ay + t*dy;
+    p_ax := ((p_points->i->>1)::double precision - p_lng) * kx;
+    p_ay := ((p_points->i->>0)::double precision - p_lat) * ky;
+    p_bx := ((p_points->(i+1)->>1)::double precision - p_lng) * kx;
+    p_by := ((p_points->(i+1)->>0)::double precision - p_lat) * ky;
+    dx := p_bx - p_ax; dy := p_by - p_ay; len2 := dx*dx + dy*dy;
+    t := case when len2 = 0 then 0 else greatest(0, least(1, -(p_ax*dx + p_ay*dy) / len2)) end;
+    cx := p_ax + t*dx; cy := p_ay + t*dy;
     d := sqrt(cx*cx + cy*cy);
     if off_m is null or d < off_m then
       off_m := d; along_m := acc + t * sqrt(len2);
@@ -337,7 +346,15 @@ begin
       perform nx_push(array[b.passenger_id], 'Booking Cancelled for Free',
         'No 2nd Female Passenger booked in time. No penalty. Tap to see other rides.',
         'gender_cancel', 'booking', 'find_ride', b.ride_id::text, false, 'android');
-      perform log_activity('trip', 'Gender Safety Rule: free cancel (no 2nd Female Passenger)',
+      perform nx_notify((select driver_id from rides where id = b.ride_id),
+        'Booking Cancelled (Gender Safety Rule)',
+        'No 2nd Female Passenger booked before booking closed, so one Female Passenger''s seat was cancelled for free. No penalty for anyone.',
+        'gender_cancel', b.id);
+      perform nx_push(array[(select driver_id from rides where id = b.ride_id)],
+        'Booking Cancelled (Gender Safety Rule)',
+        'No 2nd Female Passenger booked in time. Her seat was cancelled for free.',
+        'gender_cancel', 'booking', 'activity', b.ride_id::text, false, 'android');
+      perform log_activity('safety', 'Gender Safety Rule: free cancel (no 2nd Female Passenger)',
         'booking', b.id::text, jsonb_build_object('ride_id', b.ride_id), 'system');
     exception when others then null;
     end;

@@ -93,7 +93,7 @@ class _TrackRideScreenState extends State<TrackRideScreen>
   Timer? _pollTimer; // backup when live updates do not arrive
 
   String get _first =>
-      firstName(_info['driver_name']?.toString(), 'Your driver');
+      firstName(_info['driver_name']?.toString(), 'Your Driver');
   TripStage get _stage => tripStageOf(_ride.isEmpty ? _info : _ride);
 
   // ------------------------------------------------ Item 54: car + late Driver
@@ -672,7 +672,7 @@ class _TrackRideScreenState extends State<TrackRideScreen>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                auto ? 'Auto share is on' : 'Share trip',
+                auto ? 'Auto Share Is On' : 'Share Trip',
                 style: const TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
@@ -1384,7 +1384,7 @@ class _TrackRideScreenState extends State<TrackRideScreen>
           const SizedBox(height: 16),
           TextButton(
             onPressed: () => Navigator.of(context).maybePop(),
-            child: const Text('Go back'),
+            child: const Text('Go Back'),
           ),
         ],
       ),
