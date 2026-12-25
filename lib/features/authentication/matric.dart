@@ -20,7 +20,7 @@ String? validateMatric(String? v, String email) {
   }
   final fromEmail = matricFromUpsiEmail(email);
   if (fromEmail.isNotEmpty && fromEmail != m) {
-    return 'The Matric No. must match your UPSI email ($fromEmail).';
+    return 'Matric No. must match your UPSI email.';
   }
   return null;
 }

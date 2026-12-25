@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'matric_screen.dart';
+import '../matric.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -32,7 +32,7 @@ Future<bool> needsGender() async {
 }
 
 /// What the signed-in user must do before Home.
-enum ProfileStep { blocked, terms, matric, profile, home }
+enum ProfileStep { blocked, terms, profile, home }
 
 /// Terms first (never accepted, or a newer version in app_settings), then
 /// Complete Your Profile (gender + emergency contact), then Home.
@@ -91,25 +91,24 @@ Future<ProfileStep> nextProfileStep() async {
     }
   }
 
-  // 2. Matric No. (Item 54): from the sign-up, else asked once (Google).
+  // 2. Matric No. (Item 54c): typed at Register. Google Sign In (or an
+  //    older account) gets it from the UPSI email. No extra page: if the
+  //    server refuses it (e.g. already registered) the student goes on and
+  //    NexRide Admin can fix it.
   try {
     final row = await db.from('profiles').select('matric_no').eq('id', user.id).maybeSingle();
     final has = (row?['matric_no']?.toString().trim() ?? '').isNotEmpty;
     if (!has) {
-      final meta = (user.userMetadata ?? {})['matric_no']?.toString() ?? '';
-      var saved = false;
-      if (meta.isNotEmpty) {
+      final meta = normaliseMatric((user.userMetadata ?? {})['matric_no']?.toString());
+      final matric = meta.isNotEmpty ? meta : matricFromUpsiEmail(user.email);
+      if (matric.isNotEmpty) {
         try {
-          await db.rpc('set_my_matric', params: {'p_matric': meta});
-          saved = true;
+          await db.rpc('set_my_matric', params: {'p_matric': matric});
         } catch (e) {
-          debugPrint('Matric from sign-up: $e');
+          debugPrint('Matric from email: $e');
         }
       }
-      if (!saved) return ProfileStep.matric;
     }
-  } on PostgrestException catch (e) {
-    debugPrint('Matric step skipped: ${e.message}'); // SQL not run yet
   } catch (e) {
     debugPrint('Matric step: $e');
   }
@@ -132,7 +131,6 @@ Future<ProfileStep> nextProfileStep() async {
 Widget profileStepScreen(ProfileStep step) => switch (step) {
   ProfileStep.blocked => const AccountStatusScreen(),
   ProfileStep.terms => const TermsScreen(),
-  ProfileStep.matric => const MatricScreen(),
   ProfileStep.profile => const GenderRequiredScreen(),
   ProfileStep.home => const MainNavigationScreen(),
 };

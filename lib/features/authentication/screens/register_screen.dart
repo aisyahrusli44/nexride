@@ -63,7 +63,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       if (taken == true) {
         if (mounted) {
           setState(() => _loading = false);
-          showAppSnack(context, 'This Matric No. already has an account. Sign in instead.', success: false);
+          showAppSnack(context, 'This Matric No. is already registered.', success: false);
         }
         return;
       }
