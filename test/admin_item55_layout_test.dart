@@ -150,6 +150,18 @@ void main() {
         );
         final header = tester.getRect(find.byType(CHeader));
         expect(header.width, lessThanOrEqualTo(1120));
+        // Item 55a: pills are as wide as their text, never the card.
+        for (final el in find.byType(CPill).evaluate()) {
+          final pill = find.byWidget(el.widget);
+          final text = find.descendant(of: pill, matching: find.byType(Text));
+          expect(tester.getSize(pill).width - tester.getSize(text).width, closeTo(18, 0.5));
+        }
+        final pills = find.byType(CPill).evaluate().toList();
+        if (pills.length > 1 && size.width >= 1920) {
+          // All on one line.
+          final tops = {for (final el in pills) tester.getTopLeft(find.byWidget(el.widget)).dy};
+          expect(tops.length, 1);
+        }
         if (size.width >= 1000) {
           expect(side.width, 340);
           expect(side.right, closeTo(body.right, 1));

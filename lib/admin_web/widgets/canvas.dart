@@ -269,17 +269,21 @@ class CPill extends StatelessWidget {
   final String text;
 
   @override
+  // Width = text width only. (A Container with `alignment` grows to the
+  // full width it is given, which stretched the pills across the card.)
   Widget build(BuildContext context) => Container(
     height: 24,
     padding: const EdgeInsets.symmetric(horizontal: 9),
-    alignment: Alignment.center,
     decoration: BoxDecoration(color: C.pillBg, borderRadius: BorderRadius.circular(6)),
-    child: Text(
-      text,
-      maxLines: 1,
-      softWrap: false,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(fontSize: 12, color: C.pillText),
+    child: Center(
+      widthFactor: 1,
+      child: Text(
+        text,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 12, color: C.pillText),
+      ),
     ),
   );
 }
@@ -330,14 +334,16 @@ class CChip extends StatelessWidget {
     return Container(
       height: 22,
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      alignment: Alignment.center,
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
-      child: Text(
-        text,
-        maxLines: 1,
-        softWrap: false,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg),
+      child: Center(
+        widthFactor: 1,
+        child: Text(
+          text,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg),
+        ),
       ),
     );
   }
@@ -456,12 +462,14 @@ class CHeader extends StatelessWidget {
       spacing: 16,
       children: [
         Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             leading,
             const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Row(
                     children: [
@@ -478,10 +486,11 @@ class CHeader extends StatelessWidget {
                     ],
                   ),
                   if (pills.any((p) => p.trim().isNotEmpty)) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
+                      alignment: WrapAlignment.start,
                       children: [
                         for (final p in pills)
                           if (p.trim().isNotEmpty) CPill(p),

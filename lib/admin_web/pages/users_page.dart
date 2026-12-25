@@ -101,6 +101,7 @@ class _UsersPageState extends State<UsersPage> {
         _refreshing = false;
         _more = false;
       });
+      _loadMatrics(rows);
     } catch (e) {
       debugPrint('Users load failed: $e');
       if (!mounted) return;
@@ -174,12 +175,30 @@ class _UsersPageState extends State<UsersPage> {
     });
   }
 
+  /// Saved Matric No. per user id (profiles.matric_no).
+  final Map<String, String> _matrics = {};
+
+  Future<void> _loadMatrics(List<Map<String, dynamic>> rows) async {
+    final ids = [for (final u in rows) u['id']?.toString()].whereType<String>().toList();
+    if (ids.isEmpty) return;
+    try {
+      final r = await _db.rpc('admin_user_matrics', params: {'p_ids': ids});
+      if (!mounted) return;
+      setState(() {
+        for (final m in (r as List)) {
+          final row = Map<String, dynamic>.from(m as Map);
+          _matrics[row['id'].toString()] = row['matric_no'].toString();
+        }
+      });
+    } catch (e) {
+      debugPrint('admin_user_matrics: $e');
+    }
+  }
+
   /// "D20231077777 · Joined Dec 2026".
   String _rowSub(Map<String, dynamic> u) {
-    final email = u['email']?.toString() ?? '';
-    final matric = (u['matric_no']?.toString().trim().isNotEmpty ?? false)
-        ? u['matric_no'].toString()
-        : (email.contains('@') ? email.split('@').first.toUpperCase() : '');
+    final saved = _matrics[u['id']?.toString()] ?? u['matric_no']?.toString().trim() ?? '';
+    final matric = saved.isNotEmpty ? saved.toUpperCase() : matricFromUpsi(u['email']?.toString());
     return [if (matric.isNotEmpty) matric, 'Joined ${cMonth(u['created_at'])}'].join(' · ');
   }
 
@@ -326,6 +345,16 @@ class _UsersPageState extends State<UsersPage> {
   }
 }
 
+/// The Matric No. at the start of a UPSI email
+/// (d20231077777@siswa.upsi.edu.my -> D20231077777), or '' when the email
+/// doesn't start with one.
+String matricFromUpsi(String? email) {
+  final e = (email ?? '').trim();
+  if (!e.contains('@')) return '';
+  final m = e.split('@').first.toUpperCase();
+  return RegExp(r'^[A-Z][0-9]{6,12}$').hasMatch(m) ? m : '';
+}
+
 /// Status chip in the canvas colours (Users list + details).
 Widget userStatusChip(Map<String, dynamic> u) => switch (u['block_status']) {
   'banned' => const CChip('Banned', CTone.banned),
@@ -360,6 +389,7 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
   String? _error;
   String _action = 'warning';
   bool _busy = false;
+  bool _reasonMissing = false;
 
   @override
   void initState() {
@@ -368,6 +398,19 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
     _load();
     _loadRides();
     _loadUnpaid();
+    _loadMatric();
+  }
+
+  /// profiles.matric_no; the server fills it from the UPSI email when empty.
+  String? _matric;
+
+  Future<void> _loadMatric() async {
+    try {
+      final r = await _db.rpc('admin_user_matric', params: {'p_user': widget.id});
+      if (mounted) setState(() => _matric = r?.toString() ?? '');
+    } catch (e) {
+      debugPrint('admin_user_matric: $e');
+    }
   }
 
   /// Unpaid (overdue) fares as a Passenger. Null until
@@ -584,7 +627,10 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
     final u = _u;
     if (u == null || _busy) return;
     final reason = _reason.text.trim();
-    if (reason.isEmpty) return wError(context, 'Write a reason first.');
+    if (reason.isEmpty) {
+      setState(() => _reasonMissing = true);
+      return wError(context, 'Write a reason first.');
+    }
     setState(() => _busy = true);
     try {
       await _db.rpc('apply_penalty', params: {
@@ -664,9 +710,8 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
   Widget _header(Map<String, dynamic> u) {
     final d = _detail;
     final email = u['email']?.toString() ?? '';
-    final matric = (u['matric_no']?.toString().trim().isNotEmpty ?? false)
-        ? u['matric_no'].toString()
-        : (email.contains('@') ? email.split('@').first.toUpperCase() : '');
+    final saved = (_matric ?? u['matric_no']?.toString() ?? '').trim();
+    final matric = saved.isNotEmpty ? saved.toUpperCase() : matricFromUpsi(email);
     String n(dynamic v) => v == null ? '-' : '$v';
     final reports = (u['reports'] as num?)?.toInt() ?? 0;
     final wallet = d?['wallet_balance'] as num?;
@@ -840,16 +885,40 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Reason (Required)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: C.body)),
+          const Text(
+            'Reason (Required for any action)',
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: C.body),
+          ),
           const SizedBox(height: 6),
           SizedBox(
             height: 36,
             child: TextField(
               controller: _reason,
               maxLength: 200,
-              style: const TextStyle(fontSize: 13.5, color: C.title),
-              decoration: wInputDecoration(hint: 'e.g. Did not show up for 3 booked rides')
-                  .copyWith(counterText: '', contentPadding: const EdgeInsets.symmetric(horizontal: 10)),
+              onChanged: (_) {
+                if (_reasonMissing) setState(() => _reasonMissing = false);
+              },
+              style: const TextStyle(fontSize: 13, color: C.title),
+              decoration: InputDecoration(
+                isDense: true,
+                counterText: '',
+                hintText: 'e.g. Did not show up for 3 booked rides',
+                hintStyle: const TextStyle(fontSize: 13, color: C.faint),
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: _reasonMissing ? const Color(0xFFF87171) : const Color(0xFFD4D4D8)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(
+                    color: _reasonMissing ? const Color(0xFFF87171) : C.primary,
+                    width: 1.5,
+                  ),
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 12),
