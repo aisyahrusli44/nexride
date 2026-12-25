@@ -60,6 +60,7 @@ class VerificationDraft {
   PickedDoc? licenceBack;
   String licenceClass = 'D'; // D = manual, DA = auto
   DateTime? licenceExpiry;
+  DateTime? roadTaxExpiry;
 
   String plate = '';
   String model = '';
@@ -218,6 +219,9 @@ class VerificationService {
       'licence_class': d.licenceClass,
       'licence_expiry':
           '${e.year.toString().padLeft(4, '0')}-${e.month.toString().padLeft(2, '0')}-${e.day.toString().padLeft(2, '0')}',
+      if (d.roadTaxExpiry case final t?)
+        'road_tax_expiry':
+            '${t.year.toString().padLeft(4, '0')}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}',
       'face_photo_url': d.facePhotoUrl,
       'licence_front_path': front,
       'licence_back_path': back,

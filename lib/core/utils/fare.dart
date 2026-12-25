@@ -45,8 +45,12 @@ class FareRules {
       '${commissionRate == commissionRate.roundToDouble() ? commissionRate.toStringAsFixed(0) : commissionRate.toStringAsFixed(1)}%';
 }
 
-/// One fare calculation: KM rounded normally (5.4 → 5, 5.5 → 6), each share
-/// rounded UP to the next RM 1. Same rules as public.calc_fare().
+/// One fare calculation (Fare v2, win-win). Same rules as public.calc_fare():
+///  * Trip Fare = KM rounded normally (5.4 → 5, 5.5 → 6) × Fare per KM.
+///  * Each Pays = min(Own Trip Fare, (Own Trip Fare + Fare per KM × (n − 1)) ÷ n
+///    rounded UP to the next RM 0.50). Sharing is always cheaper than riding
+///    alone, and the Driver earns a little more for every extra Passenger.
+///  * No Surge Pricing: nothing depends on time, rain or demand.
 class Fare {
   const Fare._({
     required this.km,
@@ -57,6 +61,7 @@ class Fare {
     required this.driverCollects,
     required this.commission,
     required this.driverEarns,
+    required this.perKm,
   });
 
   final double km;
@@ -67,9 +72,35 @@ class Fare {
   final double driverCollects;
   final double commission;
   final double driverEarns;
+  final double perKm;
 
-  /// Exact share before rounding up (e.g. 1.67), for "1.67 → 2".
-  double get exactShare => tripFare / passengers;
+  /// Exact share before rounding up, e.g. (8 + 2) ÷ 3 = 3.33.
+  double get exactShare =>
+      passengers <= 1 ? tripFare : (tripFare + perKm * (passengers - 1)) / passengers;
+
+  /// "(RM 8.00 + RM 2) ÷ 3, Rounded Up to RM 0.50" (or "Trip Fare" for 1).
+  String get formulaText => passengers <= 1
+      ? 'Trip Fare, 1 Passenger'
+      : '(${rm(tripFare)} + RM ${_plain(perKm * (passengers - 1))}) ÷ $passengers, Rounded Up to RM 0.50';
+
+  /// Share for one Passenger whose own trip fare is [ownFare], in a ride
+  /// with [passengers] Passengers. Integer-cents maths, never floating drift.
+  static double share(double ownFare, int passengers, [FareRules rules = const FareRules()]) {
+    final n = passengers < 1 ? 1 : passengers;
+    final ownC = (ownFare * 100).round();
+    final rawC = ownC + (rules.perKm * 100).round() * (n - 1);
+    // ceil(rawC / n) to the next 50 sen.
+    final halfUnits = (rawC + n * 50 - 1) ~/ (n * 50);
+    final c = halfUnits * 50;
+    return (c < ownC ? c : ownC) / 100;
+  }
+
+  /// Own Trip Fare for [km] KM (rounded normally, at least 1 KM).
+  static double tripFareFor(double km, [FareRules rules = const FareRules()]) {
+    final k = km.isNaN ? 0 : km;
+    final kmR = k.round() < 1 ? 1 : k.round();
+    return (kmR * rules.perKm * 100).round() / 100;
+  }
 
   factory Fare.of(
     double km,
@@ -79,23 +110,25 @@ class Fare {
     final k = km.isNaN ? 0 : km;
     final kmR = k.round() < 1 ? 1 : k.round();
     final n = passengers < 1 ? 1 : passengers;
-    final tripCents = (kmR * rules.perKm * 100).round();
-    // ceil(tripCents / n) to the next whole ringgit, in integer cents.
-    final eachRm = (tripCents + n * 100 - 1) ~/ (n * 100);
-    final collectCents = eachRm * 100 * n;
+    final trip = tripFareFor(k.toDouble(), rules);
+    final each = share(trip, n, rules);
+    final collectCents = (each * 100).round() * n;
     final commCents = (collectCents * rules.commissionRate / 100).round();
     return Fare._(
       km: k.toDouble(),
       kmRounded: kmR,
       passengers: n,
-      tripFare: tripCents / 100,
-      eachPays: eachRm.toDouble(),
+      tripFare: trip,
+      eachPays: each,
       driverCollects: collectCents / 100,
       commission: commCents / 100,
       driverEarns: (collectCents - commCents) / 100,
+      perKm: rules.perKm,
     );
   }
 }
+
+String _plain(num v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 
 String rm(num v) => 'RM ${v.toStringAsFixed(2)}';
 

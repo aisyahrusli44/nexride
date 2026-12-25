@@ -434,12 +434,26 @@ Future<void> showReportProblemSheet(
   final details = TextEditingController();
   var category = 'other';
   var sending = false;
+  // Keys map to reports.category; the 3 newer reasons keep an existing
+  // category and start the details with their title (read by the admin).
   const cats = {
     'safety': 'Safety',
     'behaviour': 'Behaviour',
     'payment': 'Payment',
+    'extra_money': 'Asked for Extra Money',
+    'driver_no_show': 'Driver No-show',
     'other': 'Other',
   };
+  String catOf(String k) => switch (k) {
+        'extra_money' => 'payment',
+        'driver_no_show' => 'other',
+        _ => k,
+      };
+  String detailsOf(String k, String text) => switch (k) {
+        'extra_money' => 'Asked for Extra Money: $text',
+        'driver_no_show' => 'Driver No-show: $text',
+        _ => text,
+      };
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -507,11 +521,11 @@ Future<void> showReportProblemSheet(
                         set(() => sending = true);
                         try {
                           await PaymentService().reportIssue(
-                            category: category,
+                            category: catOf(category),
                             reportedUserId: reportedUserId,
                             rideId: rideId,
                             bookingId: bookingId,
-                            details: details.text,
+                            details: detailsOf(category, details.text.trim()),
                           );
                           if (sheet.mounted) Navigator.pop(sheet);
                           if (context.mounted) {

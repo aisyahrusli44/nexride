@@ -263,6 +263,8 @@ class _FindRideScreenState extends State<FindRideScreen> {
             destinationName: _destination!['location_name']?.toString() ?? '',
             canFilterWomen: _isFemale,
             womenOnlyFirst: _womenOnly,
+            pickupId: _pickup!['id'].toString(),
+            destinationId: _destination!['id'].toString(),
           ),
         ),
       );

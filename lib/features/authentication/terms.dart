@@ -3,45 +3,56 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/theme/nexride_ui.dart';
 
-/// The NexRide Terms & Conditions (canvas "Create account").
-/// Title + one-line explanation. All 6 must be ticked.
+/// The NexRide Terms & Conditions v1.1 (canvas "Create account").
+/// Title + one-line explanation. All 7 must be ticked, in this order.
 const List<(String, String)> kTerms = [
   (
     'Fixed Fare by NexRide',
-    "Trip Fare = Google Maps KM × RM 1 (KM rounded). Drivers can't change it.",
+    "Trip Fare = Google Maps KM (rounded) × RM 1.00 per KM, a whole Ringgit. "
+        "Drivers can't change it. No Surge Pricing: it never changes with time, "
+        'rain or demand.',
   ),
   (
-    'Shared Fare',
-    'When more Passengers join, the Trip Fare is divided and each share is '
-        'rounded UP to the next RM 1. Never more than the fare shown when I '
-        'book. Locked when booking closes.',
+    'Shared Fare (Win-Win)',
+    'Each Passenger pays (Trip Fare + RM 1 × (Passengers − 1)) ÷ Passengers, '
+        'rounded up to the next RM 0.50, and never more than riding alone. '
+        'Never more than the fare shown when I book. Locked when booking closes.',
   ),
   (
-    'Stops on the Way',
-    "I can get off at a place along the driver's route (between pickup and "
-        'destination). Everyone in the car pays the same fare.',
+    'Along the Route',
+    "I can join or get off at a place along the Driver's route by sending a "
+        'Join Request. A Passenger on part of the route pays for their own KM. '
+        'The Driver can Accept or Decline.',
   ),
   (
     'Payment & Commission',
     'Passengers pay the Driver directly (DuitNow QR or Cash) between the '
         'start and the end of the trip. Unpaid fares get reminders and can '
         'block new bookings. Drivers agree to a 10% NexRide Commission taken '
-        'from their Wallet.',
+        'from their Wallet at the end of each trip.',
   ),
   (
     'Cancel & No-show',
-    'Cancel at least 30 min before. Repeated no-shows can lead to a warning '
-        'or suspension.',
+    'Passengers cancel at least 30 min before pickup. No-show can be marked '
+        '5 min after the Pickup Time. If the Driver is 15 min late I can cancel '
+        'for free. 3 No-shows in 30 days lead to a Warning.',
+  ),
+  (
+    'Gender Safety Rules',
+    'Female Drivers take Female Passengers only. A Male Driver takes Female '
+        'Passengers only when 2 or more Female Passengers are in the ride. One '
+        'man and one woman alone in a car is never allowed.',
   ),
   (
     'Safety & Privacy',
-    'Follow safety rules, SOS and Women-only rules. My data is used only for '
-        'NexRide (PDPA).',
+    'SOS sends my location, ride and Driver details to my Emergency Contact '
+        'and NexRide Admin. Phone numbers stay private (only NexRide Admin can '
+        'see them). My data is used only for NexRide (PDPA).',
   ),
 ];
 
 /// Used when app_settings can't be read.
-const kTermsFallbackVersion = '1.0';
+const kTermsFallbackVersion = '1.1';
 
 /// True when [current] is a newer Terms version than [accepted]
 /// ("1.1" > "1.0", "2.0" > "1.10"). Never accepted = newer.
@@ -89,7 +100,7 @@ abstract final class TermsService {
   }
 }
 
-/// "Terms & Conditions" + "x of 6 Ticked" + the 6 tick boxes.
+/// "Terms & Conditions" + "x of 7 Ticked" + the 7 tick boxes.
 class TermsChecklist extends StatelessWidget {
   const TermsChecklist({
     super.key,

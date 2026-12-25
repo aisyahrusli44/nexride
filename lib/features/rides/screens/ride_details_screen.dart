@@ -8,6 +8,7 @@ import '../../drivers/screens/driver_profile_screen.dart';
 import '../../sustainability/widgets/eco_verified_badge.dart';
 import '../../intelligent_features/smart_matching/smart_matching_service.dart';
 import '../../../core/widgets/nx_snackbar.dart';
+import '../widgets/location_picker.dart' show nxTimeLabel;
 
 class RideDetailsScreen extends StatefulWidget {
   const RideDetailsScreen({super.key, required this.ride});
@@ -33,6 +34,10 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
   bool _isBooking = false;
   String? _myBookingStatus;
 
+  /// Accepted Passengers now, and the Gender Safety Rule info (Item 54).
+  int? _pax;
+  Map<String, dynamic>? _gender;
+
   @override
   void initState() {
     super.initState();
@@ -40,6 +45,25 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
   }
 
   Future<void> _loadExtras() async {
+    final rideId = _ride['id']?.toString();
+    if (rideId != null) {
+      try {
+        final res = await Future.wait([
+          _supabase.rpc('nx_ride_pax', params: {'p_ride': rideId}),
+          _supabase.rpc('ride_gender_info', params: {'p_ride': rideId}),
+        ]);
+        if (mounted) {
+          setState(() {
+            _pax = (res[0] as num?)?.toInt();
+            final g = res[1];
+            _gender = g is Map ? Map<String, dynamic>.from(g) : null;
+          });
+        }
+      } catch (e) {
+        debugPrint('Ride extras: $e');
+      }
+    }
+
     try {
       if (!_ride.containsKey('driver_name')) {
         final enriched = await SmartMatchingService().enrichRides([_ride]);
@@ -192,6 +216,54 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
   }
 
   // --------------------------------------------------------------- build
+
+  /// Pink "Gender Safety Rule" box: a Female Passenger who would be the 1st
+  /// Female Passenger on a Male Driver's ride (or is waiting for a 2nd).
+  Widget? _genderWaitBox() {
+    final g = _gender;
+    if (g == null) return null;
+    final female = g['my_gender'] == 'female';
+    final maleDriver = g['driver_gender'] == 'male';
+    final count = (g['female_passengers'] as num?)?.toInt() ?? 0;
+    final waiting = g['my_wait'] == true;
+    if (!female || !maleDriver || (!waiting && count != 0)) return null;
+    final close = DateTime.tryParse(g['booking_closes_at']?.toString() ?? '')?.toLocal();
+    final closeText = close == null
+        ? 'booking closes'
+        : nxTimeLabel(TimeOfDay(hour: close.hour, minute: close.minute));
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Nx.pinkSoft,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFF9A8D4)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.shield_outlined, color: Nx.pink, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  waiting ? 'Waiting for 2nd Female Passenger' : 'Gender Safety Rule · Male Driver',
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: Nx.pink),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${waiting ? 'You are' : 'You would be'} the 1st Female Passenger. Your seat is confirmed when 1 more '
+                  'Female Passenger books (by $closeText). If not, it cancels for free and we show you other rides.',
+                  style: const TextStyle(fontSize: 12.5, color: Nx.ink, height: 1.35),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -349,6 +421,10 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
                     ),
                     const SizedBox(height: 12),
                   ],
+                  if (_genderWaitBox() case final box?) ...[
+                    box,
+                    const SizedBox(height: 12),
+                  ],
                   // Seats + fare
                   Row(
                     children: [
@@ -373,9 +449,12 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
                               ? 'RM ${fare.toStringAsFixed(2)}'
                               : '--',
                           valueColor: Nx.teal,
-                          label: distance != null
-                              ? 'Trip fare · ${distance.toStringAsFixed(1)} KM'
-                              : 'Trip fare',
+                          // rides.fare = the share if I join (Fare v2).
+                          label: _pax != null
+                              ? 'Your Fare · ${_pax! + 1} Passenger${_pax! + 1 == 1 ? '' : 's'}'
+                              : distance != null
+                              ? 'Your Fare · ${distance.toStringAsFixed(1)} KM'
+                              : 'Your Fare',
                         ),
                       ),
                     ],

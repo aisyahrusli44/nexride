@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/services/route_distance_service.dart';
 import '../../../core/utils/fare.dart';
+import '../../../core/utils/route_geo.dart';
 import '../../../core/widgets/women_only_icon.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/utils/text_format.dart';
@@ -63,6 +64,12 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
   bool _calculating = false;
   FareRules _rules = const FareRules();
   bool _womenOnly = false;
+
+  /// Places Along Your Route (admin Locations within 500 m of the route).
+  List<({Map<String, dynamic> place, double offM, double alongM})> _along = const [];
+  bool _alongLoading = false;
+  bool _acceptAlong = true;
+  List<List<double>> _routePoints = const [];
 
   @override
   void initState() {
@@ -219,6 +226,144 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
       _distance = d;
       _calculating = false;
     });
+    _loadAlong(d, seq);
+  }
+
+  /// Lists the admin Locations within 500 m of the route, in route order.
+  Future<void> _loadAlong(RouteDistance d, int seq) async {
+    final line = d.polyline;
+    if (line == null || line.isEmpty) {
+      setState(() {
+        _along = const [];
+        _routePoints = const [];
+      });
+      return;
+    }
+    setState(() => _alongLoading = true);
+    try {
+      final route = decodeRoute(line);
+      final rows = await _supabase
+          .from('campus_locations')
+          .select('id, location_name, campus, latitude, longitude');
+      final hits = <({Map<String, dynamic> place, double offM, double alongM})>[];
+      for (final r in List<Map<String, dynamic>>.from(rows)) {
+        final lat = (r['latitude'] as num?)?.toDouble();
+        final lng = (r['longitude'] as num?)?.toDouble();
+        if (lat == null || lng == null) continue;
+        final h = hitRoute(route, GeoPoint(lat, lng));
+        if (h.meters <= 500) hits.add((place: r, offM: h.meters, alongM: h.alongMeters));
+      }
+      hits.sort((a, b) => a.alongM.compareTo(b.alongM));
+      if (!mounted || seq != _calcSeq) return;
+      setState(() {
+        _along = hits;
+        _routePoints = simplifyRoute(route);
+      });
+    } catch (e) {
+      debugPrint('Places along route: $e');
+    } finally {
+      if (mounted) setState(() => _alongLoading = false);
+    }
+  }
+
+  Widget _alongRouteCard() {
+    if (_distance == null || _calculating) return const SizedBox.shrink();
+    final pickId = _pickup?['id']?.toString();
+    final destId = _destination?['id']?.toString();
+    return _card(
+      children: [
+        _label('Places Along Your Route'),
+        const SizedBox(height: 4),
+        const Text(
+          'NexRide Locations within 500 m of your route, in route order.',
+          style: TextStyle(fontSize: 12, color: Nx.muted),
+        ),
+        const SizedBox(height: 10),
+        if (_alongLoading)
+          const LinearProgressIndicator(minHeight: 3, color: Nx.purple)
+        else if (_along.isEmpty)
+          const Text(
+            'No other Locations found along this route.',
+            style: TextStyle(fontSize: 12.5, color: Nx.subtle),
+          )
+        else
+          for (var i = 0; i < _along.length; i++)
+            () {
+              final a = _along[i];
+              final id = a.place['id'].toString();
+              final tag = id == pickId
+                  ? 'Start'
+                  : id == destId
+                  ? 'End'
+                  : a.offM <= 60
+                  ? 'On route'
+                  : '${(a.offM / 1000).toStringAsFixed(1)} KM from route';
+              final end = id == pickId || id == destId;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  children: [
+                    Icon(
+                      end ? Icons.radio_button_checked_rounded : Icons.circle_outlined,
+                      size: 15,
+                      color: end ? Nx.purple : Nx.subtle,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        a.place['location_name']?.toString() ?? 'Place',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: end ? FontWeight.w700 : FontWeight.w600,
+                          color: Nx.ink,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      tag,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: end || tag == 'On route' ? Nx.teal : Nx.subtle,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }(),
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 10),
+          child: Divider(height: 1, color: Nx.line),
+        ),
+        Row(
+          children: [
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Accept Requests Along the Route',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Nx.ink),
+                  ),
+                  SizedBox(height: 2),
+                  Text(
+                    'Passengers going your way can send you a Join Request. You choose Accept or Decline.',
+                    style: TextStyle(fontSize: 12, color: Nx.muted),
+                  ),
+                ],
+              ),
+            ),
+            Switch(
+              value: _acceptAlong,
+              activeThumbColor: Nx.purple,
+              onChanged: (v) => setState(() => _acceptAlong = v),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 
   Future<void> _chooseDate() async {
@@ -294,6 +439,8 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
           .update({
             'women_only': _canOfferWomenOnly && _womenOnly,
             'wait_minutes': _wait,
+            'accept_along_route': _acceptAlong,
+            if (_routePoints.isNotEmpty) 'route_points': _routePoints,
           })
           .eq('id', ride['id']);
 
@@ -349,6 +496,8 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                         _routeCard(),
                         const SizedBox(height: 14),
                         _seatsAndFareCard(),
+                        const SizedBox(height: 14),
+                        _alongRouteCard(),
                         if (_canOfferWomenOnly) ...[
                           const SizedBox(height: 14),
                           _whoCanBookCard(),
@@ -672,9 +821,9 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _label('Available passenger seats'),
+                  _label('Passengers to Accept'),
                   Text(
-                    'Max $_capacity for this vehicle',
+                    'Choose for each ride · Max $_capacity for this vehicle',
                     style: const TextStyle(fontSize: 12, color: Nx.muted),
                   ),
                 ],
@@ -874,9 +1023,31 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Each share is rounded up to the next RM 1. Everyone on the ride pays the same, and a share never goes up after booking. '
+            'Each Pays = (Trip Fare + ${rules.perKmLabel} × (Passengers − 1)) ÷ Passengers, Rounded Up to RM 0.50, '
+            'and never more than riding alone. Passengers pay less and you earn more with every extra Passenger. '
+            'A share never goes up after booking and is locked when booking closes. '
             'NexRide takes a ${rules.commissionLabel} Commission from your Wallet when the trip ends.',
             style: const TextStyle(fontSize: 12, color: Nx.muted, height: 1.35),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF0FDF4),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.trending_flat_rounded, size: 16, color: Nx.green),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'No Surge Pricing · The fare never changes with time, rain or demand.',
+                    style: TextStyle(fontSize: 12, color: Nx.green, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ],

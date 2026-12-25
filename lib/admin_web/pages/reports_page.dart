@@ -11,6 +11,9 @@ const _pageSize = 10;
 String _issue(Map<String, dynamic> r) {
   final details = r['details']?.toString().toLowerCase() ?? '';
   if (details.startsWith('sos alert')) return 'SOS alert';
+  if (details.startsWith('not this car')) return 'Not This Car';
+  if (details.startsWith('driver no-show')) return 'Driver No-show';
+  if (details.startsWith('asked for extra money')) return 'Asked for Extra Money';
   switch (r['category']) {
     case 'safety':
       return 'Unsafe driving';

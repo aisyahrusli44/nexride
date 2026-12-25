@@ -5,6 +5,8 @@ import '../authentication/screens/account_status_screen.dart';
 import '../bookings/screens/ride_offer_screen.dart';
 import '../payments/screens/driver_wallet_screen.dart';
 import '../rides/screens/pickup_requests_screen.dart';
+import '../rides/screens/join_request_screen.dart';
+import '../rides/screens/find_ride_screen.dart';
 import '../chat/screens/chat_screen.dart';
 import '../intelligent_features/demand_alerts/demand_alert_screen.dart';
 import '../navigation/screens/activity_screen.dart';
@@ -63,6 +65,11 @@ void openPushTarget(Map<String, dynamic> data) {
               )
             : const PickUpRequestsScreen(),
       );
+    case 'join_request' when id.isNotEmpty:
+      push(JoinRequestScreen(requestId: id));
+    case 'find_ride':
+      // Declined / cancelled for free: show other rides.
+      push(const FindRideScreen());
     case 'ride_offer' when id.isNotEmpty:
       push(RideOfferScreen(offerId: id));
     case 'wallet':

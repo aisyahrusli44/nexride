@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/along_route_rides.dart';
 
 import '../../../core/widgets/women_only_icon.dart';
 import '../../../core/theme/nexride_ui.dart';
@@ -19,7 +20,13 @@ class RideResultsScreen extends StatefulWidget {
     required this.destinationName,
     this.canFilterWomen = false,
     this.womenOnlyFirst = false,
+    this.pickupId,
+    this.destinationId,
   });
+
+  /// For "Rides Passing Your Way" (Join Requests along the route).
+  final String? pickupId;
+  final String? destinationId;
 
   final List<Map<String, dynamic>> rides;
   final DateTime wantedTime;
@@ -277,6 +284,12 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
                             hhmm: _hhmm,
                             onTap: () => _open(best[i]),
                           ),
+                  if (widget.pickupId != null && widget.destinationId != null)
+                    AlongRouteRides(
+                      pickupId: widget.pickupId!,
+                      destinationId: widget.destinationId!,
+                      wantedTime: widget.wantedTime,
+                    ),
                   if (others.isNotEmpty) ...[
                     Padding(
                       padding: const EdgeInsets.fromLTRB(2, 8, 2, 10),

@@ -45,10 +45,65 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
   double _shareOf(Map<String, dynamic> p) => bookingShare(p, _ride);
   double get _fare => _people.isEmpty ? bookingShare(null, _ride) : _shareOf(_people.first);
 
+  /// "RM 3.00 each", or "RM 2.00 – RM 3.00" when a Passenger rode part of the route.
+  String _eachLabel() {
+    final shares = [
+      for (final p in _people)
+        if (p['booking_status']?.toString() != 'no_show') _shareOf(p),
+    ];
+    if (shares.isEmpty) return '${rm(_fare)} each';
+    shares.sort();
+    return shares.first == shares.last
+        ? '${rm(shares.first)} each'
+        : '${rm(shares.first)} – ${rm(shares.last)}';
+  }
+
   @override
   void initState() {
     super.initState();
     _load();
+    _loadGps();
+  }
+
+  /// GPS Verified box (hidden unless app_settings.trip_checks_enabled).
+  Map<String, dynamic>? _gps;
+
+  Future<void> _loadGps() async {
+    try {
+      final r = await Supabase.instance.client.rpc('ride_gps_check', params: {'p_ride': widget.rideId});
+      if (r is Map && r['enabled'] == true && mounted) {
+        setState(() => _gps = Map<String, dynamic>.from(r));
+      }
+    } catch (e) {
+      debugPrint('ride_gps_check: $e');
+    }
+  }
+
+  Widget _gpsBox() {
+    final g = _gps!;
+    final ok = g['ok'] == true;
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: ok ? Nx.greenSoft : Nx.redSoft,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Icon(ok ? Icons.gps_fixed_rounded : Icons.gps_off_rounded, color: ok ? Nx.green : Nx.red, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              ok
+                  ? 'GPS Verified · ${g['gps_km']} of ${g['route_km']} KM driven (${g['pct']}%). Trip counts for Eco Points.'
+                  : 'GPS Not Verified · ${g['gps_km']} of ${g['route_km']} KM driven (${g['pct']}%). This trip gives 0 Eco Points.',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: ok ? Nx.green : Nx.red),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _load() async {
@@ -247,7 +302,7 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
             if (km > 0) TripRow('Distance', '${km.toStringAsFixed(1)} KM'),
             if (km > 0) TripRow('Trip Fare', rm(Fare.of(km, n < 1 ? 1 : n, _rules).tripFare)),
             TripRow('Passengers', '$n'),
-            TripRow('Your Fare (Rounded Up)', '${rm(_fare)} each'),
+            TripRow('Each Passenger Pays', _eachLabel()),
             TripRow('Total', rm(collect)),
             TripRow('Commission (${_rules.commissionLabel})', '− ${rm(commission)}', color: Nx.red),
             TripRow('You Earn', rm(collect - commission), bold: true, color: Nx.teal),
@@ -288,6 +343,7 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
           ),
         ),
       ],
+      if (_gps != null) _gpsBox(),
       const SizedBox(height: 12),
       Container(
         padding: const EdgeInsets.all(14),

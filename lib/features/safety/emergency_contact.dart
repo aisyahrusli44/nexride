@@ -626,6 +626,9 @@ class SosSession extends ChangeNotifier {
   Map<String, dynamic> contact = const {};
   bool starting = false;
   bool adminOk = false;
+
+  /// What was sent automatically (Item 54): time, Driver, car, plate, Ride.
+  Map<String, dynamic> summary = const {};
   bool smsSent = false;
   bool smsAppOpened = false;
   String? error;
@@ -700,6 +703,7 @@ class SosSession extends ChangeNotifier {
       link = m['link']?.toString();
       message = m['message']?.toString();
       contact = Map<String, dynamic>.from((m['contact'] as Map?) ?? const {});
+      summary = Map<String, dynamic>.from((m['summary'] as Map?) ?? const {});
       adminOk = true;
     } catch (e) {
       debugPrint('start_sos failed: $e');
@@ -876,8 +880,18 @@ class _SosSheetState extends State<_SosSheet> {
           'No Emergency Contact saved, so no SMS was sent. Add one in Profile.$admin$live');
     }
     if (_s.smsSent) {
+      final m = _s.summary;
+      if (m.isEmpty) {
+        return _box(Nx.greenSoft, Nx.green, const Icon(Icons.check_circle_rounded, color: Nx.green, size: 20),
+            'Alert sent to $who by SMS.$admin$live');
+      }
+      final ride = m['ride_code'] == null
+          ? ''
+          : ', Driver ${m['driver'] ?? '-'}, ${m['car'] ?? '-'} · ${m['plate'] ?? '-'}, Ride ${m['ride_code']} (${m['route'] ?? '-'})';
       return _box(Nx.greenSoft, Nx.green, const Icon(Icons.check_circle_rounded, color: Nx.green, size: 20),
-          'Alert sent to $who by SMS.$admin$live');
+          'Alert sent to $who by SMS and to NexRide Admin. Sent automatically: your Location when SOS was pressed '
+          '(${m['pressed_at'] ?? '-'}), Live Location link, Last Known Location$ride. '
+          'Phone numbers are sent to NexRide Admin only. Live Location keeps sharing until you are safe.');
     }
     if (_s.smsAppOpened) {
       return _box(Nx.amberSoft, Nx.amber, const Icon(Icons.sms_outlined, color: Nx.amber, size: 20),

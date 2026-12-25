@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'matric_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -31,7 +32,7 @@ Future<bool> needsGender() async {
 }
 
 /// What the signed-in user must do before Home.
-enum ProfileStep { blocked, terms, profile, home }
+enum ProfileStep { blocked, terms, matric, profile, home }
 
 /// Terms first (never accepted, or a newer version in app_settings), then
 /// Complete Your Profile (gender + emergency contact), then Home.
@@ -90,7 +91,30 @@ Future<ProfileStep> nextProfileStep() async {
     }
   }
 
-  // 2. Gender + Emergency Contact.
+  // 2. Matric No. (Item 54): from the sign-up, else asked once (Google).
+  try {
+    final row = await db.from('profiles').select('matric_no').eq('id', user.id).maybeSingle();
+    final has = (row?['matric_no']?.toString().trim() ?? '').isNotEmpty;
+    if (!has) {
+      final meta = (user.userMetadata ?? {})['matric_no']?.toString() ?? '';
+      var saved = false;
+      if (meta.isNotEmpty) {
+        try {
+          await db.rpc('set_my_matric', params: {'p_matric': meta});
+          saved = true;
+        } catch (e) {
+          debugPrint('Matric from sign-up: $e');
+        }
+      }
+      if (!saved) return ProfileStep.matric;
+    }
+  } on PostgrestException catch (e) {
+    debugPrint('Matric step skipped: ${e.message}'); // SQL not run yet
+  } catch (e) {
+    debugPrint('Matric step: $e');
+  }
+
+  // 3. Gender + Emergency Contact.
   final gender = p['gender']?.toString().trim() ?? '';
   var hasContact =
       (p['emergency_contact_phone']?.toString().trim() ?? '').isNotEmpty;
@@ -108,6 +132,7 @@ Future<ProfileStep> nextProfileStep() async {
 Widget profileStepScreen(ProfileStep step) => switch (step) {
   ProfileStep.blocked => const AccountStatusScreen(),
   ProfileStep.terms => const TermsScreen(),
+  ProfileStep.matric => const MatricScreen(),
   ProfileStep.profile => const GenderRequiredScreen(),
   ProfileStep.home => const MainNavigationScreen(),
 };

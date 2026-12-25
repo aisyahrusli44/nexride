@@ -219,7 +219,7 @@ class _TripArrivedScreenState extends State<TripArrivedScreen> {
             TripRow('Driver', _driverName),
             if (km != null) TripRow('Trip Fare', rm(Fare.of(km, _passengers < 1 ? 1 : _passengers).tripFare)),
             TripRow('Passengers', '${_passengers < 1 ? 1 : _passengers}'),
-            TripRow('Your Fare (Rounded Up)', rm(_fare), bold: true, color: Nx.teal),
+            TripRow('Your Fare · ${_passengers < 1 ? 1 : _passengers} Passenger${_passengers > 1 ? 's' : ''}', rm(_fare), bold: true, color: Nx.teal),
           ],
         ),
       ),

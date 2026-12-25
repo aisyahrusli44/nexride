@@ -4,13 +4,14 @@ import 'package:nexride/core/utils/text_format.dart';
 import 'package:nexride/features/authentication/terms.dart';
 
 void main() {
-  test('6 Terms with the canvas titles', () {
+  test('7 Terms (v1.1) in the right order', () {
     expect(kTerms.map((t) => t.$1), [
       'Fixed Fare by NexRide',
-      'Shared Fare',
-      'Stops on the Way',
+      'Shared Fare (Win-Win)',
+      'Along the Route',
       'Payment & Commission',
       'Cancel & No-show',
+      'Gender Safety Rules',
       'Safety & Privacy',
     ]);
   });
@@ -50,16 +51,16 @@ void main() {
         ),
       ),
     );
-    expect(find.text('2 of 6 Ticked'), findsOneWidget);
+    expect(find.text('2 of 7 Ticked'), findsOneWidget);
     expect(
       find.text('Please tick all Terms & Conditions to create your account.'),
       findsOneWidget,
     );
-    await tester.tap(find.text('Stops on the Way'));
+    await tester.tap(find.text('Along the Route'));
     await tester.pump();
-    expect(find.text('3 of 6 Ticked'), findsOneWidget);
-    await tester.tap(find.text('Shared Fare'));
+    expect(find.text('3 of 7 Ticked'), findsOneWidget);
+    await tester.tap(find.text('Shared Fare (Win-Win)'));
     await tester.pump();
-    expect(find.text('2 of 6 Ticked'), findsOneWidget);
+    expect(find.text('2 of 7 Ticked'), findsOneWidget);
   });
 }

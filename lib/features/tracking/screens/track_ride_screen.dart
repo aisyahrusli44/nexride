@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/config/maps_config.dart';
@@ -14,6 +15,7 @@ import '../../../core/theme/nexride_ui.dart';
 import '../../chat/screens/chat_screen.dart';
 import '../../chat/services/chat_service.dart';
 import '../../drivers/screens/driver_profile_screen.dart';
+import '../../rides/screens/find_ride_screen.dart';
 import '../../safety/emergency_contact.dart';
 import '../../sustainability/widgets/eco_verified_badge.dart';
 import '../../trip/screens/booking_confirmed_screen.dart';
@@ -93,6 +95,157 @@ class _TrackRideScreenState extends State<TrackRideScreen>
   String get _first =>
       firstName(_info['driver_name']?.toString(), 'Your driver');
   TripStage get _stage => tripStageOf(_ride.isEmpty ? _info : _ride);
+
+  // ------------------------------------------------ Item 54: car + late Driver
+  String? _carCheck; // 'correct' | 'wrong' | null
+  bool _carBusy = false;
+  bool _lateBusy = false;
+
+  Future<void> _confirmCar(bool ok) async {
+    setState(() => _carBusy = true);
+    try {
+      await Supabase.instance.client
+          .rpc('confirm_car', params: {'p_booking': widget.bookingId, 'p_ok': ok});
+      if (!mounted) return;
+      setState(() => _carCheck = ok ? 'correct' : 'wrong');
+      if (ok) {
+        nxSuccess(context, 'Car Checked. $_first can now Start the Trip.');
+      } else {
+        nxError(context, "Don't get in. NexRide Admin was alerted and the Trip can't start. Press SOS if you feel unsafe.");
+      }
+    } catch (e) {
+      debugPrint('confirm_car: $e');
+      if (mounted) nxError(context, tripErrorText(e, fallback: 'Could not save. Please try again.'));
+    } finally {
+      if (mounted) setState(() => _carBusy = false);
+    }
+  }
+
+  /// Driver hasn't tapped Arrived 15 min after the Pickup Time.
+  bool get _driverLate {
+    if (_stage != TripStage.scheduled && _stage != TripStage.onTheWay) return false;
+    final dep = DateTime.tryParse((_ride['departure_time'] ?? _info['departure_time'])?.toString() ?? '')?.toLocal();
+    return dep != null && DateTime.now().isAfter(dep.add(const Duration(minutes: 15)));
+  }
+
+  Future<void> _lateAction(String action) async {
+    setState(() => _lateBusy = true);
+    try {
+      await Supabase.instance.client
+          .rpc('driver_late_action', params: {'p_booking': widget.bookingId, 'p_action': action});
+      if (!mounted) return;
+      nxSuccess(
+        context,
+        action == 'cancel'
+            ? 'Booking Cancelled for Free. We are showing you other rides.'
+            : 'Driver No-show Reported. No fare charged. NexRide Admin will review it.',
+      );
+      Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => const FindRideScreen()));
+    } catch (e) {
+      debugPrint('driver_late_action: $e');
+      if (mounted) nxError(context, tripErrorText(e, fallback: 'Something went wrong. Please try again.'));
+    } finally {
+      if (mounted) setState(() => _lateBusy = false);
+    }
+  }
+
+  Widget? _item54Box() {
+    if (_stage == TripStage.arrived && _carCheck != 'correct') {
+      final wrong = _carCheck == 'wrong';
+      final color = (_info['vehicle_color'] ?? '').toString();
+      final model = (_info['vehicle_model'] ?? '').toString();
+      final plate = (_info['plate'] ?? '').toString();
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: wrong ? Nx.redSoft : const Color(0xFFFEF6E0),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: wrong ? Nx.red : const Color(0xFFFDE7B0)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              wrong
+                  ? "Don't get in. NexRide Admin was alerted and the Trip can't start. Press SOS if you feel unsafe."
+                  : 'Check the Car before you get in. Is it a ${'$color $model'.trim()} with plate $plate?',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: wrong ? Nx.red : const Color(0xFFA16207),
+                height: 1.35,
+              ),
+            ),
+            if (!wrong) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _carBusy ? null : () => _confirmCar(false),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Nx.red,
+                        side: const BorderSide(color: Nx.red),
+                      ),
+                      child: const Text('Not This Car'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: _carBusy ? null : () => _confirmCar(true),
+                      style: ElevatedButton.styleFrom(backgroundColor: Nx.green, foregroundColor: Colors.white),
+                      child: const Text('Correct Car'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+    if (_driverLate) {
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Nx.redSoft,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Nx.red),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Driver is more than 15 min late.',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Nx.red),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _lateBusy ? null : () => _lateAction('cancel'),
+                    style: OutlinedButton.styleFrom(foregroundColor: Nx.ink, side: const BorderSide(color: Nx.border)),
+                    child: const Text('Cancel for Free'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: _lateBusy ? null : () => _lateAction('report'),
+                    style: ElevatedButton.styleFrom(backgroundColor: Nx.red, foregroundColor: Colors.white),
+                    child: const Text('Report Driver No-show', textAlign: TextAlign.center),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+    return null;
+  }
   String get _pickupName => chatPlace(_info['pickup']?.toString());
   String get _destName => chatPlace(_info['destination']?.toString());
   bool get _toPickup => _stage != TripStage.started;
@@ -188,7 +341,10 @@ class _TrackRideScreenState extends State<TrackRideScreen>
     try {
       final b = await _trip.myBooking(widget.bookingId);
       if (b != null && mounted) {
-        setState(() => _paymentStatus = b['payment_status']?.toString());
+        setState(() {
+          _paymentStatus = b['payment_status']?.toString();
+          _carCheck = b['car_check']?.toString();
+        });
       }
     } catch (_) {}
     final driverId = _ride['driver_id']?.toString();
@@ -472,17 +628,6 @@ class _TrackRideScreenState extends State<TrackRideScreen>
 
   // ------------------------------------------------------------ actions
 
-  Future<void> _call() async {
-    final phone = _info['driver_phone']?.toString().trim() ?? '';
-    if (phone.isEmpty) {
-      _toast('$_first has not added a phone number. Use Chat instead.');
-      return;
-    }
-    if (!await launchUrl(Uri(scheme: 'tel', path: phone))) {
-      _toast('Could not open the phone app.');
-    }
-  }
-
   String _shareText() {
     final dep = DateTime.tryParse(_info['departure_time']?.toString() ?? '');
     final car = [_info['vehicle_color'], _info['vehicle_model']]
@@ -714,6 +859,10 @@ class _TrackRideScreenState extends State<TrackRideScreen>
                       children: [
                         _statusCard(),
                         const SizedBox(height: 12),
+                        if (_item54Box() case final box?) ...[
+                          box,
+                          const SizedBox(height: 12),
+                        ],
                         _driverCard(),
                         const SizedBox(height: 12),
                         _summaryCard(),
@@ -956,7 +1105,7 @@ class _TrackRideScreenState extends State<TrackRideScreen>
               title: 'Location Paused',
               text:
                   '${u == null ? 'No location from $_first yet.' : 'Last seen ${agoLabel(u)}.'} '
-                  'Trip status still updates. Use Chat or Call if you need $_first.',
+                  'Trip status still updates. Use Chat if you need $_first.',
               color: Nx.amber,
               background: Nx.amberSoft,
             ),
@@ -1095,16 +1244,6 @@ class _TrackRideScreenState extends State<TrackRideScreen>
                       ),
                     );
                   },
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TripAction(
-                  icon: Icons.call_outlined,
-                  label: 'Call',
-                  color: Nx.teal,
-                  background: Nx.tealSoft,
-                  onTap: _call,
                 ),
               ),
               const SizedBox(width: 8),

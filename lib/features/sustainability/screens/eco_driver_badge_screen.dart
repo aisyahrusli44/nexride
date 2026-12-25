@@ -553,6 +553,9 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
                     'Example: 5 KM × 3 Passengers = 15 Points. Driving Alone = 0 Points.',
                     'Only Trips from the Last 30 Days count, so keep Sharing Rides to keep your Badge.',
                     'A Suspension holds your Badge one Level lower for 30 Days. A Ban removes it.',
+                    'An upheld Report (Warning or Suspension) takes away 25 Eco Points for 30 Days. Dismissed Reports don\'t count.',
+                    'Fair Points: the same Passenger gives you Eco Points for 1 trip a day.',
+                    'GPS Verified: a trip counts when your GPS covers at least 70% of the route KM.',
                   ])
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'join_request_screen.dart';
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -82,6 +83,44 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     super.dispose();
   }
 
+  /// Pending Join Requests from Passengers along my routes (Item 54).
+  List<Map<String, dynamic>> _joinRequests = const [];
+
+  Future<void> _loadJoinRequests() async {
+    try {
+      final rows = await _supabase.rpc('driver_join_requests');
+      if (mounted) {
+        setState(() => _joinRequests = List<Map<String, dynamic>>.from(rows as List));
+      }
+    } catch (e) {
+      debugPrint('driver_join_requests: $e');
+    }
+  }
+
+  Widget _joinRequestCard(Map<String, dynamic> q) => Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFEF6E0),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFFDE7B0)),
+        ),
+        child: ListTile(
+          leading: const Icon(Icons.person_add_alt_1_rounded, color: Color(0xFFA16207)),
+          title: Text(
+            'Join Request · ${q['passenger_name'] ?? 'Passenger'}',
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+          ),
+          subtitle: Text('${q['pickup_name'] ?? ''} → ${q['dropoff_name'] ?? ''} · Reply within 10 min'),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () async {
+            await Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => JoinRequestScreen(requestId: q['id'].toString())),
+            );
+            if (mounted) _loadMyRides();
+          },
+        ),
+      );
+
   Future<void> _loadMyRides() async {
     if (!mounted) return;
     setState(() {
@@ -92,6 +131,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     try {
       final userId = _supabase.auth.currentUser?.id;
       final rides = await RideService().getMyRides();
+      _loadJoinRequests();
 
       var verified = false;
       if (userId != null) {
@@ -568,6 +608,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
       children: [
         _DriverStatusCard(verified: _isVerified),
         const SizedBox(height: 10),
+        for (final q in _joinRequests) _joinRequestCard(q),
         _OfferCard(
           onTap: () async {
             await openOfferRide(context);

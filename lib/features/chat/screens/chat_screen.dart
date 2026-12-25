@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/push/push_service.dart';
 import '../../../core/theme/nexride_ui.dart';
@@ -55,6 +56,22 @@ class _ChatScreenState extends State<ChatScreen> {
     PushService.instance.openChatId = widget.bookingId;
     _loadContext();
     _markAll();
+    _loadClose();
+  }
+
+  /// Chat closes 24 hours after the trip (server rule).
+  DateTime? _closesAt;
+  bool get _closed => _closesAt != null && DateTime.now().isAfter(_closesAt!);
+
+  Future<void> _loadClose() async {
+    try {
+      final r = await Supabase.instance.client
+          .rpc('chat_closes_at', params: {'p_booking': widget.bookingId});
+      final t = r == null ? null : DateTime.tryParse(r.toString())?.toLocal();
+      if (mounted) setState(() => _closesAt = t);
+    } catch (e) {
+      debugPrint('chat_closes_at: $e');
+    }
   }
 
   Future<void> _markAll() async {
@@ -132,10 +149,14 @@ class _ChatScreenState extends State<ChatScreen> {
       await _service.sendMessage(bookingId: t.current, content: text);
     } catch (e) {
       if (quick == null && _input.text.isEmpty) _input.text = text;
+      final closed = e.toString().contains('Chat closed');
+      if (closed) _loadClose();
       if (mounted) {
         showAppSnack(
           context,
-          'Message not sent. Check your connection and try again.',
+          closed
+              ? 'Chat closed. Chats close 24 hours after the trip.'
+              : 'Message not sent. Check your connection and try again.',
           success: false,
         );
       }
@@ -363,6 +384,24 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
           if (_ctx.isNotEmpty) _rideCard(),
+          Container(
+            width: double.infinity,
+            color: const Color(0xFFF0FDF4),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: const Row(
+              children: [
+                Icon(Icons.shield_outlined, size: 16, color: Nx.green),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'For your safety, phone numbers and links are hidden in chat. '
+                    'Pay and talk only in NexRide. Chat closes 24 hours after the trip.',
+                    style: TextStyle(fontSize: 11.5, color: Nx.green, height: 1.35),
+                  ),
+                ),
+              ],
+            ),
+          ),
           // Messages
           Expanded(
             child: StreamBuilder<List<Map<String, dynamic>>>(
@@ -407,7 +446,19 @@ class _ChatScreenState extends State<ChatScreen> {
               },
             ),
           ),
-          _composer(),
+          if (_closed)
+            Container(
+              width: double.infinity,
+              color: Colors.white,
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+              child: const Text(
+                'Chat closed',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Nx.subtle),
+              ),
+            )
+          else
+            _composer(),
         ],
       ),
     );
@@ -514,6 +565,13 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ),
             ),
+            if (text.contains('[Phone Number Hidden]') || text.contains('[Link Hidden]')) ...[
+              const SizedBox(height: 3),
+              const Text(
+                'Hidden by NexRide for safety',
+                style: TextStyle(fontSize: 10.5, color: Color(0xFFDC2626), fontWeight: FontWeight.w600),
+              ),
+            ],
             const SizedBox(height: 3),
             Text(meta, style: const TextStyle(fontSize: 11, color: Nx.muted)),
           ],

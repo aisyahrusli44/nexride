@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../features/admin/services/admin_service.dart';
@@ -289,6 +290,23 @@ class _ReviewPanelState extends State<_ReviewPanel> {
   void initState() {
     super.initState();
     _loadDocs();
+    _loadRoadTax();
+  }
+
+  /// Road Tax Expiry (Item 54) is read straight from the row.
+  dynamic _roadTax;
+
+  Future<void> _loadRoadTax() async {
+    try {
+      final r = await Supabase.instance.client
+          .from('driver_verifications')
+          .select('road_tax_expiry')
+          .eq('id', v['id'].toString())
+          .maybeSingle();
+      if (mounted) setState(() => _roadTax = r?['road_tax_expiry']);
+    } catch (e) {
+      debugPrint('road_tax_expiry: $e');
+    }
   }
 
   Future<void> _loadDocs() async {
@@ -312,6 +330,27 @@ class _ReviewPanelState extends State<_ReviewPanel> {
     final t = DateTime.tryParse(v['licence_expiry']?.toString() ?? '');
     if (t == null) return '-';
     return '${wDayMonth(t)} ${t.year}';
+  }
+
+  /// Yellow if within 30 days, red if expired, grey if not given.
+  Widget _expiryChip(String label, dynamic raw) {
+    final t = DateTime.tryParse(raw?.toString() ?? '');
+    final days = t?.difference(DateTime.now()).inDays;
+    final (bg, fg, note) = t == null
+        ? (const Color(0xFFF4F4F5), W.muted, 'Not given')
+        : days! < 0
+        ? (const Color(0xFFFEE2E2), const Color(0xFFDC2626), 'Expired')
+        : days <= 30
+        ? (const Color(0xFFFEF3C7), const Color(0xFFB45309), 'In $days Days')
+        : (const Color(0xFFDCFCE7), const Color(0xFF15803D), 'Valid');
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
+      child: Text(
+        '$label · ${t == null ? '-' : '${wDayMonth(t)} ${t.year}'} · $note',
+        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: fg),
+      ),
+    );
   }
 
   bool get _expired {
@@ -522,6 +561,23 @@ class _ReviewPanelState extends State<_ReviewPanel> {
               for (final d in docs)
                 SizedBox(width: 170, child: _docTile(d.$1, d.$2, d.$3)),
             ],
+          ),
+          const SizedBox(height: 16),
+          const WCaption('Expiry Dates'),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              _expiryChip('Licence Expiry', v['licence_expiry']),
+              _expiryChip('Road Tax Expiry', v['road_tax_expiry'] ?? _roadTax),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Drivers get a reminder 30 days before each date. On the expiry date the Driver is '
+            'Paused (Document Expired) and can\'t offer rides until new documents are uploaded and approved.',
+            style: W.small.copyWith(color: W.muted),
           ),
           const SizedBox(height: 16),
           const WCaption('Licence & Vehicle'),

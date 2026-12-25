@@ -478,6 +478,14 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         color: Nx.green,
         background: Nx.greenSoft,
       );
+    } else if (status == 'accepted' && isUpcoming && booking['gender_wait'] == true) {
+      // Gender Safety Rule: 1st Female Passenger on a Male Driver's ride.
+      pill = const NxPill(
+        'Waiting for 2nd Female Passenger',
+        color: Nx.pink,
+        background: Nx.pinkSoft,
+      );
+      reason = 'Confirmed when 1 more Female Passenger books. If not, it cancels for free.';
     } else if (status == 'accepted' && isUpcoming) {
       pill = const NxPill(
         'Confirmed',

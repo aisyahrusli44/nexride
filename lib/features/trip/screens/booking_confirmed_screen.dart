@@ -1,7 +1,6 @@
 import '../../../core/utils/fare.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_snackbar.dart';
@@ -13,7 +12,6 @@ import '../../payments/screens/pay_driver_screen.dart';
 import '../../payments/services/payment_service.dart';
 import '../../sustainability/widgets/eco_verified_badge.dart';
 import '../../tracking/screens/track_ride_screen.dart';
-import '../../tracking/services/tracking_service.dart';
 import '../trip_service.dart';
 import '../trip_widgets.dart';
 import 'trip_arrived_screen.dart';
@@ -39,7 +37,6 @@ class _BookingConfirmedScreenState extends State<BookingConfirmedScreen> {
   Map<String, dynamic> _booking = {};
   Map<String, dynamic> _ride = {};
   Map<String, dynamic>? _driver; // get_driver_public_profile
-  Map<String, dynamic> _track = {}; // track_info (phone)
   Map<String, dynamic> _methods = {};
   List<Map<String, dynamic>> _people = [];
 
@@ -84,8 +81,6 @@ class _BookingConfirmedScreenState extends State<BookingConfirmedScreen> {
           PaymentService().getDriverMethods(driverId).then((v) => _methods = v).catchError((_) => <String, dynamic>{}),
         if (_accepted)
           _trip.passengers(_rideId).then((v) => _people = v).catchError((_) => <Map<String, dynamic>>[]),
-        if (_accepted)
-          TrackingService().trackInfo(widget.bookingId).then((v) => _track = v).catchError((_) => <String, dynamic>{}),
       ]);
       if (mounted) setState(() => _loading = false);
     } catch (e) {
@@ -100,17 +95,6 @@ class _BookingConfirmedScreenState extends State<BookingConfirmedScreen> {
   }
 
   // ------------------------------------------------------------ actions
-
-  Future<void> _call() async {
-    final phone = _track['driver_phone']?.toString().trim() ?? '';
-    if (phone.isEmpty) {
-      nxError(context, '$_first has not added a phone number. Use Chat instead.');
-      return;
-    }
-    if (!await launchUrl(Uri(scheme: 'tel', path: phone)) && mounted) {
-      nxError(context, 'Could not open the phone app.');
-    }
-  }
 
   void _chat() => Navigator.of(context).push(
     MaterialPageRoute(
@@ -256,7 +240,15 @@ class _BookingConfirmedScreenState extends State<BookingConfirmedScreen> {
             if (km != null) TripRow('Distance', '${km.toStringAsFixed(1)} KM'),
             if (km != null) TripRow('Trip Fare', rm(Fare.of(km, n).tripFare)),
             TripRow('Passengers', '$n'),
-            TripRow('Your Fare (Rounded Up)', rm(_fare), bold: true, color: Nx.teal),
+            TripRow(
+              km != null && _booking['own_km'] == null
+                  ? 'Your Fare (${Fare.of(km, n).formulaText})'
+                  : 'Your Fare · $n Passenger${n == 1 ? '' : 's'}',
+              rm(_fare),
+              bold: true,
+              color: Nx.teal,
+            ),
+            const TripRow('Surge Pricing', 'None · Fixed Fare'),
             const TripRow('When to Pay', 'During the trip (Start → End)'),
             const TripRow('Pay By', 'When the trip ends'),
             TripRow('Pay To', _driverName),
@@ -447,16 +439,6 @@ class _BookingConfirmedScreenState extends State<BookingConfirmedScreen> {
                   color: Nx.pink,
                   background: Nx.pinkSoft,
                   onTap: _accepted ? _chat : null,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TripAction(
-                  icon: Icons.call_outlined,
-                  label: 'Call',
-                  color: Nx.teal,
-                  background: Nx.tealSoft,
-                  onTap: _accepted ? _call : null,
                 ),
               ),
             ],

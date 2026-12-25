@@ -301,7 +301,7 @@ class _RideOfferScreenState extends State<RideOfferScreen> {
             _kv('Pay By', 'When the trip ends'),
             const SizedBox(height: 4),
             const Text(
-              'Fixed by NexRide. Your fare can only go down if more Passengers join.',
+              'Fixed by NexRide. No Surge Pricing. Your fare can only go down if more Passengers join.',
               style: TextStyle(fontSize: 12, color: Nx.muted, height: 1.4),
             ),
           ],

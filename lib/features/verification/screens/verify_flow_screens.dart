@@ -511,6 +511,10 @@ class _VerifyVehicleScreenState extends State<VerifyVehicleScreen> {
       error = 'Choose who owns this car.';
     } else if (d.vehicleDoc == null) {
       error = "Upload the car's grant (geran).";
+    } else if (d.roadTaxExpiry == null) {
+      error = 'Choose your Road Tax Expiry date.';
+    } else if (!d.roadTaxExpiry!.isAfter(DateTime.now())) {
+      error = 'Your Road Tax has expired. Renew it first.';
     }
     if (error != null) {
       showAppSnack(context, error, success: false);
@@ -779,6 +783,42 @@ class _VerifyVehicleScreenState extends State<VerifyVehicleScreen> {
             doc: d.vehicleDoc,
             allowPdf: true,
             onPicked: (doc) => setState(() => d.vehicleDoc = doc),
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            'Road Tax Expiry',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF3F3F46)),
+          ),
+          const SizedBox(height: 6),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final now = DateTime.now();
+              final picked = await showDatePicker(
+                context: context,
+                initialDate: d.roadTaxExpiry ?? DateTime(now.year + 1, now.month, now.day),
+                firstDate: now,
+                lastDate: DateTime(now.year + 3),
+                helpText: 'Road Tax Expiry',
+              );
+              if (picked != null) setState(() => d.roadTaxExpiry = picked);
+            },
+            icon: const Icon(Icons.calendar_today_outlined, size: 18),
+            label: Text(
+              d.roadTaxExpiry == null
+                  ? 'Choose Date'
+                  : '${d.roadTaxExpiry!.day}/${d.roadTaxExpiry!.month}/${d.roadTaxExpiry!.year}',
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Nx.ink,
+              side: const BorderSide(color: Nx.border, width: 1.5),
+              minimumSize: const Size.fromHeight(50),
+              alignment: Alignment.centerLeft,
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'We remind you 30 days before it expires. Driving pauses on the expiry date until you upload new documents.',
+            style: TextStyle(fontSize: 12, color: Nx.muted),
           ),
         ],
       ),

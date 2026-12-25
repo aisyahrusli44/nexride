@@ -306,7 +306,153 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
     super.initState();
     if (_u != null && _blocked) _action = 'lift';
     _load();
+    _loadRides();
   }
+
+  /// Ride History (Item 54): rides as Driver and as Passenger.
+  List<Map<String, dynamic>>? _rides;
+
+  Future<void> _loadRides() async {
+    try {
+      final r = await _db.rpc('admin_user_rides', params: {'p_user': widget.id});
+      if (mounted) setState(() => _rides = List<Map<String, dynamic>>.from(r as List));
+    } catch (e) {
+      debugPrint('admin_user_rides: $e');
+      if (mounted) setState(() => _rides = const []);
+    }
+  }
+
+  Widget _rideStatusChip(String? st) {
+    final (label, fg, bg) = switch (st) {
+      'completed' => ('Completed', const Color(0xFF15803D), const Color(0xFFDCFCE7)),
+      'cancelled' => ('Cancelled', const Color(0xFFDC2626), const Color(0xFFFEE2E2)),
+      'no_show' => ('No-show', const Color(0xFFDC2626), const Color(0xFFFEE2E2)),
+      'driver_no_show' => ('Driver No-show', const Color(0xFFDC2626), const Color(0xFFFEE2E2)),
+      'expired' => ('Expired', W.muted, const Color(0xFFF4F4F5)),
+      'accepted' || 'available' || 'full' || 'scheduled' => ('Upcoming', const Color(0xFF1D4ED8), const Color(0xFFDBEAFE)),
+      'pending' => ('Pending', const Color(0xFFB45309), const Color(0xFFFEF3C7)),
+      'on_the_way' || 'arrived' || 'started' => ('Live', const Color(0xFF6A2C91), const Color(0xFFEFE8F4)),
+      _ => (st == null || st.isEmpty ? '-' : st[0].toUpperCase() + st.substring(1).replaceAll('_', ' '), W.muted, const Color(0xFFF4F4F5)),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
+      child: Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: fg)),
+    );
+  }
+
+  Future<void> _openRide(Map<String, dynamic> ride) async {
+    List<Map<String, dynamic>>? people;
+    String? err;
+    try {
+      final r = await _db.rpc('admin_ride_people', params: {'p_ride': ride['ride_id'].toString()});
+      people = List<Map<String, dynamic>>.from(r as List);
+    } catch (e) {
+      debugPrint('admin_ride_people: $e');
+      err = "Couldn't load this ride.";
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('Ride ${ride['ride_code']} · ${ride['route']}'),
+        content: SizedBox(
+          width: 560,
+          child: err != null
+              ? Text(err, style: const TextStyle(color: Color(0xFFDC2626)))
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final p in people!)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('${p['name'] ?? '-'} · ${p['role']}', style: W.body.copyWith(fontWeight: FontWeight.w700)),
+                                  Text('${p['pickup'] ?? '-'} → ${p['dropoff'] ?? '-'}', style: W.small.copyWith(color: W.muted)),
+                                ],
+                              ),
+                            ),
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                p['role'] == 'Driver'
+                                    ? ''
+                                    : 'RM ${((p['fare'] as num?) ?? 0).toStringAsFixed(2)} · ${_payLabel(p['payment_status']?.toString())}',
+                                style: W.small,
+                              ),
+                            ),
+                            _rideStatusChip(p['booking_status']?.toString()),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Close'))],
+      ),
+    );
+  }
+
+  String _payLabel(String? s) => switch (s) {
+        'paid' || 'confirmed' || 'driver_confirmed' => 'Paid',
+        'rider_marked_paid' => 'Marked Paid',
+        'overdue' => 'Overdue',
+        'disputed' => 'Not Received',
+        null || '' => 'Not Paid',
+        _ => s[0].toUpperCase() + s.substring(1).replaceAll('_', ' '),
+      };
+
+  Widget _rideHistoryCard() => WCard(
+        title: 'Ride History',
+        subtitle: 'Click a ride to see everyone in it',
+        child: _rides == null
+            ? const WLoading()
+            : _rides!.isEmpty
+            ? Text('No rides yet.', style: W.small.copyWith(color: W.muted))
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final r in _rides!)
+                    InkWell(
+                      onTap: () => _openRide(r),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 90,
+                              child: Text('${r['ride_code']}',
+                                  style: W.body.copyWith(color: W.plum, fontWeight: FontWeight.w700)),
+                            ),
+                            SizedBox(width: 110, child: Text(_date(r['departure_time']), style: W.small)),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('${r['route']}', style: W.body, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                  Text('${r['role_label']}', style: W.small.copyWith(color: W.muted)),
+                                ],
+                              ),
+                            ),
+                            SizedBox(
+                              width: 80,
+                              child: Text('RM ${((r['fare'] as num?) ?? 0).toStringAsFixed(2)}', style: W.small),
+                            ),
+                            _rideStatusChip(r['status']?.toString()),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+      );
 
   @override
   void dispose() {
@@ -521,6 +667,7 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
             ],
           ),
         ),
+        _rideHistoryCard(),
         WCard(
           title: 'Account History',
           subtitle: 'Warnings, suspensions, bans and lifts',

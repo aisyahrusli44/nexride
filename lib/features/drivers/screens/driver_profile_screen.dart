@@ -456,8 +456,8 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
         // 6. Footer
         const SizedBox(height: 16),
         const Text(
-          'Reviews are anonymous. The phone number is only shared after '
-          'the driver accepts your booking.',
+          'Reviews are anonymous. Phone numbers are private: talk and pay '
+          'only in NexRide Chat.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 11.5, color: Nx.muted, height: 1.5),
         ),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/config/maps_config.dart';
@@ -66,8 +67,11 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
     _sharer.lastPosition.addListener(_onMove);
     _load();
     // No-show countdown (5 min after Arrived).
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && _stage == TripStage.arrived) setState(() {});
+    _clock = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (mounted && _stage == TripStage.arrived) {
+        setState(() {});
+        if (t.tick % 5 == 0) _loadCarChecks();
+      }
     });
   }
 
@@ -103,6 +107,7 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
       _rideSub = _trip.watchRide(widget.rideId).listen((row) {
         if (row == null || !mounted) return;
         setState(() => _ride = {..._ride, ...row});
+        if (_stage == TripStage.arrived) _loadCarChecks();
         if (_stage == TripStage.completed) _goCompleted();
       }, onError: (e) => debugPrint('Ride live: $e'));
       if (_stage == TripStage.completed) {
@@ -507,13 +512,20 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
     final (title, sub) = switch (_stage) {
       TripStage.arrived => (
         'Waiting at Pickup',
-        '${_here.length} of ${_people.length} passengers here · $_pickupName',
+        _carWrong
+            ? 'A Passenger said this is not the right car. The trip can\'t start. NexRide Admin was alerted.'
+            : 'Start when everyone is in the car and has tapped Correct Car. '
+                  '${_carChecks.values.where((v) => v == 'correct').length} of ${_carChecks.length} checked.\n'
+                  'Mark No-show opens 5 min after the Pickup Time ($_pickupTimeLabel), even if you arrived early.',
       ),
       TripStage.started => (
         _eta == null ? 'Heading to $_destName' : 'Destination in ${_eta!.minutes} min',
         metres == null ? 'Drop-off at $_destName' : '${distanceLabel(metres)} to $_destName',
       ),
-      TripStage.scheduled => ('Ready to Go', 'Tap Start Trip when you leave.'),
+      TripStage.scheduled => (
+        'Ready to Go',
+        'You can leave early (from 60 min before Pickup). Passengers get a push when you start driving.',
+      ),
       _ => (
         _eta == null ? 'Heading to Pickup' : 'Pickup in ${_eta!.minutes} min',
         metres == null ? 'Pickup at $_pickupName' : '${distanceLabel(metres)} to $_pickupName',
@@ -608,13 +620,48 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
     );
   }
 
-  /// Time left before "Mark No-show" (5 min after Arrived), or zero.
+  /// Time left before "Mark No-show": after Arrived AND 5 min after the
+  /// Pickup Time, even if the Driver arrived early.
   Duration get _noShowWait {
     final at = DateTime.tryParse(_ride['arrived_at']?.toString() ?? '')?.toLocal();
     if (at == null) return const Duration(minutes: 5);
-    final left = at.add(const Duration(minutes: 5)).difference(DateTime.now());
+    final dep = DateTime.tryParse(_ride['departure_time']?.toString() ?? '')?.toLocal();
+    final from = dep != null && dep.isAfter(at) ? dep : at;
+    final left = from.add(const Duration(minutes: 5)).difference(DateTime.now());
     return left.isNegative ? Duration.zero : left;
   }
+
+  String get _pickupTimeLabel {
+    final dep = DateTime.tryParse(_ride['departure_time']?.toString() ?? '')?.toLocal();
+    if (dep == null) return 'the Pickup Time';
+    final h = dep.hour % 12 == 0 ? 12 : dep.hour % 12;
+    return '$h:${dep.minute.toString().padLeft(2, '0')} ${dep.hour < 12 ? 'AM' : 'PM'}';
+  }
+
+  /// Check the Car: booking id → 'correct' / 'wrong' (null = not yet).
+  Map<String, String?> _carChecks = {};
+
+  Future<void> _loadCarChecks() async {
+    try {
+      final rows = await Supabase.instance.client
+          .from('bookings')
+          .select('id, car_check')
+          .eq('ride_id', widget.rideId)
+          .eq('status', 'accepted');
+      if (!mounted) return;
+      setState(() => _carChecks = {
+            for (final r in List<Map<String, dynamic>>.from(rows))
+              r['id'].toString(): r['car_check']?.toString(),
+          });
+    } catch (e) {
+      debugPrint('Car checks: $e');
+    }
+  }
+
+  /// Every Passenger who is not a No-show tapped Correct Car.
+  bool get _allCarsChecked =>
+      _carChecks.isNotEmpty && _carChecks.values.every((v) => v == 'correct');
+  bool get _carWrong => _carChecks.values.any((v) => v == 'wrong');
 
   Future<void> _markNoShow(Map<String, dynamic> p) async {
     final id = p['booking_id'].toString();
@@ -775,7 +822,11 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
     return NxBottomBar(
       child: ElevatedButton.icon(
         style: nxPrimaryButton(),
-        onPressed: _busy || _stage.isOver ? null : _next,
+        onPressed: _busy ||
+                _stage.isOver ||
+                (_stage == TripStage.arrived && (!_allCarsChecked || _carWrong))
+            ? null
+            : _next,
         icon: _busy
             ? const SizedBox(
                 width: 18,
