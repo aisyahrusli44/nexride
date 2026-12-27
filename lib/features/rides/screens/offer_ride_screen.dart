@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/services/route_distance_service.dart';
+import '../../../core/services/route_service.dart';
 import '../../../core/utils/fare.dart';
 import '../../../core/utils/route_geo.dart';
 import '../../../core/widgets/women_only_icon.dart';
@@ -39,6 +41,10 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
   final _vehicleService = VehicleService();
   final _rideService = RideService();
   final _distanceService = RouteDistanceService();
+  final _routeService = RouteService();
+
+  /// Last "How many Seats to Offer?" choice (this phone).
+  static const _seatsPrefKey = 'offer_seats_last';
   final _notesController = TextEditingController();
 
   bool _loading = true;
@@ -70,6 +76,9 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
   bool _alongLoading = false;
   bool _acceptAlong = true;
   List<List<double>> _routePoints = const [];
+
+  /// Places from Google along the route (null = use NexRide Locations).
+  List<RoutePlace>? _googlePlaces;
 
   @override
   void initState() {
@@ -135,6 +144,8 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
       final me = _supabase.auth.currentUser?.id;
       final vehicles = await _vehicleService.getMyVehicles();
       final rules = await FareRules.load();
+      final prefs = await SharedPreferences.getInstance();
+      final lastSeats = prefs.getInt(_seatsPrefKey);
       Map<String, dynamic>? profile;
       Map<String, dynamic>? pay;
       if (me != null) {
@@ -158,7 +169,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
         _vehicleId = vehicles.isNotEmpty
             ? vehicles.first['id'].toString()
             : null;
-        _seats = _seats.clamp(1, _capacity);
+        _seats = (lastSeats ?? _maxSeats).clamp(1, _maxSeats);
         _isFemale = profile?['gender'] == 'female';
         _isVerifiedDriver = profile?['is_verified_driver'] == true;
         _womenOnly = _canOfferWomenOnly && profile?['offer_women_only'] == true;
@@ -182,6 +193,14 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
     final v = _vehicles.where((v) => v['id'].toString() == _vehicleId).toList();
     if (v.isEmpty) return 4;
     return ((v.first['seat_capacity'] as num?)?.toInt() ?? 4).clamp(1, 8);
+  }
+
+  /// Seats this ride can offer: the vehicle's Passenger seats, max 4.
+  int get _maxSeats => _capacity.clamp(1, 4);
+
+  void _setSeats(int n) {
+    setState(() => _seats = n.clamp(1, _maxSeats));
+    SharedPreferences.getInstance().then((p) => p.setInt(_seatsPrefKey, _seats));
   }
 
   /// Bumped on every new calculation so an older, slower answer is ignored.
@@ -220,7 +239,13 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
       _calculating = true;
       _distance = null; // never show the old route's km for the new places
     });
-    final d = await _distanceService.between(_pickup!, _destination!);
+    final a = LatLngPoint.of(_pickup);
+    final b = LatLngPoint.of(_destination);
+    // Google route via the route-engine Edge Function; places without a pin
+    // fall back to the older estimate.
+    final d = a != null && b != null
+        ? await _routeService.compute(a, b)
+        : await _distanceService.between(_pickup!, _destination!);
     if (!mounted || seq != _calcSeq) return;
     setState(() {
       _distance = d;
@@ -236,10 +261,24 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
       setState(() {
         _along = const [];
         _routePoints = const [];
+        _googlePlaces = null;
       });
       return;
     }
-    setState(() => _alongLoading = true);
+    setState(() {
+      _alongLoading = true;
+      _googlePlaces = null;
+    });
+    final google = await _routeService.placesOnRoute(line);
+    if (!mounted || seq != _calcSeq) return;
+    if (google != null) {
+      setState(() {
+        _googlePlaces = google;
+        _routePoints = simplifyRoute(decodeRoute(line));
+        _alongLoading = false;
+      });
+      return;
+    }
     try {
       final route = decodeRoute(line);
       final rows = await _supabase
@@ -270,18 +309,30 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
     if (_distance == null || _calculating) return const SizedBox.shrink();
     final pickId = _pickup?['id']?.toString();
     final destId = _destination?['id']?.toString();
+    final google = _googlePlaces;
     return _card(
       children: [
-        _label('Places Along Your Route'),
+        Row(
+          children: [
+            Expanded(child: _label('Places Along Your Route')),
+            if (google != null) const NxPill('Google Maps', color: Nx.teal, background: Nx.tealSoft),
+          ],
+        ),
         const SizedBox(height: 4),
-        const Text(
-          'NexRide Locations within 500 m of your route, in route order.',
-          style: TextStyle(fontSize: 12, color: Nx.muted),
+        Text(
+          google != null
+              ? 'Places Google Maps found along your route, in route order.'
+              : 'NexRide Locations within 500 m of your route, in route order.',
+          style: const TextStyle(fontSize: 12, color: Nx.muted),
         ),
         const SizedBox(height: 10),
         if (_alongLoading)
           const LinearProgressIndicator(minHeight: 3, color: Nx.purple)
-        else if (_along.isEmpty)
+        else if (google != null) ...[
+          _stopRow(_pickup?['location_name']?.toString() ?? 'Pickup', 'Start', end: true),
+          for (final g in google) _stopRow(g.name, g.tag, sub: g.address),
+          _stopRow(_destination?['location_name']?.toString() ?? 'Destination', 'End', end: true),
+        ] else if (_along.isEmpty)
           const Text(
             'No other Locations found along this route.',
             style: TextStyle(fontSize: 12.5, color: Nx.subtle),
@@ -296,8 +347,8 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                   : id == destId
                   ? 'End'
                   : a.offM <= 60
-                  ? 'On route'
-                  : '${(a.offM / 1000).toStringAsFixed(1)} KM from route';
+                  ? 'On Route'
+                  : '${(a.offM / 1000).toStringAsFixed(1)} KM from Route';
               final end = id == pickId || id == destId;
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 5),
@@ -326,7 +377,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
-                        color: end || tag == 'On route' ? Nx.teal : Nx.subtle,
+                        color: end || tag == 'On Route' ? Nx.teal : Nx.subtle,
                       ),
                     ),
                   ],
@@ -365,6 +416,54 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
       ],
     );
   }
+
+  /// One row of Places Along Your Route (Google list).
+  Widget _stopRow(String name, String tag, {bool end = false, String? sub}) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Row(
+      children: [
+        Icon(
+          end ? Icons.radio_button_checked_rounded : Icons.circle_outlined,
+          size: 15,
+          color: end ? Nx.purple : Nx.subtle,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: end ? FontWeight.w700 : FontWeight.w600,
+                  color: Nx.ink,
+                ),
+              ),
+              if (sub != null && sub.isNotEmpty)
+                Text(
+                  sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.5, color: Nx.subtle),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          tag,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            color: end || tag == 'On Route' ? Nx.teal : Nx.subtle,
+          ),
+        ),
+      ],
+    ),
+  );
 
   Future<void> _chooseDate() async {
     final now = DateTime.now();
@@ -441,6 +540,10 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
             'wait_minutes': _wait,
             'accept_along_route': _acceptAlong,
             if (_routePoints.isNotEmpty) 'route_points': _routePoints,
+            'seats_offered': _seats,
+            if (_distance!.distanceM != null) 'route_distance_m': _distance!.distanceM,
+            if (_distance!.durationS != null) 'route_duration_s': _distance!.durationS,
+            if (_distance!.polyline != null) 'route_polyline': _distance!.polyline,
           })
           .eq('id', ride['id']);
 
@@ -552,7 +655,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                               ),
                             )
                           : Text(
-                              'Publish ride · $_seats seat${_seats == 1 ? '' : 's'}',
+                              'Publish Ride · $_seats Seat${_seats == 1 ? '' : 's'}',
                             ),
                     ),
                   ),
@@ -585,9 +688,9 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
       children: [
         Row(
           children: [
-            Expanded(child: _label('Choose your vehicle')),
+            Expanded(child: _label('Choose Your Vehicle')),
             const NxPill(
-              'Verified driver',
+              'Verified Driver',
               color: Nx.green,
               background: Nx.greenSoft,
             ),
@@ -612,7 +715,10 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
           final selected = v['id'].toString() == _vehicleId;
           return Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Material(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Material(
               color: selected ? const Color(0xFFF9F7FB) : Colors.white,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -625,7 +731,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                 borderRadius: BorderRadius.circular(12),
                 onTap: () => setState(() {
                   _vehicleId = v['id'].toString();
-                  _seats = _seats.clamp(1, _capacity);
+                  _seats = _seats.clamp(1, _maxSeats);
                 }),
                 child: Padding(
                   padding: const EdgeInsets.all(12),
@@ -655,7 +761,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                               ),
                             ),
                             Text(
-                              '${v['registration_number']} · ${v['seat_capacity']} passenger seats',
+                              '${v['registration_number']} · ${v['seat_capacity']} Passenger Seats',
                               style: const TextStyle(
                                 fontSize: 12.5,
                                 color: Nx.muted,
@@ -671,9 +777,85 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                 ),
               ),
             ),
+                if (selected) ...[
+                  const SizedBox(height: 8),
+                  _seatsRow(),
+                ],
+              ],
+            ),
           );
         }),
       ],
+    );
+  }
+
+  /// "How many Seats to Offer?" under the selected vehicle.
+  Widget _seatsRow() {
+    Widget btn(String t, {required bool plus, VoidCallback? onTap}) => Semantics(
+      button: true,
+      label: plus ? 'More Seats' : 'Fewer Seats',
+      child: Material(
+        color: plus ? (onTap == null ? const Color(0xFFC9B5CC) : const Color(0xFF6B2D6F)) : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: plus ? BorderSide.none : const BorderSide(color: Color(0xFFE4E4E7)),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Center(
+              child: Text(
+                t,
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: plus ? Colors.white : (onTap == null ? Nx.faint : Nx.ink),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF6F6F7),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'How many Seats to Offer?',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Nx.ink),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'For this ride only · Max $_maxSeats for this vehicle',
+                  style: const TextStyle(fontSize: 12, color: Color(0xFF71717A)),
+                ),
+              ],
+            ),
+          ),
+          btn('−', plus: false, onTap: _seats > 1 ? () => _setSeats(_seats - 1) : null),
+          SizedBox(
+            width: 40,
+            child: Text(
+              '$_seats',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Nx.ink),
+            ),
+          ),
+          btn('+', plus: true, onTap: _seats < _maxSeats ? () => _setSeats(_seats + 1) : null),
+        ],
+      ),
     );
   }
 
@@ -805,14 +987,14 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
     final rules = _rules;
     final trip = km == null ? null : Fare.of(km, 1, rules);
 
-    Widget cell(String t, {bool head = false, Color? color, TextAlign align = TextAlign.left}) => Padding(
+    Widget cell(String t, {bool head = false, Color? color, TextAlign align = TextAlign.left, bool bold = false}) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 8),
           child: Text(
             t,
             textAlign: align,
             style: TextStyle(
               fontSize: head ? 11.5 : 13,
-              fontWeight: head ? FontWeight.w700 : FontWeight.w600,
+              fontWeight: head ? FontWeight.w700 : (bold ? FontWeight.w800 : FontWeight.w500),
               color: color ?? (head ? Nx.subtle : Nx.ink),
             ),
           ),
@@ -820,35 +1002,6 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
 
     return _card(
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _label('Passengers to Accept'),
-                  Text(
-                    'Choose for each ride · Max $_capacity for this vehicle',
-                    style: const TextStyle(fontSize: 12, color: Nx.muted),
-                  ),
-                ],
-              ),
-            ),
-            NxStepper(
-              value: '$_seats',
-              minusLabel: 'Fewer seats',
-              plusLabel: 'More seats',
-              onMinus: _seats > 1 ? () => setState(() => _seats--) : null,
-              onPlus: _seats < _capacity
-                  ? () => setState(() => _seats++)
-                  : null,
-            ),
-          ],
-        ),
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 14),
-          child: Divider(height: 1, color: Nx.line),
-        ),
         Row(
           children: [
             Expanded(child: _label('Trip Fare (Set by NexRide)')),
@@ -1008,18 +1161,20 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                     cell('Passengers', head: true),
                     cell('Each Pays', head: true),
                     cell('You Collect', head: true),
-                    cell('You Earn', head: true, align: TextAlign.right),
+                    cell('After ${rules.commissionLabel}', head: true, align: TextAlign.right),
                   ],
                 ),
                 for (var n = 1; n <= _seats; n++)
                   () {
                     final f = Fare.of(km!, n, rules);
+                    final on = n == _seats; // the seats chosen for this ride
                     return TableRow(
+                      decoration: on ? const BoxDecoration(color: Color(0xFFF9F7FB)) : null,
                       children: [
-                        cell('$n'),
-                        cell(rm(f.eachPays), color: Nx.teal),
-                        cell(rm(f.driverCollects)),
-                        cell(rm(f.driverEarns), align: TextAlign.right),
+                        cell('$n', bold: on),
+                        cell(rm(f.eachPays), color: Nx.teal, bold: on),
+                        cell(rm(f.driverCollects), bold: on),
+                        cell(rm(f.driverEarns), align: TextAlign.right, bold: on),
                       ],
                     );
                   }(),

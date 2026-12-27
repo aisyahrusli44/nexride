@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/config/maps_config.dart';
 import '../../core/utils/place_search.dart';
@@ -49,7 +50,72 @@ class _PlacesPageState extends State<PlacesPage> {
   int _page = 0;
   Map<String, dynamic>? _editing;
 
-  String get _filter => _tab == 0 ? 'ALL' : _areas[_tab - 1].$1;
+  String get _filter => _tab == 0 || _tab > _areas.length ? 'ALL' : _areas[_tab - 1].$1;
+
+  // ------------------------------------------------ Suggested from Google
+  /// Tab index of "Suggested from Google" (after All + the areas).
+  static final _suggestTab = _areas.length + 1;
+  bool get _onSuggested => _tab == _suggestTab;
+  List<Map<String, dynamic>>? _suggested;
+  String? _suggestError;
+
+  /// The suggestion being added (marked 'added' when the form saves).
+  String? _addingSuggestion;
+
+  Future<void> _loadSuggested() async {
+    try {
+      final rows = await Supabase.instance.client
+          .from('suggested_places')
+          .select()
+          .eq('status', 'pending')
+          .order('times_seen', ascending: false)
+          .limit(200);
+      if (!mounted) return;
+      setState(() {
+        _suggested = List<Map<String, dynamic>>.from(rows);
+        _suggestError = null;
+      });
+    } catch (e) {
+      debugPrint('suggested_places: $e');
+      if (mounted) {
+        setState(() {
+          _suggested = const [];
+          _suggestError = "Couldn't load Suggested Places. Run the Item 56 SQL, then try again.";
+        });
+      }
+    }
+  }
+
+  Future<void> _setSuggested(Map<String, dynamic> s, String status) async {
+    try {
+      await Supabase.instance.client.rpc(
+        'admin_set_suggested_place',
+        params: {'p_id': s['id'].toString(), 'p_status': status},
+      );
+      if (!mounted) return;
+      setState(() => _suggested?.removeWhere((x) => x['id'] == s['id']));
+      if (status == 'ignored') wSuccess(context, '"${s['name']}" Ignored.');
+    } catch (e) {
+      if (mounted) wError(context, 'Could not update the suggestion. ${wErrorText(e)}');
+    }
+  }
+
+  /// "Add to Places": the Add Place form, filled with Google's name + pin.
+  void _addSuggested(Map<String, dynamic> s) {
+    setState(() {
+      _editing = null;
+      _addingSuggestion = s['id'].toString();
+    });
+    _formKey.currentState?.open(
+      null,
+      area: 'OTHER',
+      prefill: {
+        'location_name': s['name'],
+        'latitude': s['lat'],
+        'longitude': s['lng'],
+      },
+    );
+  }
 
   static const _tabTitle = 'NexRide admin · Locations';
 
@@ -70,6 +136,7 @@ class _PlacesPageState extends State<PlacesPage> {
       _refreshing = true;
     }
     _load();
+    _loadSuggested();
   }
 
   @override
@@ -95,7 +162,10 @@ class _PlacesPageState extends State<PlacesPage> {
   }
 
   void _edit(Map<String, dynamic>? place) {
-    setState(() => _editing = place);
+    setState(() {
+      _editing = place;
+      _addingSuggestion = null;
+    });
     _formKey.currentState?.open(
       place,
       area: place == null ? (_filter == 'ALL' ? 'KSAS' : _filter) : null,
@@ -136,6 +206,13 @@ class _PlacesPageState extends State<PlacesPage> {
 
   /// Show the saved place straight away, then reload the list.
   Future<void> _saved(Map<String, dynamic> row) async {
+    final suggestion = _addingSuggestion;
+    if (suggestion != null) {
+      _addingSuggestion = null;
+      final s = _suggested?.where((x) => x['id'].toString() == suggestion).firstOrNull;
+      if (s != null) await _setSuggested(s, 'added');
+      if (!mounted) return;
+    }
     wSuccess(
       context,
       'Changes Saved. The app shows the new Name, Code and Also Known As right away.',
@@ -194,7 +271,7 @@ class _PlacesPageState extends State<PlacesPage> {
           minSide: 340,
           main: WCard(
             padding: EdgeInsets.zero,
-            footer: _loading
+            footer: _loading || _onSuggested
                 ? null
                 : WPager(
                     total: shown.length,
@@ -208,16 +285,17 @@ class _PlacesPageState extends State<PlacesPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 WTabs(
-                  labels: ['All', for (final a in _areas) a.$2],
+                  labels: ['All', for (final a in _areas) a.$2, 'Suggested from Google'],
                   counts: _loading
                       ? null
-                      : [_count('ALL'), for (final a in _areas) _count(a.$1)],
+                      : [_count('ALL'), for (final a in _areas) _count(a.$1), _suggested?.length],
                   index: _tab,
                   onChanged: (i) => setState(() {
                     _tab = i;
                     _page = 0;
                   }),
                 ),
+                if (_onSuggested) ..._suggestedTable() else ...[
                 WTableSearch(
                   hint: 'Search by Place Name, Short Code or Also Known As',
                   controller: _search,
@@ -242,6 +320,7 @@ class _PlacesPageState extends State<PlacesPage> {
                     ],
                     rows: [for (final l in pageRows) _row(l)],
                   ),
+                ],
               ],
             ),
           ),
@@ -254,6 +333,62 @@ class _PlacesPageState extends State<PlacesPage> {
         ),
       ],
     );
+  }
+
+  List<Widget> _suggestedTable() {
+    final list = _suggested;
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+        child: Text(
+          'Places Google Maps found along Drivers\' routes. Add the useful ones to NexRide Locations.',
+          style: W.small,
+        ),
+      ),
+      if (_suggestError != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+          child: WResultBox(_suggestError!, success: false),
+        )
+      else if (list == null)
+        const WLoading()
+      else
+        WTable(
+          minWidth: 620,
+          emptyIcon: Icons.travel_explore_rounded,
+          empty: 'No suggested places yet.',
+          columns: const [
+            WColumn('Name', flex: 6),
+            WColumn('Address', flex: 8),
+            WColumn('Times Seen', flex: 3),
+            WColumn('Action', flex: 6, alignEnd: true),
+          ],
+          rows: [
+            for (final s in list)
+              WTableRow(
+                selected: _addingSuggestion == s['id'].toString(),
+                cells: [
+                  WCell(s['name']?.toString() ?? '-', color: W.ink),
+                  WCell(s['address']?.toString() ?? '-', color: W.muted),
+                  WCell('${s['times_seen'] ?? 1}'),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      WButton('Add to Places', height: 30, onPressed: () => _addSuggested(s)),
+                      const SizedBox(width: 6),
+                      WButton(
+                        'Ignore',
+                        kind: WButtonKind.secondary,
+                        height: 30,
+                        onPressed: () => _setSuggested(s, 'ignored'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+          ],
+        ),
+    ];
   }
 
   WTableRow _row(Map<String, dynamic> l) {
@@ -385,12 +520,14 @@ class _PlaceFormState extends State<_PlaceForm> {
   }
 
   /// Load a place into the form (null = empty Add form).
-  void open(Map<String, dynamic>? place, {String? area}) {
-    final lat = (place?['latitude'] as num?)?.toDouble();
-    final lng = (place?['longitude'] as num?)?.toDouble();
+  /// [prefill]: name + pin for a new place (e.g. from Google).
+  void open(Map<String, dynamic>? place, {String? area, Map<String, dynamic>? prefill}) {
+    final src = place ?? prefill;
+    final lat = (src?['latitude'] as num?)?.toDouble();
+    final lng = (src?['longitude'] as num?)?.toDouble();
     setState(() {
       _place = place;
-      _name.text = place?['location_name']?.toString() ?? '';
+      _name.text = src?['location_name']?.toString() ?? '';
       _code.text = place?['location_code']?.toString() ?? '';
       _aka.text = placeAliases(place?['aliases']).join(', ');
       _show = place?['is_active'] != false;

@@ -464,6 +464,25 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
       debugPrint('admin_ride_people: $e');
       err = "Couldn't load this ride.";
     }
+    // Item 56: Seats Offered + route KM.
+    String? seatsLine;
+    try {
+      final row = await _db
+          .from('rides')
+          .select('seats_offered, route_distance_m, distance_km')
+          .eq('id', ride['ride_id'].toString())
+          .maybeSingle();
+      if (row != null) {
+        final m = (row['route_distance_m'] as num?)?.toDouble();
+        final km = m != null ? m / 1000 : (row['distance_km'] as num?)?.toDouble();
+        seatsLine = [
+          if (row['seats_offered'] != null) 'Seats Offered: ${row['seats_offered']}',
+          if (km != null) '${km.toStringAsFixed(1)} KM',
+        ].join(' · ');
+      }
+    } catch (e) {
+      debugPrint('ride seats: $e');
+    }
     if (!mounted) return;
     await showDialog<void>(
       context: context,
@@ -477,6 +496,11 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (seatsLine != null && seatsLine.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(seatsLine, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: C.body)),
+                      ),
                     for (final p in people!)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6),

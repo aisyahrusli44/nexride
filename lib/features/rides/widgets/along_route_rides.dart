@@ -114,7 +114,7 @@ class _AlongRouteRidesState extends State<AlongRouteRides> {
         const Padding(
           padding: EdgeInsets.fromLTRB(2, 8, 2, 4),
           child: Text(
-            'Rides Passing Your Way',
+            'Rides Passing By',
             style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Nx.ink),
           ),
         ),
@@ -180,7 +180,7 @@ class _AlongRouteRidesState extends State<AlongRouteRides> {
                     ? 'Join Request Sent'
                     : _sending == id
                     ? 'Sending…'
-                    : 'Send Join Request',
+                    : 'Request to Join',
               ),
             ),
           ),

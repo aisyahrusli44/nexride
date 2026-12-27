@@ -644,7 +644,8 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     final c = _c(ride);
     final accepted = c['accepted']!;
     final free = (ride['available_seats'] as num?)?.toInt() ?? 0;
-    final total = accepted + free;
+    // Seats offered for this ride (Item 56); older rides: booked + free.
+    final total = (ride['seats_offered'] as num?)?.toInt() ?? accepted + free;
     final allPaid = c['paidConfirmed'] == accepted;
 
     return ActivityNowCard(
@@ -788,7 +789,8 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
 
     final accepted = c['accepted']!;
     final free = (ride['available_seats'] as num?)?.toInt() ?? 0;
-    final total = accepted + free;
+    // Seats offered for this ride (Item 56); older rides: booked + free.
+    final total = (ride['seats_offered'] as num?)?.toInt() ?? accepted + free;
 
     final autoEnd = _autoEnd(ride);
     NxPill pill;
@@ -1082,7 +1084,7 @@ class _SeatBar extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          '$booked of $total seats booked',
+          '$booked/$total Seats Booked',
           style: const TextStyle(
             fontSize: 12.5,
             fontWeight: FontWeight.w600,

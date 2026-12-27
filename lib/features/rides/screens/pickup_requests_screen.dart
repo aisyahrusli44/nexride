@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/services/route_distance_service.dart';
+import '../../../core/services/route_service.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/utils/fare.dart';
 import '../../../core/utils/route_geo.dart';
@@ -258,7 +259,11 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
       final from = _place(first['pickup_id']);
       final to = _place(_group!['destination_id']);
       if (from == null || to == null) return;
-      final d = await RouteDistanceService().between(from, to);
+      final a = LatLngPoint.of(from);
+      final b = LatLngPoint.of(to);
+      final d = a != null && b != null
+          ? await RouteService().compute(a, b)
+          : await RouteDistanceService().between(from, to);
       final line = d.polyline;
       if (line == null || line.isEmpty) {
         // No Google route (estimate only): the section stays hidden.
@@ -289,10 +294,33 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
         _extras = list;
         _pickedExtra.removeWhere((id) => !list.any((x) => x['id'].toString() == id));
       });
+      if (a != null && b != null && d.durationS != null) _googleExtraMinutes(a, b, d.durationS!, list, seq);
     } catch (e) {
       // Before the Item 54b SQL runs, or no network: keep the section hidden.
       debugPrint('Also On Your Way failed: $e');
       if (mounted && seq == _extraSeq) setState(() => _extras = []);
+    }
+  }
+
+  /// "+n min for you" from Google: the route with this Passenger's pickup
+  /// and drop-off added (Google picks the best order) minus the main route.
+  /// Keeps the server's estimate when Google can't be reached.
+  Future<void> _googleExtraMinutes(
+    LatLngPoint a,
+    LatLngPoint b,
+    int baseSeconds,
+    List<Map<String, dynamic>> list,
+    int seq,
+  ) async {
+    for (final r in list) {
+      final p = LatLngPoint.of(_place(r['pickup_id']));
+      final q = LatLngPoint.of(_place(r['dropoff_id']));
+      if (p == null || q == null) continue;
+      final with_ = await RouteService().compute(a, b, waypoints: [p, q], optimize: true);
+      if (!mounted || seq != _extraSeq) return;
+      if (!with_.fromGoogle || with_.durationS == null) continue;
+      final extra = ((with_.durationS! - baseSeconds) / 60).ceil().clamp(0, 999);
+      setState(() => r['extra_min'] = extra);
     }
   }
 

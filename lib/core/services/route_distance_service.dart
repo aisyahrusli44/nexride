@@ -9,7 +9,17 @@ class RouteDistance {
     String? source,
     bool fromGoogle = false, // older code still passes this
     this.polyline,
+    this.distanceM,
+    this.durationS,
+    this.waypointOrder,
   }) : source = source ?? (fromGoogle ? 'google' : 'estimate');
+
+  /// Exact Google numbers (route-engine), saved with a ride.
+  final int? distanceM;
+  final int? durationS;
+
+  /// Google's best order for the stops (indexes into the stops sent).
+  final List<int>? waypointOrder;
 
   final double km;
   final int minutes;
@@ -25,7 +35,7 @@ class RouteDistance {
 
   String get sourceLabel => switch (source) {
     'google' => 'Distance from Google Maps',
-    _ => 'Estimated distance',
+    _ => 'Estimated Distance',
   };
 }
 

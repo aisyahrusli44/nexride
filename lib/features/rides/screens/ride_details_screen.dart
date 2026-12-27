@@ -162,7 +162,7 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
     }
     final seats = (_ride['available_seats'] as num?)?.toInt() ?? 0;
     if (seats <= 0) {
-      _showMessage('There are no seats left on this ride.', error: true);
+      _showMessage('This Ride Is Full', error: true);
       return;
     }
 
@@ -273,6 +273,7 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
     final seats = (_ride['available_seats'] as num?)?.toInt() ?? 0;
     final vehicle = _ride['vehicle'] is Map ? _ride['vehicle'] as Map : null;
     final capacity = (vehicle?['seat_capacity'] as num?)?.toInt();
+    final offered = (_ride['seats_offered'] as num?)?.toInt(); // Item 56
     final distance = (_ride['distance_km'] as num?)?.toDouble();
     final wait = (_ride['wait_minutes'] as num?)?.toInt() ?? 0;
     final notes = _ride['notes']?.toString().trim() ?? '';
@@ -433,10 +434,12 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
                           icon: NxIcons.seat,
                           color: Nx.green,
                           background: Nx.greenSoft,
-                          value: capacity != null
+                          value: offered != null
+                              ? '${(offered - seats).clamp(0, offered)}/$offered'
+                              : capacity != null
                               ? '$seats of $capacity'
                               : '$seats',
-                          label: 'Seats Left',
+                          label: offered != null ? 'Seats Booked' : 'Seats Left',
                         ),
                       ),
                       const SizedBox(width: 10),
