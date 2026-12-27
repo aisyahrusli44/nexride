@@ -16,17 +16,18 @@ const List<(String, String, String)> kTerms = [
   (
     'Shared Fare (Win-Win)',
     'More Passengers = cheaper for you, RM 1 more for the Driver.',
-    'Each Pays = (Trip Fare + RM 1 × extra Passengers) ÷ Passengers, rounded '
-        'UP to the next RM 0.50. Example RM 6 trip: alone RM 6.00, 2 Passengers '
-        'RM 3.50 each. Never more than the fare shown when I book. Locked when '
-        'booking closes.',
+    'Each Pays = (Trip Fare + RM 1 × extra Passengers) ÷ Passengers. Example '
+        'RM 6 trip: alone RM 6.00, 2 Passengers RM 3.50 each, 3 Passengers '
+        'RM 2.67 each. Never more than the fare shown when I book. Recalculated '
+        'when a Passenger joins or cancels, locked when the trip starts.',
   ),
   (
     'Along the Route',
     "Join or get off on the Driver's route. Pay by your own KM.",
-    "I can join or get off at a place along the Driver's route. I pay by my "
-        'own KM with the same sharing formula. The Driver decides to Accept or '
-        'Decline.',
+    "I can join or get off at a place along the Driver's route. The route is "
+        'split where each Passenger gets on or off, and I share the cost of each '
+        'part only with the Passengers in the car for that part. The Driver '
+        'decides to Accept or Decline.',
   ),
   (
     'Payment & Commission',

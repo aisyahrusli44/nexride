@@ -1,26 +1,23 @@
-// Matric No. rules (Item 54 · Part 9): one account per Matric No., and it
-// must match the UPSI email (d20231077777@siswa.upsi.edu.my → D20231077777).
+// Matric No. (item 59): every student signs up with a UPSI siswa email, and
+// the Matric No. is simply the part before "@", uppercased
+// (d20231077777@siswa.upsi.edu.my → D20231077777). No format check.
+// Corrections are made by NexRide Admin in Supabase.
 
 String normaliseMatric(String? v) =>
     (v ?? '').replaceAll(RegExp(r'\s+'), '').toUpperCase();
 
-/// The Matric No. inside a UPSI student email, or '' if there is none.
+/// True for a UPSI student email (…@siswa.upsi.edu.my, any case).
+bool isSiswaEmail(String? email) =>
+    (email ?? '').trim().toLowerCase().endsWith('@siswa.upsi.edu.my');
+
+/// The Matric No. from a UPSI siswa email (part before "@", uppercased),
+/// or '' for any other email.
 String matricFromUpsiEmail(String? email) {
-  final e = (email ?? '').trim().toLowerCase();
-  if (!e.contains('@')) return '';
-  return e.split('@').first.toUpperCase();
+  final e = (email ?? '').trim();
+  if (!isSiswaEmail(e)) return '';
+  return normaliseMatric(e.substring(0, e.indexOf('@')));
 }
 
-/// Form validator: required, and it must match the email (if one is typed).
-String? validateMatric(String? v, String email) {
-  final m = normaliseMatric(v);
-  if (m.isEmpty) return 'Enter your Matric No.';
-  if (!RegExp(r'^[A-Z][0-9]{6,12}$').hasMatch(m)) {
-    return 'Enter a valid Matric No., e.g. D20231077777.';
-  }
-  final fromEmail = matricFromUpsiEmail(email);
-  if (fromEmail.isNotEmpty && fromEmail != m) {
-    return 'Matric No. must match your UPSI email.';
-  }
-  return null;
-}
+/// UPSI staff email (@upsi.edu.my, not @siswa…): no Matric No. needed.
+bool isUpsiStaffEmail(String? email) =>
+    (email ?? '').trim().toLowerCase().endsWith('@upsi.edu.my');

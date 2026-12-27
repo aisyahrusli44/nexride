@@ -23,11 +23,22 @@ class RideResultsScreen extends StatefulWidget {
     this.womenOnlyFirst = false,
     this.pickupId,
     this.destinationId,
+    this.alongRides,
+    this.pickup,
+    this.destination,
   });
 
   /// For "Rides Passing Your Way" (Join Requests along the route).
   final String? pickupId;
   final String? destinationId;
+
+  /// Rides passing the pickup and destination along their route, found by
+  /// the Find Ride search (null = the widget searches by itself).
+  final List<Map<String, dynamic>>? alongRides;
+
+  /// The searched places, to prefill "Post A Request".
+  final Map<String, dynamic>? pickup;
+  final Map<String, dynamic>? destination;
 
   final List<Map<String, dynamic>> rides;
   final DateTime wantedTime;
@@ -89,6 +100,30 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
 
   bool _isFemaleDriver(Map<String, dynamic> r) =>
       r['driver_gender'] == 'female';
+
+  /// "Rides Passing By": passes my Pickup within 2 hours of my time.
+  /// Closest to my time first, then the smallest distance from the route.
+  List<Map<String, dynamic>> get _passing {
+    final w = widget.wantedTime;
+    int gap(Map<String, dynamic> r) {
+      final t = DateTime.tryParse(r['join_at']?.toString() ?? '')?.toLocal() ??
+          DateTime.tryParse(r['departure_time']?.toString() ?? '')?.toLocal();
+      return t == null ? 9999 : t.difference(w).inMinutes.abs();
+    }
+
+    int off(Map<String, dynamic> r) =>
+        ((r['pickup_off_m'] as num?) ?? 0).round() +
+        ((r['dropoff_off_m'] as num?) ?? 0).round();
+
+    final list = [
+      for (final r in widget.alongRides ?? const <Map<String, dynamic>>[])
+        if (gap(r) <= 120 && (!_womenDrivers || _isFemaleDriver(r))) r,
+    ]..sort((a, b) {
+        final g = gap(a).compareTo(gap(b));
+        return g != 0 ? g : off(a).compareTo(off(b));
+      });
+    return list;
+  }
 
   List<Map<String, dynamic>> get _visible {
     var list = widget.rides
@@ -234,12 +269,6 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
         for (var i = 0; i < best.length; i++)
           card(best[i], top: i == 0 && _sort == _Sort.match),
       ],
-      if (widget.pickupId != null && widget.destinationId != null)
-        AlongRouteRides(
-          pickupId: widget.pickupId!,
-          destinationId: widget.destinationId!,
-          wantedTime: widget.wantedTime,
-        ),
       if (other.isNotEmpty) ...[
         _sectionTitle(
           'Other Rides',
@@ -250,6 +279,20 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
       ],
       for (final r in closed) _ClosedCard(ride: r, hhmm: _hhmm),
     ];
+  }
+
+  /// "Post A Request", prefilled with this search's pickup, destination and
+  /// date/time. Counts in the Drivers' Smart Demand Alert once submitted.
+  void _postRequest() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PostRideRequestScreen(
+          pickup: widget.pickup,
+          destination: widget.destination,
+          wanted: widget.wantedTime,
+        ),
+      ),
+    );
   }
 
   Future<void> _open(Map<String, dynamic> ride) async {
@@ -266,7 +309,11 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
     // Rides near the wanted time, and the rest of that day's rides on this route.
     final best = rides.where((r) => r['in_window'] != false).toList();
     final others = rides.where((r) => r['in_window'] == false).toList();
-    final openCount = best.where((r) => r['booking_closed'] != true).length;
+    final passing = _passing;
+    // Nothing bookable at all (no open ride that day, none passing by).
+    final noRides = passing.isEmpty && rides.every((r) => r['booking_closed'] == true);
+    final openCount =
+        best.where((r) => r['booking_closed'] != true).length + passing.length;
     final from = widget.wantedTime.subtract(const Duration(minutes: 30));
     final to = widget.wantedTime.add(const Duration(minutes: 30));
 
@@ -389,7 +436,8 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
                     ],
                   ),
                   const SizedBox(height: 14),
-                  if (best.isEmpty && _femalePax == null)
+                  if (noRides) _NoRides(onPostRequest: _postRequest),
+                  if (!noRides && best.isEmpty && _femalePax == null)
                     Container(
                       margin: const EdgeInsets.only(bottom: 12),
                       padding: const EdgeInsets.all(16),
@@ -406,7 +454,9 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
                         ),
                       ),
                     ),
-                  if (_femalePax != null)
+                  if (noRides)
+                    const SizedBox.shrink()
+                  else if (_femalePax != null)
                     ..._genderSections(rides)
                   else ...[
                     for (var i = 0; i < best.length; i++)
@@ -418,12 +468,6 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
                               hhmm: _hhmm,
                               onTap: () => _open(best[i]),
                             ),
-                    if (widget.pickupId != null && widget.destinationId != null)
-                      AlongRouteRides(
-                        pickupId: widget.pickupId!,
-                        destinationId: widget.destinationId!,
-                        wantedTime: widget.wantedTime,
-                      ),
                     if (others.isNotEmpty) ...[
                       Padding(
                         padding: const EdgeInsets.fromLTRB(2, 8, 2, 10),
@@ -447,13 +491,20 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
                               ),
                     ],
                   ],
-                  const SizedBox(height: 4),
-                  _NotRightTime(
-                    onRequest: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const PostRideRequestScreen(),
-                      ),
+                  if (passing.isNotEmpty &&
+                      widget.pickupId != null &&
+                      widget.destinationId != null)
+                    AlongRouteRides(
+                      rides: passing,
+                      pickupId: widget.pickupId!,
+                      destinationId: widget.destinationId!,
+                      pickupName: widget.pickupName,
+                      destinationName: widget.destinationName,
                     ),
+                  const SizedBox(height: 4),
+                  if (!noRides)
+                    _NotRightTime(
+                    onRequest: _postRequest,
                   ),
                 ],
               ),
@@ -558,7 +609,8 @@ class _RideCard extends StatelessWidget {
     final wait = (ride['wait_minutes'] as num?)?.toInt() ?? 0;
     final seats = (ride['available_seats'] as num?)?.toInt() ?? 0;
     final vehicle = ride['vehicle'] is Map ? ride['vehicle'] as Map : null;
-    final capacity = (vehicle?['seat_capacity'] as num?)?.toInt();
+    // Seats offered for this ride (Edit Seats), not the car's seats.
+    final capacity = (ride['seats_offered'] as num?)?.toInt();
     final count = (ride['driver_rating_count'] as num?)?.toInt() ?? 0;
     final avg = (ride['driver_avg'] as num?)?.toDouble();
     final female = ride['driver_gender'] == 'female';
@@ -916,6 +968,53 @@ class _ClosedCard extends StatelessWidget {
   }
 }
 
+/// "No Rides Available" + "Post A Request" (prefilled with the search).
+class _NoRides extends StatelessWidget {
+  const _NoRides({required this.onPostRequest});
+
+  final VoidCallback onPostRequest;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: Nx.cardBox(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'No Rides Available',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Nx.ink),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Post a request so Drivers know you need a ride. It counts in their Smart Demand Alert.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12.5, color: Nx.subtle, height: 1.4),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 46,
+            child: ElevatedButton(
+              onPressed: onPostRequest,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Nx.purple,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+              child: const Text('Post A Request'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _NotRightTime extends StatelessWidget {
   const _NotRightTime({required this.onRequest});
 
@@ -976,7 +1075,7 @@ class _NotRightTime extends StatelessWidget {
                     ),
                   ),
                   child: const Text(
-                    'Post a Request',
+                    'Post A Request',
                     style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),

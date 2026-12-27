@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/utils/text_format.dart';
 import '../../../core/widgets/nx_icons.dart';
-import '../../rides/widgets/location_picker.dart';
 import '../services/verification_service.dart';
 import '../widgets/verification_widgets.dart';
 import 'verify_status_screen.dart';
@@ -592,44 +591,6 @@ class _VerifyVehicleScreenState extends State<VerifyVehicleScreen> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 14),
-                          Row(
-                            children: [
-                              const Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Passenger seats',
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: Color(0xFF3F3F46),
-                                      ),
-                                    ),
-                                    Text(
-                                      'Not counting the driver',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: Nx.muted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              NxStepper(
-                                value: '${d.seats}',
-                                minusLabel: 'Fewer seats',
-                                plusLabel: 'More seats',
-                                onMinus: d.seats > 1
-                                    ? () => setState(() => d.seats--)
-                                    : null,
-                                onPlus: d.seats < 6
-                                    ? () => setState(() => d.seats++)
-                                    : null,
-                              ),
-                            ],
-                          ),
                         ],
                       ),
                     ),
@@ -944,7 +905,6 @@ class _VerifyReviewScreenState extends State<VerifyReviewScreen> {
                     rows: [
                       ('Plate number', d.plate),
                       ('Vehicle', '${d.model} · ${d.colour}'),
-                      ('Passenger seats', '${d.seats}'),
                       ('Owner', d.ownerLabel),
                       (
                         'Geran / MyJPJ',

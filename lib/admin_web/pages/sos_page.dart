@@ -204,6 +204,7 @@ class _SosPageState extends State<SosPage> {
     final sent = wParse(a['created_at']);
     final contact = [
       _s(a['contact_name']),
+      _s(a['contact_relationship']),
       _s(a['contact_phone']),
     ].where((x) => x.isNotEmpty).join(' · ');
     final details = <(String, String)>[

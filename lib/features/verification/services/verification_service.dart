@@ -65,7 +65,7 @@ class VerificationDraft {
   String plate = '';
   String model = '';
   String colour = '';
-  int seats = 4;
+  int seats = 6; // seats are chosen per ride now; kept for the vehicles row
   PickedDoc? carPhoto; // optional
 
   // Who owns the car + the car's grant (no permission letter needed)

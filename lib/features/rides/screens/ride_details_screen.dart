@@ -271,8 +271,6 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
     final t = _departure;
     final fare = (_ride['fare'] as num?)?.toDouble();
     final seats = (_ride['available_seats'] as num?)?.toInt() ?? 0;
-    final vehicle = _ride['vehicle'] is Map ? _ride['vehicle'] as Map : null;
-    final capacity = (vehicle?['seat_capacity'] as num?)?.toInt();
     final offered = (_ride['seats_offered'] as num?)?.toInt(); // Item 56
     final distance = (_ride['distance_km'] as num?)?.toDouble();
     final wait = (_ride['wait_minutes'] as num?)?.toInt() ?? 0;
@@ -436,8 +434,6 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
                           background: Nx.greenSoft,
                           value: offered != null
                               ? '${(offered - seats).clamp(0, offered)}/$offered'
-                              : capacity != null
-                              ? '$seats of $capacity'
                               : '$seats',
                           label: offered != null ? 'Seats Booked' : 'Seats Left',
                         ),

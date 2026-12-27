@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../help/faq_rules.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
 import '../../rides/screens/pickup_requests_screen.dart';
@@ -738,7 +739,14 @@ class _DemandAlertScreenState extends State<DemandAlertScreen> {
               _legend(_lowFg, 'Low'),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
+          const RulesInfo(
+            'Low 1–2 · Moderate 3–5 · High 6+ Requests Today',
+            topic: RuleTopic.demand,
+            color: Nx.subtle,
+            fontSize: 12,
+          ),
+          const SizedBox(height: 4),
           Text(
             busy.isEmpty
                 ? 'Open ride requests per time slot, all routes combined. No busy slot so far.'

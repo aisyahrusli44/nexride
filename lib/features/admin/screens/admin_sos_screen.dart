@@ -238,6 +238,7 @@ class _AdminSosScreenState extends State<AdminSosScreen> {
     final car = sosCar(a);
     final contact = [
       _s(a['contact_name']),
+      _s(a['contact_relationship']),
       _s(a['contact_phone']),
     ].where((x) => x.isNotEmpty).join(' · ');
     final sent = DateTime.tryParse(_s(a['created_at']))?.toLocal();

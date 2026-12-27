@@ -1,5 +1,6 @@
 import '../../payments/screens/driver_wallet_screen.dart';
 import 'package:flutter/material.dart';
+import '../../help/faq_rules.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/push/push_service.dart';
@@ -668,6 +669,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ? 'Add who we alert when you press SOS'
                             : _contact!.summary,
                         () => _push(const EmergencyContactScreen()),
+                      ),
+                      _row(
+                        NxIcons.question,
+                        Nx.purple,
+                        Nx.purpleSoft,
+                        'FAQ & Rules',
+                        'Driver Rules · Passenger Rules',
+                        () => _push(const FaqRulesScreen()),
                       ),
                       _row(
                         NxIcons.question,

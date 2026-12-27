@@ -90,7 +90,9 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     try {
       final rows = await _supabase.rpc('driver_join_requests');
       if (mounted) {
-        setState(() => _joinRequests = List<Map<String, dynamic>>.from(rows as List));
+        setState(
+          () => _joinRequests = List<Map<String, dynamic>>.from(rows as List),
+        );
       }
     } catch (e) {
       debugPrint('driver_join_requests: $e');
@@ -98,28 +100,35 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
   }
 
   Widget _joinRequestCard(Map<String, dynamic> q) => Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFEF6E0),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFFDE7B0)),
-        ),
-        child: ListTile(
-          leading: const Icon(Icons.person_add_alt_1_rounded, color: Color(0xFFA16207)),
-          title: Text(
-            'Join Request · ${q['passenger_name'] ?? 'Passenger'}',
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+    margin: const EdgeInsets.only(bottom: 10),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFEF6E0),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: const Color(0xFFFDE7B0)),
+    ),
+    child: ListTile(
+      leading: const Icon(
+        Icons.person_add_alt_1_rounded,
+        color: Color(0xFFA16207),
+      ),
+      title: Text(
+        'Join Request · ${q['passenger_name'] ?? 'Passenger'}',
+        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+      ),
+      subtitle: Text(
+        '${q['pickup_name'] ?? ''} → ${q['dropoff_name'] ?? ''} · Reply within 10 min',
+      ),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () async {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => JoinRequestScreen(requestId: q['id'].toString()),
           ),
-          subtitle: Text('${q['pickup_name'] ?? ''} → ${q['dropoff_name'] ?? ''} · Reply within 10 min'),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () async {
-            await Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => JoinRequestScreen(requestId: q['id'].toString())),
-            );
-            if (mounted) _loadMyRides();
-          },
-        ),
-      );
+        );
+        if (mounted) _loadMyRides();
+      },
+    ),
+  );
 
   Future<void> _loadMyRides() async {
     if (!mounted) return;
@@ -308,7 +317,10 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
       await _openLiveTrip(ride);
     } catch (e) {
       _showMessage(
-        tripErrorText(e, fallback: 'Could not start the trip. Please try again.'),
+        tripErrorText(
+          e,
+          fallback: 'Could not start the trip. Please try again.',
+        ),
         error: true,
       );
     } finally {
@@ -319,9 +331,9 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
   Future<void> _openLiveTrip(Map<String, dynamic> ride) async {
     final id = ride['id']?.toString();
     if (id == null) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => DriverLiveTripScreen(rideId: id)),
-    );
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => DriverLiveTripScreen(rideId: id)));
     if (mounted) await _loadMyRides();
   }
 
@@ -420,26 +432,56 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
         params: {'p_ride': id, 'p_reason': reason},
       );
       await _loadMyRides();
-      if (mounted) nxSuccess(context, 'Ride cancelled. Your passengers have been told.');
+      if (mounted) {
+        nxSuccess(context, 'Ride cancelled. Your passengers have been told.');
+      }
     } on PostgrestException catch (e) {
       // Server says a reason is needed (late cancel): ask and try again.
-      if (e.hint == 'nexride_user' && e.message.contains('needs a reason') && reason == null) {
+      if (e.hint == 'nexride_user' &&
+          e.message.contains('needs a reason') &&
+          reason == null) {
         if (mounted) setState(() => _processing.remove(id));
         final r = await _askCancelReason();
         if (r == null || !mounted) return;
         setState(() => _processing.add(id));
         try {
-          await _supabase.rpc('driver_cancel_ride', params: {'p_ride': id, 'p_reason': r});
+          await _supabase.rpc(
+            'driver_cancel_ride',
+            params: {'p_ride': id, 'p_reason': r},
+          );
           await _loadMyRides();
-          if (mounted) nxSuccess(context, 'Ride cancelled. Your passengers have been told.');
+          if (mounted) {
+            nxSuccess(
+              context,
+              'Ride cancelled. Your passengers have been told.',
+            );
+          }
         } catch (e2) {
-          _showMessage(tripErrorText(e2, fallback: 'Could not cancel the ride. Please try again.'), error: true);
+          _showMessage(
+            tripErrorText(
+              e2,
+              fallback: 'Could not cancel the ride. Please try again.',
+            ),
+            error: true,
+          );
         }
       } else {
-        _showMessage(tripErrorText(e, fallback: 'Could not cancel the ride. Please try again.'), error: true);
+        _showMessage(
+          tripErrorText(
+            e,
+            fallback: 'Could not cancel the ride. Please try again.',
+          ),
+          error: true,
+        );
       }
     } catch (e) {
-      _showMessage(tripErrorText(e, fallback: 'Could not cancel the ride. Please try again.'), error: true);
+      _showMessage(
+        tripErrorText(
+          e,
+          fallback: 'Could not cancel the ride. Please try again.',
+        ),
+        error: true,
+      );
     } finally {
       if (mounted) setState(() => _processing.remove(id));
     }
@@ -510,9 +552,9 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
   Future<void> _openRateRiders(Map<String, dynamic> ride) async {
     final id = ride['id']?.toString();
     if (id == null) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => TripCompletedScreen(rideId: id)),
-    );
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => TripCompletedScreen(rideId: id)));
     if (mounted) await _loadMyRides();
   }
 
@@ -903,14 +945,16 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
           ActivityBanner(
             icon: Icons.groups_2_outlined,
             svg: NxIcons.personPlus,
-            text: 'Fill ${total - accepted} Free Seat${total - accepted == 1 ? '' : 's'} from Pick Up Requests',
+            text:
+                'Fill ${total - accepted} Free Seat${total - accepted == 1 ? '' : 's'} from Pick Up Requests',
             color: Nx.teal,
             background: Nx.tealSoft,
             trailing: const Icon(Icons.chevron_right, size: 18, color: Nx.teal),
             onTap: () async {
               await Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => PickUpRequestsScreen(rideId: ride['id']?.toString()),
+                  builder: (_) =>
+                      PickUpRequestsScreen(rideId: ride['id']?.toString()),
                 ),
               );
               if (mounted) await _loadMyRides();
@@ -982,7 +1026,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
           const SizedBox(height: 8),
           Row(
             children: [
-              if (status == 'available') ...[
+              if (status == 'available' || status == 'full') ...[
                 Expanded(
                   child: ActivityButton(
                     label: 'Edit',
@@ -1014,8 +1058,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
             icon: isNow ? Icons.play_arrow_rounded : Icons.check_rounded,
             primary: true,
             busy: busy,
-            onPressed: () =>
-                isNow ? _openLiveTrip(ride) : _completeRide(ride),
+            onPressed: () => isNow ? _openLiveTrip(ride) : _completeRide(ride),
           ),
           if (isNow)
             ValueListenableBuilder<String?>(

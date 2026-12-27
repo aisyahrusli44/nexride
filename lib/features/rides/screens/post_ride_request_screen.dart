@@ -9,9 +9,10 @@ import '../../../core/widgets/nx_snackbar.dart';
 /// Rider posts "I need a ride around this time". Drivers see it, and it
 /// counts toward the Smart demand alert for that pickup place.
 class PostRideRequestScreen extends StatefulWidget {
-  const PostRideRequestScreen({super.key, this.destination, this.wanted});
+  const PostRideRequestScreen({super.key, this.pickup, this.destination, this.wanted});
 
-  /// Optional: prefilled destination place and wanted time.
+  /// Optional: prefilled pickup, destination place and wanted time.
+  final Map<String, dynamic>? pickup;
   final Map<String, dynamic>? destination;
   final DateTime? wanted;
 
@@ -27,7 +28,8 @@ class _PostRideRequestScreenState extends State<PostRideRequestScreen> {
   Map<String, dynamic>? _destination;
   late DateTime _date;
   late TimeOfDay _time;
-  int _seats = 1;
+  // One account = one seat (Passenger Rules · One Account, One Seat).
+  static const _seats = 1;
 
   bool _submitting = false;
   String? _postedId;
@@ -43,6 +45,7 @@ class _PostRideRequestScreenState extends State<PostRideRequestScreen> {
     _time = w != null
         ? TimeOfDay(hour: w.hour, minute: w.minute)
         : TimeOfDay(hour: soon.hour, minute: (soon.minute ~/ 15) * 15);
+    _pickup = widget.pickup;
     _destination = widget.destination;
   }
 
@@ -132,7 +135,11 @@ class _PostRideRequestScreenState extends State<PostRideRequestScreen> {
       _showMessage('Ride request posted successfully.', success: true);
     } on PostgrestException catch (e) {
       debugPrint('Post ride request failed: ${e.message}');
-      _showMessage('Could not post your request. Please try again.');
+      _showMessage(
+        e.hint == 'nexride_user'
+            ? e.message
+            : 'Could not post your request. Please try again.',
+      );
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -170,7 +177,7 @@ class _PostRideRequestScreenState extends State<PostRideRequestScreen> {
         padding: EdgeInsets.zero,
         children: [
           const NxFormHeader(
-            title: 'Request a Ride',
+            title: 'Post A Request',
             subtitle: 'No ride at your time? Tell drivers you need one.',
           ),
           Transform.translate(
@@ -218,7 +225,7 @@ class _PostRideRequestScreenState extends State<PostRideRequestScreen> {
                                 color: Colors.white,
                               ),
                             )
-                          : const Text('Post request'),
+                          : const Text('Post A Request'),
                     ),
                   ),
                 ),
@@ -302,41 +309,6 @@ class _PostRideRequestScreenState extends State<PostRideRequestScreen> {
                     ),
                   ),
                 ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: Nx.cardBox(),
-          child: Row(
-            children: [
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Seats needed',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF3F3F46),
-                      ),
-                    ),
-                    Text(
-                      'Book for friends too (max 4)',
-                      style: TextStyle(fontSize: 12, color: Nx.muted),
-                    ),
-                  ],
-                ),
-              ),
-              NxStepper(
-                value: '$_seats',
-                minusLabel: 'Fewer seats',
-                plusLabel: 'More seats',
-                onMinus: _seats > 1 ? () => setState(() => _seats--) : null,
-                onPlus: _seats < 4 ? () => setState(() => _seats++) : null,
               ),
             ],
           ),
@@ -461,7 +433,6 @@ class _PostRideRequestScreenState extends State<PostRideRequestScreen> {
                 'Time',
                 '${nxDateLabel(_date)} · around ${nxTimeLabel(_time)}',
               ),
-              _row('Seats', '$_seats'),
             ],
           ),
         ),

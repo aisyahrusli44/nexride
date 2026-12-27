@@ -5,7 +5,8 @@
 //
 // POST body { action, ... } (signed-in NexRide users only):
 //   compute            { origin, destination, waypoints?: [{lat,lng}], optimize?: bool }
-//   places_on_route    { polyline, query? }
+//   places_on_route    { polyline, query? }   (Places Around The Route: whitelist types +
+//                                              NexRide places, within 500 m, hidden places skipped)
 //   search_along_route { polyline, query }
 //   check_on_route     { polyline, point: {lat,lng} }
 //
@@ -239,55 +240,202 @@ function result(distance: number, duration: number, polyline: string, order: num
   };
 }
 
+// Places Around The Route keeps only places students get dropped at.
+const PLACE_TYPES = new Set([
+  "restaurant", "cafe", "bakery", "meal_takeaway", "supermarket", "convenience_store",
+  "shopping_mall", "store", "clothing_store", "pharmacy", "doctor", "hospital",
+  "train_station", "bus_station", "transit_station", "mosque", "gym", "university",
+  "neighborhood", "sublocality",
+]);
+const typeOk = (types: unknown) =>
+  Array.isArray(types) &&
+  types.some((t) => PLACE_TYPES.has(String(t)) || String(t).startsWith("sublocality"));
+
+// Searches sent for the default list (one Google call each, cached 30 days per route).
+const DEFAULT_QUERIES = [
+  "restaurant OR cafe OR bakery OR food",
+  "shopping mall OR supermarket OR convenience store OR shop OR pharmacy OR clinic",
+  "mosque OR bus station OR train station OR gym OR university OR taman",
+];
+const MAX_OFF_M = 500;
+
+type GPlace = { place_id: string; name: string; address: string | null; lat: number; lng: number; types: string[] };
+
+async function searchAlong(polyline: string, textQuery: string): Promise<GPlace[]> {
+  const json = await google(
+    "https://places.googleapis.com/v1/places:searchText",
+    "places.id,places.displayName,places.formattedAddress,places.location,places.types",
+    {
+      textQuery,
+      maxResultCount: 20,
+      searchAlongRouteParameters: { polyline: { encodedPolyline: polyline } },
+    },
+    "Google Places",
+  );
+  const out: GPlace[] = [];
+  for (const p of (json.places ?? []) as Record<string, any>[]) {
+    const lat = Number(p.location?.latitude), lng = Number(p.location?.longitude);
+    if (!p.id || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    out.push({
+      place_id: String(p.id),
+      name: String(p.displayName?.text ?? "Place"),
+      address: p.formattedAddress ? String(p.formattedAddress) : null,
+      lat,
+      lng,
+      types: Array.isArray(p.types) ? p.types.map(String) : [],
+    });
+  }
+  return out;
+}
+
+async function sha(text: string) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(d)).map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
+}
+
 async function placesAlong(body: Record<string, unknown>, defaultQuery: boolean) {
   const polyline = String(body.polyline ?? "");
   if (!polyline) throw new HttpError(400, "Missing route.");
   const q = String(body.query ?? "").trim().slice(0, 100);
   if (!defaultQuery && !q) throw new HttpError(400, "Type what to search for.");
-  const textQuery = q || "college OR cafe OR petrol station OR shop";
-
-  const json = await google(
-    "https://places.googleapis.com/v1/places:searchText",
-    "places.id,places.displayName,places.formattedAddress,places.location",
-    {
-      textQuery,
-      maxResultCount: 10,
-      searchAlongRouteParameters: { polyline: { encodedPolyline: polyline } },
-    },
-    "Google Places",
-  );
-
   const route = decode(polyline);
-  const out = [];
-  for (const p of (json.places ?? []) as Record<string, any>[]) {
-    const lat = Number(p.location?.latitude), lng = Number(p.location?.longitude);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+
+  // 1. Google places along the route (whitelist only for the default list).
+  let google_: GPlace[] = [];
+  let googleFailed = false;
+  const cacheKey = `places:${await sha(polyline)}:${q.toLowerCase()}`;
+  // Short cache (10 min) so a new ride route always gets a fresh list.
+  const { data: cached } = await db
+    .from("route_cache")
+    .select("places, updated_at")
+    .eq("cache_key", cacheKey)
+    .maybeSingle();
+  const fresh = cached?.updated_at && Date.now() - new Date(cached.updated_at).getTime() < 10 * 60 * 1000;
+  if (cached?.places && fresh) {
+    google_ = cached.places as GPlace[];
+  } else {
+    try {
+      const lists = await Promise.all((q ? [q] : DEFAULT_QUERIES).map((t) => searchAlong(polyline, t)));
+      const seen = new Set<string>();
+      for (const p of lists.flat()) {
+        if (seen.has(p.place_id)) continue;
+        seen.add(p.place_id);
+        google_.push(p);
+      }
+      const now = new Date().toISOString();
+      const first = route[0], last = route[route.length - 1];
+      const { error } = await db.from("route_cache").upsert(
+        {
+          cache_key: cacheKey,
+          from_location_id: `k:${cacheKey}`,
+          to_location_id: "*",
+          from_lat: first?.lat ?? 0,
+          from_lng: first?.lng ?? 0,
+          to_lat: last?.lat ?? 0,
+          to_lng: last?.lng ?? 0,
+          distance_m: 0,
+          duration_s: 0,
+          places: google_,
+          updated_at: now,
+          created_at: now,
+        },
+        { onConflict: "from_location_id,to_location_id" },
+      );
+      if (error) console.error("places cache save failed:", error.message);
+    } catch (e) {
+      // NexRide places still show when Google fails.
+      googleFailed = true;
+      console.error("places search failed:", e instanceof Error ? e.message : String(e));
+    }
+  }
+  if (defaultQuery && !q) google_ = google_.filter((p) => typeOk(p.types));
+
+  // 2. Places hidden by the Admin never show.
+  const { data: hiddenRows } = await db.from("suggested_places").select("google_place_id").eq("is_hidden", true);
+  const hidden = new Set((hiddenRows ?? []).map((r: Record<string, unknown>) => String(r.google_place_id)));
+
+  // 3. NexRide places (admin + user-added) within 500 m.
+  const placesOf = (cols: string) =>
+    db.from("campus_locations").select(cols).not("latitude", "is", null).not("longitude", "is", null);
+  let { data: ours, error: oursErr } = await placesOf(
+    "id, location_name, latitude, longitude, is_active, is_hidden, google_place_id",
+  );
+  if (oursErr) {
+    // Older database (before the Item 57b SQL): no google_place_id yet.
+    ({ data: ours, error: oursErr } = await placesOf("id, location_name, latitude, longitude, is_active, is_hidden"));
+  }
+  if (oursErr) {
+    // Before the Item 57 SQL: no is_hidden yet (treated as not hidden).
+    ({ data: ours } = await placesOf("id, location_name, latitude, longitude, is_active"));
+  }
+  const out: Record<string, unknown>[] = [];
+  const oursNear: { lat: number; lng: number; name: string }[] = [];
+  const ql = q.toLowerCase();
+  const savedIds = new Set<string>();
+  for (const c of (ours ?? []) as Record<string, any>[]) {
+    if (c.google_place_id) {
+      // A saved Google place: hidden ones are never shown, shown ones appear once (as NexRide).
+      savedIds.add(String(c.google_place_id));
+      if (c.is_hidden === true) hidden.add(String(c.google_place_id));
+    }
+    if (c.is_hidden === true || c.is_active === false) continue;
+    const name = String(c.location_name ?? "").trim();
+    if (ql && !name.toLowerCase().includes(ql)) continue;
+    const lat = Number(c.latitude), lng = Number(c.longitude);
     const h = hit(route, { lat, lng });
-    const name = String(p.displayName?.text ?? "Place");
-    const address = p.formattedAddress ? String(p.formattedAddress) : null;
+    if (h.distance_m > MAX_OFF_M) continue;
+    oursNear.push({ lat, lng, name: name.toLowerCase() });
     out.push({
-      place_id: String(p.id ?? ""),
+      source: "nexride",
+      id: String(c.id),
+      place_id: null,
       name,
-      address,
+      address: null,
       lat,
       lng,
       distance_from_route_m: h.distance_m,
       along_m: h.along_m,
       on_route: h.distance_m <= 50,
     });
-    if (p.id) {
-      const { error } = await db.rpc("nx_suggest_place", {
-        p_place_id: String(p.id),
-        p_name: name,
-        p_address: address,
-        p_lat: lat,
-        p_lng: lng,
-      });
-      if (error) console.error("suggested_places save failed:", error.message);
-    }
   }
-  out.sort((a, b) => a.along_m - b.along_m);
-  return { places: out };
+
+  // 4. Google places within 500 m, not hidden, not already a NexRide place.
+  // Same place: within 50 m.
+  const near = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
+    const kx = 111320 * Math.cos((a.lat * Math.PI) / 180);
+    const dx = (a.lng - b.lng) * kx, dy = (a.lat - b.lat) * 110540;
+    return Math.sqrt(dx * dx + dy * dy) <= 50;
+  };
+  for (const p of google_) {
+    if (hidden.has(p.place_id) || savedIds.has(p.place_id)) continue;
+    const h = hit(route, p);
+    if (h.distance_m > MAX_OFF_M) continue;
+    const lname = p.name.toLowerCase();
+    if (oursNear.some((o) => o.name === lname && near(o, p))) continue;
+    out.push({
+      source: "google",
+      id: p.place_id,
+      place_id: p.place_id,
+      name: p.name,
+      address: p.address,
+      lat: p.lat,
+      lng: p.lng,
+      distance_from_route_m: h.distance_m,
+      along_m: h.along_m,
+      on_route: h.distance_m <= 50,
+    });
+    const { error } = await db.rpc("nx_suggest_place", {
+      p_place_id: p.place_id,
+      p_name: p.name,
+      p_address: p.address,
+      p_lat: p.lat,
+      p_lng: p.lng,
+    });
+    if (error) console.error("suggested_places save failed:", error.message);
+  }
+
+  out.sort((a, b) => Number(a.along_m) - Number(b.along_m));
+  return { places: out, google_failed: googleFailed };
 }
 
 function checkOnRoute(body: Record<string, unknown>) {

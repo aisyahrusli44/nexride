@@ -31,7 +31,17 @@ class RoutePlace {
     required this.distanceFromRouteM,
     required this.alongM,
     required this.onRoute,
+    this.source = 'google',
+    this.id,
   });
+
+  /// 'nexride' (campus_locations, admin or user-added) or 'google'.
+  final String source;
+
+  /// campus_locations id, or the Google place id.
+  final String? id;
+
+  bool get isNexRide => source == 'nexride';
 
   final String name;
   final String? address;
@@ -156,8 +166,17 @@ class RouteService {
             distanceFromRouteM: (e['distance_from_route_m'] as num?)?.toInt() ?? 0,
             alongM: (e['along_m'] as num?)?.toInt() ?? 0,
             onRoute: e['on_route'] == true,
+            source: e['source']?.toString() ?? 'google',
+            id: e['id']?.toString(),
           ),
     ];
+  }
+
+  /// "Add New Place": saves a place (name + pin) to campus_locations for
+  /// everyone. Returns the place id; throws the server's message.
+  Future<String> addPlace(String name, double lat, double lng) async {
+    final res = await _db.rpc('add_place', params: {'p_name': name, 'p_lat': lat, 'p_lng': lng});
+    return (res as Map)['id'].toString();
   }
 
   /// How far [point] is from the route. Null when it fails.

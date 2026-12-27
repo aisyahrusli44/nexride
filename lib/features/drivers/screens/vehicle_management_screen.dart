@@ -150,7 +150,6 @@ class _VehicleManagementScreenState extends State<VehicleManagementScreen> {
     final vehicleId = vehicle['id']?.toString() ?? '';
     final model = vehicle['vehicle_model']?.toString() ?? 'Vehicle';
     final color = vehicle['color']?.toString() ?? 'Not specified';
-    final capacity = vehicle['seat_capacity']?.toString() ?? '-';
     final isDeleting = _deletingVehicleIds.contains(vehicleId);
 
     return Container(
@@ -201,7 +200,7 @@ class _VehicleManagementScreenState extends State<VehicleManagementScreen> {
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      '$color • $capacity passenger(s)',
+                      color,
                       style: const TextStyle(
                         fontSize: 13,
                         color: Colors.black54,

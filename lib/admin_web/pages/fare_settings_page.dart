@@ -456,13 +456,13 @@ class _FareSettingsPageState extends State<FareSettingsPage> {
       ),
       Text('• Trip Fare = KM × Fare per KM.'),
       Text(
-        '• Each Pays = (Trip Fare + Fare per KM × (Passengers − 1)) ÷ Passengers, Rounded Up to the next RM 0.50, and never more than riding alone.',
+        '• Everyone on the whole route: Each Pays = (Trip Fare + Fare per KM × (Passengers − 1)) ÷ Passengers, to the sen, and never more than riding alone.',
       ),
       Text(
-        '• Example: RM 6 trip · 1 Passenger RM 6.00 · 2 Passengers RM 3.50 each · 3 Passengers RM 3.00 each.',
+        '• Example: RM 6 trip · 1 Passenger RM 6.00 · 2 Passengers RM 3.50 each · 3 Passengers RM 2.67 each.',
       ),
       Text(
-        '• A Passenger on part of the route uses their own KM for the Own Trip Fare.',
+        '• Fare by Route Segment: the route is cut where each Passenger gets on or off. Each part costs part KM (rounded) × Fare per KM + Fare per KM × (Passengers in that part − 1), split equally. Example: A KHAR → PT 6 KM, B KHAR → ZUS 4 KM: A RM 4.50, B RM 2.50, Driver RM 7.00.',
       ),
       Text(
         '• No Surge Pricing: the fare never changes with time, rain or demand.',

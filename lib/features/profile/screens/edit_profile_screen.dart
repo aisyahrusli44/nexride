@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import '../../authentication/matric.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -43,7 +44,46 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     super.initState();
     _nameController.text = widget.currentName;
     _avatarUrl = widget.currentAvatarUrl;
+    _loadMatric();
   }
+
+  // Read-only: Matric No. and Email are corrected by NexRide Admin only.
+  String _matric = '';
+
+  Future<void> _loadMatric() async {
+    final user = _supabase.auth.currentUser;
+    if (user == null) return;
+    try {
+      final row = await _supabase
+          .from('profiles')
+          .select('matric_no')
+          .eq('id', user.id)
+          .maybeSingle();
+      final m = row?['matric_no']?.toString().trim() ?? '';
+      if (mounted) {
+        setState(() => _matric = m.isNotEmpty ? m.toUpperCase() : matricFromUpsiEmail(user.email));
+      }
+    } catch (e) {
+      debugPrint('Load Matric No.: $e');
+    }
+  }
+
+  Widget _readOnly(String label, String value, IconData icon) => Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: TextFormField(
+          key: ValueKey('$label:$value'),
+          initialValue: value.isEmpty ? '-' : value,
+          readOnly: true,
+          enabled: false,
+          decoration: InputDecoration(
+            labelText: label,
+            helperText: 'Ask NexRide Admin to change this.',
+            prefixIcon: Icon(icon, color: const Color(0xFF6A2C91)),
+            suffixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+      );
 
   @override
   void dispose() {
@@ -308,6 +348,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
                     return null;
                   },
+                ),
+                _readOnly('Matric No.', _matric, Icons.badge_outlined),
+                _readOnly(
+                  'Email',
+                  _supabase.auth.currentUser?.email ?? '',
+                  Icons.mail_outline_rounded,
                 ),
 
                 const SizedBox(height: 24),

@@ -20,7 +20,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _email = TextEditingController();
-  final _matric = TextEditingController();
   final _password = TextEditingController();
 
   Set<int> _ticked = {};
@@ -34,7 +33,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   void dispose() {
     _name.dispose();
     _email.dispose();
-    _matric.dispose();
     _password.dispose();
     super.dispose();
   }
@@ -52,24 +50,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
       );
       return;
     }
-    if (!formOk) return;
+    if (!formOk) {
+      showAppSnack(
+        context,
+        isSiswaEmail(_email.text)
+            ? 'Please check the details above.'
+            : 'Use your UPSI Student Email (@siswa.upsi.edu.my).',
+        success: false,
+      );
+      return;
+    }
 
     setState(() => _loading = true);
-    // One account per Matric No. (checked again on the server).
-    final matric = normaliseMatric(_matric.text);
-    try {
-      final taken = await Supabase.instance.client
-          .rpc('matric_taken', params: {'p_matric': matric});
-      if (taken == true) {
-        if (mounted) {
-          setState(() => _loading = false);
-          showAppSnack(context, 'This Matric No. is already registered.', success: false);
-        }
-        return;
-      }
-    } catch (e) {
-      debugPrint('matric_taken: $e'); // checked again at first sign in
-    }
+    // Matric No. = the part of the siswa email before "@" (no format check).
+    final matric = matricFromUpsiEmail(_email.text);
     try {
       // Saved with the sign-up; recorded on the profile at first sign in.
       final version = await TermsService.currentVersion();
@@ -176,18 +170,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 ),
                                 const SizedBox(height: 14),
                                 AuthField(
-                                  label: 'Matric No.',
-                                  controller: _matric,
-                                  icon: Icons.badge_outlined,
-                                  hint: 'D20231077777',
-                                  textInputAction: TextInputAction.next,
-                                  validator: (v) => validateMatric(v, _email.text),
-                                  helper: const AuthHelper(
-                                    'One account per Matric No. It must match your UPSI email.',
-                                  ),
-                                ),
-                                const SizedBox(height: 14),
-                                AuthField(
                                   label: 'UPSI Student Email',
                                   controller: _email,
                                   icon: Icons.mail_outline_rounded,
@@ -197,7 +179,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                   autofillHints: const [AutofillHints.email],
                                   validator: validateUpsiEmail,
                                   helper: const AuthHelper(
-                                    'Must end with @siswa.upsi.edu.my. We will email you a verification link.',
+                                    'Must end with @siswa.upsi.edu.my. Your Matric No. is the part before @. We will email you a verification link.',
                                   ),
                                 ),
                                 const SizedBox(height: 14),

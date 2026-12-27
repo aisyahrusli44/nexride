@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import '../../help/faq_rules.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/services/route_distance_service.dart';
@@ -15,6 +16,7 @@ import '../../drivers/screens/add_edit_vehicle_screen.dart';
 import '../../drivers/vehicle_service.dart';
 import '../../payments/screens/payment_methods_screen.dart';
 import '../services/ride_service.dart';
+import 'add_place_screen.dart';
 import '../widgets/location_picker.dart';
 
 class OfferRideScreen extends StatefulWidget {
@@ -44,7 +46,6 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
   final _routeService = RouteService();
 
   /// Last "How many Seats to Offer?" choice (this phone).
-  static const _seatsPrefKey = 'offer_seats_last';
   final _notesController = TextEditingController();
 
   bool _loading = true;
@@ -64,7 +65,8 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
   late DateTime _date;
   late TimeOfDay _time;
   int _wait = 0;
-  int _seats = 3;
+  /// Seats for this ride (1–6). Every new ride starts at 0: the Driver chooses.
+  int _seats = 0;
 
   RouteDistance? _distance;
   bool _calculating = false;
@@ -144,8 +146,6 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
       final me = _supabase.auth.currentUser?.id;
       final vehicles = await _vehicleService.getMyVehicles();
       final rules = await FareRules.load();
-      final prefs = await SharedPreferences.getInstance();
-      final lastSeats = prefs.getInt(_seatsPrefKey);
       Map<String, dynamic>? profile;
       Map<String, dynamic>? pay;
       if (me != null) {
@@ -169,7 +169,6 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
         _vehicleId = vehicles.isNotEmpty
             ? vehicles.first['id'].toString()
             : null;
-        _seats = (lastSeats ?? _maxSeats).clamp(1, _maxSeats);
         _isFemale = profile?['gender'] == 'female';
         _isVerifiedDriver = profile?['is_verified_driver'] == true;
         _womenOnly = _canOfferWomenOnly && profile?['offer_women_only'] == true;
@@ -189,19 +188,10 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
     }
   }
 
-  int get _capacity {
-    final v = _vehicles.where((v) => v['id'].toString() == _vehicleId).toList();
-    if (v.isEmpty) return 4;
-    return ((v.first['seat_capacity'] as num?)?.toInt() ?? 4).clamp(1, 8);
-  }
+  /// Seats a ride can offer (chosen for each ride, not saved with the car).
+  static const _maxSeats = 6;
 
-  /// Seats this ride can offer: the vehicle's Passenger seats, max 4.
-  int get _maxSeats => _capacity.clamp(1, 4);
-
-  void _setSeats(int n) {
-    setState(() => _seats = n.clamp(1, _maxSeats));
-    SharedPreferences.getInstance().then((p) => p.setInt(_seatsPrefKey, _seats));
-  }
+  void _setSeats(int n) => setState(() => _seats = n.clamp(0, _maxSeats));
 
   /// Bumped on every new calculation so an older, slower answer is ignored.
   int _calcSeq = 0;
@@ -314,14 +304,14 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
       children: [
         Row(
           children: [
-            Expanded(child: _label('Places Along Your Route')),
+            Expanded(child: _label('Places Around The Route')),
             if (google != null) const NxPill('Google Maps', color: Nx.teal, background: Nx.tealSoft),
           ],
         ),
         const SizedBox(height: 4),
         Text(
           google != null
-              ? 'Places Google Maps found along your route, in route order.'
+              ? 'Places within 500 m of your route, in route order.'
               : 'NexRide Locations within 500 m of your route, in route order.',
           style: const TextStyle(fontSize: 12, color: Nx.muted),
         ),
@@ -330,7 +320,9 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
           const LinearProgressIndicator(minHeight: 3, color: Nx.purple)
         else if (google != null) ...[
           _stopRow(_pickup?['location_name']?.toString() ?? 'Pickup', 'Start', end: true),
-          for (final g in google) _stopRow(g.name, g.tag, sub: g.address),
+          for (final g in google)
+            if (!(g.isNexRide && (g.id == pickId || g.id == destId)))
+              _stopRow(g.name, g.tag, sub: g.address),
           _stopRow(_destination?['location_name']?.toString() ?? 'Destination', 'End', end: true),
         ] else if (_along.isEmpty)
           const Text(
@@ -384,6 +376,18 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                 ),
               );
             }(),
+        if (!_alongLoading)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _addNewPlace,
+              icon: const Icon(Icons.add_location_alt_outlined, size: 18, color: Nx.purple),
+              label: const Text(
+                'Add New Place',
+                style: TextStyle(fontWeight: FontWeight.w700, color: Nx.purple),
+              ),
+            ),
+          ),
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 10),
           child: Divider(height: 1, color: Nx.line),
@@ -417,7 +421,40 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
     );
   }
 
-  /// One row of Places Along Your Route (Google list).
+  /// Saves the Google places shown in Places Around The Route to NexRide
+  /// Locations (once, by Google place id) so Passengers can search them.
+  /// Never blocks publishing.
+  Future<void> _saveRoutePlaces() async {
+    final google = [
+      for (final g in _googlePlaces ?? const <RoutePlace>[])
+        if (!g.isNexRide && (g.id ?? '').isNotEmpty)
+          {'place_id': g.id, 'name': g.name, 'lat': g.lat, 'lng': g.lng},
+    ];
+    if (google.isEmpty) return;
+    try {
+      await _supabase.rpc('save_route_places', params: {'p_places': google});
+    } catch (e) {
+      debugPrint('save_route_places: $e');
+    }
+  }
+
+  /// "Add New Place": name + pin on the map, saved for everyone. The list
+  /// reloads so the new place shows at once.
+  Future<void> _addNewPlace() async {
+    final pts = decodeRoute(_distance?.polyline ?? '');
+    final added = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => AddPlaceScreen(
+          route: [for (final p in pts) LatLng(p.lat, p.lng)],
+        ),
+      ),
+    );
+    if (added != null && mounted && _distance != null) {
+      _loadAlong(_distance!, _calcSeq);
+    }
+  }
+
+  /// One row of Places Around The Route.
   Widget _stopRow(String name, String tag, {bool end = false, String? sub}) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 5),
     child: Row(
@@ -506,6 +543,10 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
       return _showMessage('Wait for the route distance, then try again.');
     }
 
+    if (_seats < 1 || _seats > _maxSeats) {
+      return _showMessage('Choose how many Seats to offer (1 to $_maxSeats).');
+    }
+
     final departure = DateTime(
       _date.year,
       _date.month,
@@ -539,13 +580,20 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
             'women_only': _canOfferWomenOnly && _womenOnly,
             'wait_minutes': _wait,
             'accept_along_route': _acceptAlong,
-            if (_routePoints.isNotEmpty) 'route_points': _routePoints,
+            // Always save the route points (even if Places Around The Route
+            // hasn't finished loading), so Passengers along the way find it.
+            if (_routePoints.isNotEmpty)
+              'route_points': _routePoints
+            else if (_distance!.polyline?.isNotEmpty ?? false)
+              'route_points': simplifyRoute(decodeRoute(_distance!.polyline!)),
             'seats_offered': _seats,
             if (_distance!.distanceM != null) 'route_distance_m': _distance!.distanceM,
             if (_distance!.durationS != null) 'route_duration_s': _distance!.durationS,
             if (_distance!.polyline != null) 'route_polyline': _distance!.polyline,
           })
           .eq('id', ride['id']);
+
+      await _saveRoutePlaces();
 
       if (!mounted) return;
       nxSuccess(context, 'Ride published! Students can now book it.');
@@ -729,10 +777,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
               ),
               child: InkWell(
                 borderRadius: BorderRadius.circular(12),
-                onTap: () => setState(() {
-                  _vehicleId = v['id'].toString();
-                  _seats = _seats.clamp(1, _maxSeats);
-                }),
+                onTap: () => setState(() => _vehicleId = v['id'].toString()),
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Row(
@@ -761,7 +806,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                               ),
                             ),
                             Text(
-                              '${v['registration_number']} · ${v['seat_capacity']} Passenger Seats',
+                              '${v['registration_number']}',
                               style: const TextStyle(
                                 fontSize: 12.5,
                                 color: Nx.muted,
@@ -837,18 +882,18 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                   style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Nx.ink),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  'For this ride only · Max $_maxSeats for this vehicle',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF71717A)),
+                const Text(
+                  'For this ride only · 1 to $_maxSeats Seats',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF71717A)),
                 ),
               ],
             ),
           ),
-          btn('−', plus: false, onTap: _seats > 1 ? () => _setSeats(_seats - 1) : null),
+          btn('−', plus: false, onTap: _seats > 0 ? () => _setSeats(_seats - 1) : null),
           SizedBox(
             width: 40,
             child: Text(
-              '$_seats',
+              _seats == 0 ? '–' : '$_seats',
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Nx.ink),
             ),
@@ -1135,10 +1180,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
         ),
         if (trip != null && !_calculating) ...[
           const SizedBox(height: 6),
-          Text(
-            'Formula: ${trip.km.toStringAsFixed(1)} KM → ${trip.kmRounded} KM × ${rules.perKmLabel} per KM = ${rm(trip.tripFare)} for the whole trip',
-            style: const TextStyle(fontSize: 12, color: Nx.muted),
-          ),
+          const RulesInfo('RM1 / KM · Fixed Price', topic: RuleTopic.fare),
           const SizedBox(height: 14),
           _label('Each Passenger Pays'),
           const SizedBox(height: 8),
@@ -1164,7 +1206,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                     cell('After ${rules.commissionLabel}', head: true, align: TextAlign.right),
                   ],
                 ),
-                for (var n = 1; n <= _seats; n++)
+                for (var n = 1; n <= (_seats < 1 ? 1 : _seats); n++)
                   () {
                     final f = Fare.of(km!, n, rules);
                     final on = n == _seats; // the seats chosen for this ride
@@ -1182,13 +1224,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          Text(
-            'Each Pays = (Trip Fare + ${rules.perKmLabel} × (Passengers − 1)) ÷ Passengers, Rounded Up to RM 0.50, '
-            'and never more than riding alone. Passengers pay less and you earn more with every extra Passenger. '
-            'A share never goes up after booking and is locked when booking closes. '
-            'NexRide takes a ${rules.commissionLabel} Commission from your Wallet when the trip ends.',
-            style: const TextStyle(fontSize: 12, color: Nx.muted, height: 1.35),
-          ),
+          const RulesInfo('Share More, Pay Less', topic: RuleTopic.sharedFare),
           const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -1289,13 +1325,11 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
   }
 
   /// Pink "Gender Safety Rules (Automatic)" box (checked on the server).
-  static const Widget _genderRulesNote = WomenOnlyNote(
-    title: 'Gender Safety Rules (Automatic)',
-    text:
-        'Female Driver: Female Passengers only. Male Driver: Female Passengers '
-        'can book only when 2 or more Female Passengers are in the ride; a '
-        'single Female Passenger waits until a 2nd one books, or the booking '
-        'cancels for free.',
+  static const Widget _genderRulesNote = RulesInfo(
+    'Safe Ride Rules Apply',
+    topic: RuleTopic.safeRide,
+    color: Nx.pink,
+    bold: true,
   );
 
   Widget _notesCard() {

@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import '../../help/faq_rules.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -542,28 +543,6 @@ class _DriverWalletScreenState extends State<DriverWalletScreen>
 
   Widget _rulesCard() {
     final canRefund = _balance > 0 && !_refundPending && !_refunding;
-    Widget rule(String text) => Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.only(top: 6, right: 10),
-            child: Icon(Icons.circle, size: 6, color: Nx.purple),
-          ),
-          Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(
-                fontSize: 13,
-                color: Color(0xFF3F3F46),
-                height: 1.45,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
     return _card(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -573,13 +552,13 @@ class _DriverWalletScreenState extends State<DriverWalletScreen>
             style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 10),
-          rule('Your Wallet Balance is only used to pay the NexRide Commission.'),
-          rule("It can't be transferred, withdrawn or used to pay other users."),
-          rule('Top Up only RM 5, RM 10 or RM 20 at a time.'),
-          rule(
-            'Stopping as a Driver or closing your account? Request a Refund of your balance. Admin transfers it to your bank.',
+          const RulesInfo(
+            '10% Commission Per Completed Trip',
+            topic: RuleTopic.wallet,
+            color: Color(0xFF3F3F46),
+            fontSize: 13,
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 10),
           SizedBox(
             height: 46,
             child: OutlinedButton(

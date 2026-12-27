@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/utils/place_search.dart';
+import '../screens/add_place_screen.dart';
 import '../services/campus_location_service.dart';
 
 /// Areas used for places. 'OTHER' = around Tanjong Malim (KTM, Proton City…).
@@ -290,9 +291,25 @@ Future<Map<String, dynamic>?> pickCampusLocation(
                             ),
                           ),
                         const SizedBox(height: 4),
-                        const ListTile(
-                          contentPadding: EdgeInsets.symmetric(horizontal: 4),
-                          leading: NxTint(
+                        ListTile(
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                          onTap: () async {
+                            // Add New Place: name + pin; the new place is chosen at once.
+                            final id = await Navigator.of(sheetContext).push<String>(
+                              MaterialPageRoute(builder: (_) => const AddPlaceScreen()),
+                            );
+                            if (id == null || !sheetContext.mounted) return;
+                            try {
+                              all = await service.getAllCampusLocations();
+                            } catch (_) {}
+                            final added = all.where((l) => l['id'].toString() == id).toList();
+                            if (added.isNotEmpty && sheetContext.mounted) {
+                              Navigator.pop(sheetContext, Map<String, dynamic>.from(added.first));
+                            } else {
+                              refresh?.call(() {});
+                            }
+                          },
+                          leading: const NxTint(
                             icon: Icons.add_location_alt_outlined,
                             color: Nx.teal,
                             background: Nx.tealSoft,
@@ -300,16 +317,15 @@ Future<Map<String, dynamic>?> pickCampusLocation(
                             iconSize: 18,
                             radius: 10,
                           ),
-                          title: Text(
-                            "Can't Find Your Place?",
+                          title: const Text(
+                            "Can't Find Your Place? Add New Place",
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
                               color: Nx.teal,
                             ),
                           ),
-                          subtitle: Text(
-                            'Ask NexRide Admin to add it. New places show here right away.',
-                          ),
+                          subtitle: const Text('Enter a name and pin it on the map.'),
+                          trailing: const Icon(Icons.chevron_right_rounded, color: Nx.teal),
                         ),
                       ],
                     ),

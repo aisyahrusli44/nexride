@@ -241,9 +241,10 @@ class _BookingConfirmedScreenState extends State<BookingConfirmedScreen> {
             if (km != null) TripRow('Trip Fare', rm(Fare.of(km, n).tripFare)),
             TripRow('Passengers', '$n'),
             TripRow(
-              km != null && _booking['own_km'] == null
+              km != null && _booking['own_km'] == null &&
+                      _booking['seg_start_km'] == null && _booking['seg_end_km'] == null
                   ? 'Your Fare (${Fare.of(km, n).formulaText})'
-                  : 'Your Fare · $n Passenger${n == 1 ? '' : 's'}',
+                  : 'Your Fare (Shared by Route Segment)',
               rm(_fare),
               bold: true,
               color: Nx.teal,

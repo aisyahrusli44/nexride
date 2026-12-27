@@ -50,12 +50,18 @@ class _PlacesPageState extends State<PlacesPage> {
   int _page = 0;
   Map<String, dynamic>? _editing;
 
-  String get _filter => _tab == 0 || _tab > _areas.length ? 'ALL' : _areas[_tab - 1].$1;
+  String get _filter =>
+      _tab == 0 || _tab > _areas.length ? 'ALL' : _areas[_tab - 1].$1;
 
   // ------------------------------------------------ Suggested from Google
   /// Tab index of "Suggested from Google" (after All + the areas).
   static final _suggestTab = _areas.length + 1;
   bool get _onSuggested => _tab == _suggestTab;
+
+  /// Tab index of "Hidden Google Places" (Admin Hide; Unhide here).
+  static final _hiddenTab = _areas.length + 2;
+  bool get _onHidden => _tab == _hiddenTab;
+  List<Map<String, dynamic>>? _hiddenGoogle;
   List<Map<String, dynamic>>? _suggested;
   String? _suggestError;
 
@@ -68,11 +74,19 @@ class _PlacesPageState extends State<PlacesPage> {
           .from('suggested_places')
           .select()
           .eq('status', 'pending')
+          .eq('is_hidden', false)
           .order('times_seen', ascending: false)
           .limit(200);
+      final hidden = await Supabase.instance.client
+          .from('suggested_places')
+          .select()
+          .eq('is_hidden', true)
+          .order('name')
+          .limit(500);
       if (!mounted) return;
       setState(() {
         _suggested = List<Map<String, dynamic>>.from(rows);
+        _hiddenGoogle = List<Map<String, dynamic>>.from(hidden);
         _suggestError = null;
       });
     } catch (e) {
@@ -80,7 +94,9 @@ class _PlacesPageState extends State<PlacesPage> {
       if (mounted) {
         setState(() {
           _suggested = const [];
-          _suggestError = "Couldn't load Suggested Places. Run the Item 56 SQL, then try again.";
+          _hiddenGoogle = const [];
+          _suggestError =
+              "Couldn't load Suggested Places. Run the Item 56 and Item 57 SQL, then try again.";
         });
       }
     }
@@ -96,7 +112,53 @@ class _PlacesPageState extends State<PlacesPage> {
       setState(() => _suggested?.removeWhere((x) => x['id'] == s['id']));
       if (status == 'ignored') wSuccess(context, '"${s['name']}" Ignored.');
     } catch (e) {
-      if (mounted) wError(context, 'Could not update the suggestion. ${wErrorText(e)}');
+      if (mounted) {
+        wError(context, 'Could not update the suggestion. ${wErrorText(e)}');
+      }
+    }
+  }
+
+  /// Hide / Unhide a place. Hidden places never show in the app again,
+  /// even when Google returns them. [kind] = 'nexride' or 'google'.
+  Future<void> _setHidden(
+    String kind,
+    String id,
+    String name,
+    bool hide,
+  ) async {
+    if (hide) {
+      final ok = await wConfirm(
+        context,
+        title: 'Hide place?',
+        message:
+            '"$name" will never show in the app again (pickers, search and '
+            'Places Around The Route), even if Google Maps returns it. You can Unhide it later.',
+        confirm: 'Hide Place',
+        danger: true,
+      );
+      if (!ok || !mounted) return;
+    }
+    try {
+      await Supabase.instance.client.rpc(
+        'admin_set_place_hidden',
+        params: {'p_kind': kind, 'p_id': id, 'p_hidden': hide},
+      );
+      if (!mounted) return;
+      wSuccess(
+        context,
+        hide
+            ? '"$name" Hidden. It won\'t show in the app again.'
+            : '"$name" Shown Again.',
+      );
+      if (kind == 'nexride') {
+        await _load();
+      } else {
+        await _loadSuggested();
+      }
+    } catch (e) {
+      if (mounted) {
+        wError(context, 'Could not update the place. ${wErrorText(e)}');
+      }
     }
   }
 
@@ -209,7 +271,9 @@ class _PlacesPageState extends State<PlacesPage> {
     final suggestion = _addingSuggestion;
     if (suggestion != null) {
       _addingSuggestion = null;
-      final s = _suggested?.where((x) => x['id'].toString() == suggestion).firstOrNull;
+      final s = _suggested
+          ?.where((x) => x['id'].toString() == suggestion)
+          .firstOrNull;
       if (s != null) await _setSuggested(s, 'added');
       if (!mounted) return;
     }
@@ -218,15 +282,20 @@ class _PlacesPageState extends State<PlacesPage> {
       'Changes Saved. The app shows the new Name, Code and Also Known As right away.',
     );
     setState(() {
-      final i = _all.indexWhere((l) => l['id'].toString() == row['id'].toString());
+      final i = _all.indexWhere(
+        (l) => l['id'].toString() == row['id'].toString(),
+      );
       _all = [..._all];
       if (i >= 0) {
         _all[i] = row;
       } else {
         _all.add(row);
       }
-      _all.sort((a, b) => a['location_name'].toString().toLowerCase()
-          .compareTo(b['location_name'].toString().toLowerCase()));
+      _all.sort(
+        (a, b) => a['location_name'].toString().toLowerCase().compareTo(
+          b['location_name'].toString().toLowerCase(),
+        ),
+      );
       _session.cache['places'] = _all;
       _editing = null;
       _page = 0;
@@ -271,7 +340,7 @@ class _PlacesPageState extends State<PlacesPage> {
           minSide: 340,
           main: WCard(
             padding: EdgeInsets.zero,
-            footer: _loading || _onSuggested
+            footer: _loading || _onSuggested || _onHidden
                 ? null
                 : WPager(
                     total: shown.length,
@@ -285,41 +354,55 @@ class _PlacesPageState extends State<PlacesPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 WTabs(
-                  labels: ['All', for (final a in _areas) a.$2, 'Suggested from Google'],
+                  labels: [
+                    'All',
+                    for (final a in _areas) a.$2,
+                    'Suggested from Google',
+                    'Hidden Google Places',
+                  ],
                   counts: _loading
                       ? null
-                      : [_count('ALL'), for (final a in _areas) _count(a.$1), _suggested?.length],
+                      : [
+                          _count('ALL'),
+                          for (final a in _areas) _count(a.$1),
+                          _suggested?.length,
+                          _hiddenGoogle?.length,
+                        ],
                   index: _tab,
                   onChanged: (i) => setState(() {
                     _tab = i;
                     _page = 0;
                   }),
                 ),
-                if (_onSuggested) ..._suggestedTable() else ...[
-                WTableSearch(
-                  hint: 'Search by Place Name, Short Code or Also Known As',
-                  controller: _search,
-                  onChanged: (_) => setState(() => _page = 0),
-                ),
-                if (_loading)
-                  const WLoading()
-                else
-                  WTable(
-                    minWidth: 620,
-                    emptyIcon: Icons.location_off_outlined,
-                    empty: q.isNotEmpty
-                        ? 'No place matches "${_search.text}".'
-                        : 'No places here yet.',
-                    columns: const [
-                      WColumn('Place', flex: 10),
-                      WColumn('Area', flex: 4),
-                      WColumn('Code', flex: 3),
-                      WColumn('Coordinates', flex: 6),
-                      WColumn('In App', flex: 5),
-                      WColumn('Actions', flex: 3, alignEnd: true),
-                    ],
-                    rows: [for (final l in pageRows) _row(l)],
+                if (_onSuggested)
+                  ..._suggestedTable()
+                else if (_onHidden)
+                  ..._hiddenTable()
+                else ...[
+                  WTableSearch(
+                    hint: 'Search by Place Name, Short Code or Also Known As',
+                    controller: _search,
+                    onChanged: (_) => setState(() => _page = 0),
                   ),
+                  if (_loading)
+                    const WLoading()
+                  else
+                    WTable(
+                      minWidth: 620,
+                      emptyIcon: Icons.location_off_outlined,
+                      empty: q.isNotEmpty
+                          ? 'No place matches "${_search.text}".'
+                          : 'No places here yet.',
+                      columns: const [
+                        WColumn('Place', flex: 10),
+                        WColumn('Area', flex: 4),
+                        WColumn('Code', flex: 3),
+                        WColumn('Coordinates', flex: 6),
+                        WColumn('In App', flex: 5),
+                        WColumn('Actions', flex: 3, alignEnd: true),
+                      ],
+                      rows: [for (final l in pageRows) _row(l)],
+                    ),
                 ],
               ],
             ),
@@ -374,15 +457,75 @@ class _PlacesPageState extends State<PlacesPage> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      WButton('Add to Places', height: 30, onPressed: () => _addSuggested(s)),
+                      WButton(
+                        'Add to Places',
+                        height: 30,
+                        onPressed: () => _addSuggested(s),
+                      ),
                       const SizedBox(width: 6),
                       WButton(
-                        'Ignore',
+                        'Hide',
                         kind: WButtonKind.secondary,
                         height: 30,
-                        onPressed: () => _setSuggested(s, 'ignored'),
+                        onPressed: () => _setHidden(
+                          'google',
+                          s['id'].toString(),
+                          s['name']?.toString() ?? 'Place',
+                          true,
+                        ),
                       ),
                     ],
+                  ),
+                ],
+              ),
+          ],
+        ),
+    ];
+  }
+
+  List<Widget> _hiddenTable() {
+    final list = _hiddenGoogle;
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+        child: Text(
+          'Google places you hid. They never show in the app, even when Google Maps returns them.',
+          style: W.small,
+        ),
+      ),
+      if (_suggestError != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+          child: WResultBox(_suggestError!, success: false),
+        )
+      else if (list == null)
+        const WLoading()
+      else
+        WTable(
+          minWidth: 620,
+          emptyIcon: Icons.visibility_off_outlined,
+          empty: 'No hidden Google places.',
+          columns: const [
+            WColumn('Name', flex: 6),
+            WColumn('Address', flex: 9),
+            WColumn('Action', flex: 3, alignEnd: true),
+          ],
+          rows: [
+            for (final s in list)
+              WTableRow(
+                cells: [
+                  WCell(s['name']?.toString() ?? '-', color: W.ink),
+                  WCell(s['address']?.toString() ?? '-', color: W.muted),
+                  WButton(
+                    'Unhide',
+                    kind: WButtonKind.secondary,
+                    height: 30,
+                    onPressed: () => _setHidden(
+                      'google',
+                      s['id'].toString(),
+                      s['name']?.toString() ?? 'Place',
+                      false,
+                    ),
                   ),
                 ],
               ),
@@ -398,7 +541,9 @@ class _PlacesPageState extends State<PlacesPage> {
     final code = l['location_code']?.toString() ?? '';
     final byStudent = l['created_by'] != null && l['created_by'] != myId;
     final aka = placeAliases(l['aliases']);
-    final shown = l['is_active'] != false && lat != null && lng != null;
+    final hidden = l['is_hidden'] == true;
+    final shown =
+        !hidden && l['is_active'] != false && lat != null && lng != null;
     return WTableRow(
       selected: _editing?['id'] == l['id'],
       onTap: () => _edit(l),
@@ -448,8 +593,10 @@ class _PlacesPageState extends State<PlacesPage> {
           child: WBadge(
             shown
                 ? 'Shown'
+                : hidden
+                ? 'Hidden by Admin'
                 : (lat == null || lng == null ? 'Hidden · No Pin' : 'Hidden'),
-            shown ? Tone.success : Tone.neutral,
+            shown ? Tone.success : (hidden ? Tone.danger : Tone.neutral),
           ),
         ),
         Row(
@@ -459,6 +606,19 @@ class _PlacesPageState extends State<PlacesPage> {
               icon: Icons.edit_outlined,
               tooltip: 'Edit',
               onPressed: () => _edit(l),
+            ),
+            const SizedBox(width: 6),
+            WIconButton(
+              icon: hidden
+                  ? Icons.visibility_outlined
+                  : Icons.visibility_off_outlined,
+              tooltip: hidden ? 'Unhide' : 'Hide',
+              onPressed: () => _setHidden(
+                'nexride',
+                l['id'].toString(),
+                l['location_name'].toString(),
+                !hidden,
+              ),
             ),
             const SizedBox(width: 6),
             WIconButton(
@@ -521,7 +681,11 @@ class _PlaceFormState extends State<_PlaceForm> {
 
   /// Load a place into the form (null = empty Add form).
   /// [prefill]: name + pin for a new place (e.g. from Google).
-  void open(Map<String, dynamic>? place, {String? area, Map<String, dynamic>? prefill}) {
+  void open(
+    Map<String, dynamic>? place, {
+    String? area,
+    Map<String, dynamic>? prefill,
+  }) {
     final src = place ?? prefill;
     final lat = (src?['latitude'] as num?)?.toDouble();
     final lng = (src?['longitude'] as num?)?.toDouble();
@@ -708,7 +872,9 @@ class _PlaceFormState extends State<_PlaceForm> {
                 value: _show && _pin != null,
                 activeThumbColor: Colors.white,
                 activeTrackColor: W.plum,
-                onChanged: _pin == null ? null : (v) => setState(() => _show = v),
+                onChanged: _pin == null
+                    ? null
+                    : (v) => setState(() => _show = v),
               ),
             ],
           ),
@@ -810,12 +976,20 @@ class _BlueNote extends StatelessWidget {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Icon(Icons.info_outline_rounded, size: 16, color: Color(0xFF1D4ED8)),
+        const Icon(
+          Icons.info_outline_rounded,
+          size: 16,
+          color: Color(0xFF1D4ED8),
+        ),
         const SizedBox(width: 9),
         Expanded(
           child: Text(
             text,
-            style: const TextStyle(fontSize: 12.5, color: Color(0xFF1E3A8A), height: 1.5),
+            style: const TextStyle(
+              fontSize: 12.5,
+              color: Color(0xFF1E3A8A),
+              height: 1.5,
+            ),
           ),
         ),
       ],

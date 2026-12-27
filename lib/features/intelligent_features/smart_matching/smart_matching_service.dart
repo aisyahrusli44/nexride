@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/utils/fare.dart';
+import '../../../core/utils/route_geo.dart';
 import '../../../core/utils/text_format.dart';
 
 /// Finds rides around the time a student wants to leave (± a time window),
@@ -25,6 +28,7 @@ class SmartMatchingService {
 
     final pickupId = pickupLocationId.trim();
     final destinationId = destinationLocationId.trim();
+    debugPrint('SEARCH START pickup=$pickupId dest=$destinationId wanted=$preferredDeparture');
     if (pickupId.isEmpty || destinationId.isEmpty) {
       throw ArgumentError('Please select a valid pickup and destination.');
     }
@@ -67,6 +71,7 @@ class SmartMatchingService {
         .gte('departure_time', from.toIso8601String())
         .lte('departure_time', windowEnd.toIso8601String())
         .order('departure_time', ascending: true);
+    debugPrint('RIDES LOADED (exact pickup + destination): ${(response as List).length}');
 
     final rides = List<Map<String, dynamic>>.from(response).map((original) {
       final ride = Map<String, dynamic>.from(original);
@@ -104,6 +109,192 @@ class SmartMatchingService {
     });
 
     return enrichRides(rides);
+  }
+
+  /// Rides passing my pickup AND destination along their route ("Rides
+  /// Passing By"). Matching is done here on the phone from each ride's saved
+  /// route (route_points, or the decoded Google polyline): both places within
+  /// 500 m of a road segment, and my pickup BEFORE my destination along the
+  /// route. Exact pickup + destination rides are left to [findMatchingRides].
+  /// No Google call. Rides on the chosen day only.
+  /// Each row: ride_id, driver_id, driver_name, pickup_location, destination,
+  /// departure_time, available_seats, own_km, join_fare, join_at, women_only.
+  Future<List<Map<String, dynamic>>> findRidesAlongRoute({
+    required String pickupLocationId,
+    required String destinationLocationId,
+    required DateTime preferredDeparture,
+    bool female = false,
+  }) async {
+    const maxOffM = 500.0;
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return [];
+    final pickupId = pickupLocationId.trim();
+    final destinationId = destinationLocationId.trim();
+    debugPrint('SEARCH START (along route) pickup=$pickupId dest=$destinationId');
+
+    // My two places (lat/lng, not ids, are compared with the route).
+    final places = await _supabase
+        .from('campus_locations')
+        .select('id, location_name, latitude, longitude')
+        .inFilter('id', [pickupId, destinationId]);
+    GeoPoint? pick, drop;
+    for (final p in List<Map<String, dynamic>>.from(places)) {
+      final lat = (p['latitude'] as num?)?.toDouble();
+      final lng = (p['longitude'] as num?)?.toDouble();
+      if (lat == null || lng == null) continue;
+      if (p['id'].toString() == pickupId) pick = GeoPoint(lat, lng);
+      if (p['id'].toString() == destinationId) drop = GeoPoint(lat, lng);
+    }
+    if (pick == null || drop == null) {
+      debugPrint('ALONG ROUTE: pickup or destination has no lat/lng '
+          '(pickup=${pick != null}, dest=${drop != null}). Nothing to match.');
+      return [];
+    }
+
+    final dayStart = DateTime(
+      preferredDeparture.year,
+      preferredDeparture.month,
+      preferredDeparture.day,
+    );
+    final earliest = DateTime.now().add(const Duration(minutes: bookingCutoffMinutes));
+    final from = dayStart.isAfter(earliest) ? dayStart : earliest;
+    final to = dayStart.add(const Duration(days: 1));
+    if (!from.isBefore(to)) return [];
+
+    final response = await _supabase
+        .from('rides')
+        .select(
+          'id, driver_id, vehicle_id, pickup_location, destination, seats_offered, '
+          'departure_time, available_seats, status, trip_status, '
+          'pickup_location_id, destination_location_id, women_only, '
+          'accept_along_route, route_points, route_polyline',
+        )
+        .eq('status', 'available')
+        .gt('available_seats', 0)
+        .neq('driver_id', userId)
+        .gte('departure_time', from.toUtc().toIso8601String())
+        .lt('departure_time', to.toUtc().toIso8601String())
+        .order('departure_time', ascending: true);
+    final candidates = List<Map<String, dynamic>>.from(response);
+    debugPrint('RIDES LOADED: ${candidates.length}');
+
+    final pickupIds = (await _sameNameIds(pickupId)).toSet();
+    final destinationIds = (await _sameNameIds(destinationId)).toSet();
+
+    final matched = <Map<String, dynamic>>[];
+    for (final r in candidates) {
+      final label = '${r['id']} (${r['pickup_location']} → ${r['destination']})';
+      if (pickupIds.contains(r['pickup_location_id']?.toString()) &&
+          destinationIds.contains(r['destination_location_id']?.toString())) {
+        debugPrint('RIDE $label: exact match, shown in the normal list');
+        continue;
+      }
+      final route = _routeOf(r);
+      if (route.length < 2) {
+        debugPrint('RIDE $label: no route saved → match=false');
+        continue;
+      }
+      final hp = hitRoute(route, pick);
+      final hd = hitRoute(route, drop);
+      final inOrder = hd.alongMeters > hp.alongMeters;
+      final along = r['accept_along_route'] != false;
+      final scheduled = (r['trip_status']?.toString() ?? 'scheduled') == 'scheduled';
+      final womenOk = female || r['women_only'] != true;
+      final match = hp.meters <= maxOffM && hd.meters <= maxOffM && inOrder &&
+          along && scheduled && womenOk;
+      debugPrint('RIDE $label: points=${route.length} | '
+          'pickup ${hp.meters.round()} m from route, idx ${hp.segmentIndex} | '
+          'destination ${hd.meters.round()} m from route, idx ${hd.segmentIndex} | '
+          'pickup before destination=$inOrder | acceptAlong=$along | '
+          'scheduled=$scheduled | womenOk=$womenOk | match=$match');
+      if (!match) continue;
+
+      final dep = DateTime.tryParse(r['departure_time']?.toString() ?? '');
+      final ownKm = (hd.alongMeters - hp.alongMeters) / 1000;
+      matched.add({
+        ...r,
+        'ride_id': r['id'],
+        'own_km': double.parse(ownKm.toStringAsFixed(2)),
+        'join_fare': Fare.tripFareFor(ownKm),
+        'pickup_off_m': hp.meters.round(),
+        'dropoff_off_m': hd.meters.round(),
+        'join_at': dep
+            ?.add(Duration(seconds: (hp.alongMeters / 8.33).round())) // 30 km/h
+            .toIso8601String(),
+      });
+    }
+    debugPrint('ALONG ROUTE MATCHES: ${matched.length}');
+    if (matched.isEmpty) return [];
+
+    // Server check (same rules: 500 m, Pickup before Drop, seats, time,
+    // Gender Safety Rules) + the Passenger's own segment fare. When the server
+    // answers, only rides it confirms are shown, so Request to Join is never
+    // refused afterwards. If it can't be reached, the phone's matches are
+    // shown (the Join Request is checked on the server again).
+    try {
+      final rows = await _supabase.rpc('search_rides_along', params: {
+        'p_pickup': pickupId,
+        'p_dropoff': destinationId,
+      });
+      final server = {
+        for (final s in List<Map<String, dynamic>>.from(rows as List))
+          s['ride_id'].toString(): s,
+      };
+      debugPrint('SERVER CONFIRMED: ${server.length} ride(s)');
+      if (server.length != matched.length) {
+        await _debugServerReasons(pickupId, destinationId);
+      }
+      matched.removeWhere((m) => !server.containsKey(m['ride_id'].toString()));
+      for (final m in matched) {
+        final s = server[m['ride_id'].toString()]!;
+        if (s['join_fare'] != null) m['join_fare'] = s['join_fare'];
+        if (s['own_km'] != null) m['own_km'] = s['own_km'];
+        if (s['join_at'] != null) m['join_at'] = s['join_at'];
+      }
+    } catch (e) {
+      debugPrint('search_rides_along (server check) failed, showing phone matches: $e');
+    }
+
+    return enrichRides(matched);
+  }
+
+  /// TEMPORARY: prints why the server did or didn't match each ride.
+  Future<void> _debugServerReasons(String pickupId, String destinationId) async {
+    try {
+      final rows = await _supabase.rpc('search_rides_along_debug', params: {
+        'p_pickup': pickupId,
+        'p_dropoff': destinationId,
+      });
+      for (final r in List<Map<String, dynamic>>.from(rows as List)) {
+        debugPrint('SERVER RIDE ${r['ride_id']} (${r['route']}): points=${r['route_points']} | '
+            'pickup ${r['pickup_off_m']} m, idx ${r['pickup_idx']} | '
+            'destination ${r['dropoff_off_m']} m, idx ${r['dropoff_idx']} | '
+            'match=${r['is_match']} (${r['reason']})');
+      }
+    } catch (e) {
+      debugPrint('search_rides_along_debug failed: $e');
+    }
+  }
+
+  /// A ride's route as points: route_points, else the decoded polyline.
+  List<GeoPoint> _routeOf(Map<String, dynamic> ride) {
+    final pts = ride['route_points'];
+    if (pts is List && pts.length >= 2) {
+      final out = <GeoPoint>[];
+      for (final p in pts) {
+        if (p is List && p.length >= 2 && p[0] is num && p[1] is num) {
+          out.add(GeoPoint((p[0] as num).toDouble(), (p[1] as num).toDouble()));
+        }
+      }
+      if (out.length >= 2) return out;
+    }
+    final line = ride['route_polyline']?.toString() ?? '';
+    if (line.isEmpty) return const [];
+    try {
+      return decodeRoute(line);
+    } catch (_) {
+      return const [];
+    }
   }
 
   /// All open rides to [destinationLocationId] from any pickup, leaving

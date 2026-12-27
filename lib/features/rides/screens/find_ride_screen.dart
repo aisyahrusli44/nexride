@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:geolocator/geolocator.dart';
+
+import '../../../core/services/campus_detector.dart';
 import '../../../core/widgets/women_only_icon.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
@@ -10,7 +13,16 @@ import 'ride_results_screen.dart';
 import '../../../core/widgets/nx_snackbar.dart';
 
 class FindRideScreen extends StatefulWidget {
-  const FindRideScreen({super.key, this.pickupLocation, this.destination});
+  const FindRideScreen({
+    super.key,
+    this.pickupLocation,
+    this.destination,
+    this.fromHome = false,
+  });
+
+  /// Opened from Home "Where Are You Going?": Pickup = nearest place to the
+  /// phone, Date & Time = now (all editable).
+  final bool fromHome;
 
   // Kept for older screens that open Find a ride with these values.
   final String? pickupLocation;
@@ -39,7 +51,9 @@ class _FindRideScreenState extends State<FindRideScreen> {
   @override
   void initState() {
     super.initState();
-    final soon = DateTime.now().add(const Duration(minutes: 30));
+    final soon = widget.fromHome
+        ? DateTime.now()
+        : DateTime.now().add(const Duration(minutes: 30));
     final rounded = DateTime(
       soon.year,
       soon.month,
@@ -51,6 +65,37 @@ class _FindRideScreenState extends State<FindRideScreen> {
     _time = TimeOfDay(hour: rounded.hour, minute: rounded.minute);
     _loadMe();
     _loadSpots();
+    if (widget.fromHome) _prefillNearestPickup();
+  }
+
+  /// Pickup = the nearest NexRide place to where the phone is now.
+  Future<void> _prefillNearestPickup() async {
+    final pos = await CampusDetector.currentPosition();
+    if (pos == null || !mounted || _pickup != null) return;
+    try {
+      final rows = List<Map<String, dynamic>>.from(
+        await _supabase.from('campus_locations').select(),
+      );
+      Map<String, dynamic>? best;
+      var bestM = double.infinity;
+      for (final r in rows) {
+        if (r['is_active'] == false || r['is_hidden'] == true) continue;
+        final lat = (r['latitude'] as num?)?.toDouble();
+        final lng = (r['longitude'] as num?)?.toDouble();
+        if (lat == null || lng == null) continue;
+        final m = Geolocator.distanceBetween(pos.latitude, pos.longitude, lat, lng);
+        if (m < bestM) {
+          bestM = m;
+          best = r;
+        }
+      }
+      debugPrint('Nearest pickup: ${best?['location_name']} (${bestM.round()} m)');
+      if (best != null && mounted && _pickup == null) {
+        setState(() => _pickup = best);
+      }
+    } catch (e) {
+      debugPrint('Nearest pickup: $e');
+    }
   }
 
   // ------------------------------------------------------------- loading
@@ -253,6 +298,18 @@ class _FindRideScreenState extends State<FindRideScreen> {
         destinationLocationId: _destination!['id'].toString(),
         preferredDeparture: wanted,
       );
+      // Rides passing my pickup and destination along their route.
+      var along = <Map<String, dynamic>>[];
+      try {
+        along = await _matchingService.findRidesAlongRoute(
+          pickupLocationId: _pickup!['id'].toString(),
+          destinationLocationId: _destination!['id'].toString(),
+          preferredDeparture: wanted,
+          female: _isFemale,
+        );
+      } catch (e) {
+        debugPrint('Along route search error: $e');
+      }
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute(
@@ -265,6 +322,9 @@ class _FindRideScreenState extends State<FindRideScreen> {
             womenOnlyFirst: _womenOnly,
             pickupId: _pickup!['id'].toString(),
             destinationId: _destination!['id'].toString(),
+            alongRides: along,
+            pickup: _pickup,
+            destination: _destination,
           ),
         ),
       );

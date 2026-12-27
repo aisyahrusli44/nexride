@@ -46,23 +46,27 @@ double metersBetween(GeoPoint a, GeoPoint b) {
 
 /// Where a point sits relative to a route.
 class RouteHit {
-  const RouteHit(this.meters, this.alongMeters);
+  const RouteHit(this.meters, this.alongMeters, [this.segmentIndex = -1]);
 
   /// Shortest distance from the point to the route line.
   final double meters;
 
   /// Distance along the route from the start to the closest spot.
   final double alongMeters;
+
+  /// Index of the closest road segment (point i → i + 1), -1 if none.
+  final int segmentIndex;
 }
 
 /// Closest spot on [route] to [p] (flat-earth projection per segment, fine
 /// for campus distances).
 RouteHit hitRoute(List<GeoPoint> route, GeoPoint p) {
   if (route.isEmpty) return const RouteHit(double.infinity, 0);
-  if (route.length == 1) return RouteHit(metersBetween(route.first, p), 0);
+  if (route.length == 1) return RouteHit(metersBetween(route.first, p), 0, 0);
   final kx = 111320 * math.cos(p.lat * math.pi / 180);
   const ky = 110540.0;
   var best = double.infinity, bestAlong = 0.0, along = 0.0;
+  var bestIdx = -1;
   for (var i = 0; i < route.length - 1; i++) {
     final a = route[i], b = route[i + 1];
     final ax = (a.lng - p.lng) * kx, ay = (a.lat - p.lat) * ky;
@@ -77,10 +81,11 @@ RouteHit hitRoute(List<GeoPoint> route, GeoPoint p) {
     if (d < best) {
       best = d;
       bestAlong = along + t * seg;
+      bestIdx = i;
     }
     along += seg;
   }
-  return RouteHit(best, bestAlong);
+  return RouteHit(best, bestAlong, bestIdx);
 }
 
 /// Keeps a point about every [stepM] metres (plus the last), so the server

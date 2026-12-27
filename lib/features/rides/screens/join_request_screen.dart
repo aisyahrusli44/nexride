@@ -71,7 +71,7 @@ class _JoinRequestScreenState extends State<JoinRequestScreen> {
     } on PostgrestException catch (e) {
       debugPrint('respond_join_request: ${e.message}');
       if (mounted) {
-        nxError(context, e.hint == 'nexride_user' ? e.message : 'Something went wrong. Please try again.');
+        nxError(context, (e.hint == 'nexride_user' || e.code == 'P0001') ? e.message : 'Something went wrong. Please try again.');
         _load();
       }
     } catch (e) {

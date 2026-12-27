@@ -91,11 +91,8 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
   RealtimeChannel? _channel;
   Timer? _tick;
 
-  int get _capacity {
-    final v = _vehicles.where((v) => v['id'].toString() == _vehicleId).toList();
-    if (v.isEmpty) return 4;
-    return ((v.first['seat_capacity'] as num?)?.toInt() ?? 4).clamp(1, 8);
-  }
+  /// Seats a ride can have (chosen per ride; no seat field in Car Details).
+  int get _capacity => 6;
 
   int get _mainSeats => _requests
       .where((r) => _picked.contains(r['id'].toString()))
@@ -128,7 +125,7 @@ class _PickUpRequestsScreenState extends State<PickUpRequestsScreen> {
     return Fare.share(own < trip ? own : trip, n, _rules);
   }
 
-  String get _seatsFullText => 'Your car has $_capacity Seat${_capacity == 1 ? '' : 's'}. Untick a Passenger to choose another.';
+  String get _seatsFullText => 'A ride can have up to $_capacity Seats. Untick a Passenger to choose another.';
 
   /// Seats you can still fill: car seats, or free seats on the ride when
   /// re-offering a freed seat.

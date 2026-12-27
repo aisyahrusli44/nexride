@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../help/faq_rules.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_icons.dart';
 import '../services/eco_service.dart';
@@ -531,53 +532,19 @@ class _EcoDriverBadgeScreenState extends State<EcoDriverBadgeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Nx.greenSoft,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Text(
-                      'KM × Passengers = Eco Points',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: _darkGreen,
-                      ),
-                    ),
+                  RulesInfo(
+                    'Eco Points = KM × Passengers (Last 30 Days)',
+                    topic: RuleTopic.eco,
+                    color: _darkGreen,
+                    fontSize: 13.5,
+                    bold: true,
                   ),
-                  const SizedBox(height: 12),
-                  for (final t in const [
-                    'Earn 1 Eco Point for every KM you drive with each Passenger.',
-                    'Example: 5 KM × 3 Passengers = 15 Points. Driving Alone = 0 Points.',
-                    'Only Trips from the Last 30 Days count, so keep Sharing Rides to keep your Badge.',
-                    'GPS Verified: a Trip counts only when your GPS moved at least 70% of the route KM. Fake trips earn 0 Points.',
-                    'Fair Points: the same Passenger gives you Points for 1 Trip per day only.',
-                    'If your Account is Suspended, your Badge drops one level for 30 days. A Banned Account loses its Badge. Each Report against you that the Admin upholds (Warn or Suspend) takes away 25 Eco Points for 30 days. Dismissed Reports don\'t count.',
-                  ])
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Padding(
-                            padding: EdgeInsets.only(top: 6, right: 8),
-                            child: Icon(Icons.circle, size: 6, color: Nx.green),
-                          ),
-                          Expanded(
-                            child: Text(
-                              t,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                color: Nx.subtle,
-                                height: 1.5,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                  RulesInfo(
+                    'Starter 25 · Advocate 100 · Champion 250',
+                    topic: RuleTopic.eco,
+                    color: Nx.subtle,
+                    fontSize: 13,
+                  ),
                 ],
               ),
             ),

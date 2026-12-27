@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../help/faq_rules.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
@@ -182,10 +183,28 @@ Future<void> askSmsPermissionForSos(BuildContext context) async {
 // Used by Complete Your Profile and Profile → Emergency Contact.
 // ===========================================================================
 
+/// Relationship options, in this order. "Other" shows a text field.
+const kRelationships = [
+  'Father',
+  'Mother',
+  'Guardian',
+  'Sibling',
+  'Spouse',
+  'Relative',
+  'Friend',
+  'Roommate',
+  'Other',
+];
+
 class EmergencyContactDraft extends ChangeNotifier {
   final name = TextEditingController();
+
+  /// The typed relationship when "Other" is chosen (max 30 characters).
   final relationship = TextEditingController();
   final phone = TextEditingController();
+
+  /// The chosen option from [kRelationships], or null.
+  String? relationshipChoice;
   String? nameError;
   String? relationshipError;
   String? phoneError;
@@ -195,9 +214,38 @@ class EmergencyContactDraft extends ChangeNotifier {
 
   void fill(EmergencyContact c) {
     name.text = c.name;
-    relationship.text = c.relationship;
+    // Old free-text values: a matching option is picked, else "Other" + text.
+    final old = c.relationship.trim();
+    final match = kRelationships.where(
+      (o) => o != 'Other' && o.toLowerCase() == old.toLowerCase(),
+    );
+    if (old.isEmpty) {
+      relationshipChoice = null;
+      relationship.text = '';
+    } else if (match.isNotEmpty) {
+      relationshipChoice = match.first;
+      relationship.text = '';
+    } else {
+      relationshipChoice = 'Other';
+      relationship.text = old.length > 30 ? old.substring(0, 30) : old;
+    }
     phone.text = nxPhone(c.phone);
     notifyListeners();
+  }
+
+  void chooseRelationship(String? v) {
+    relationshipChoice = v;
+    relationshipError = null;
+    notifyListeners();
+  }
+
+  /// The red popup text for the first problem, or null.
+  String? get popupMessage {
+    if (relationshipError != null) return relationshipError;
+    if (nameError != null || phoneError != null) {
+      return 'Please complete your Emergency Contact.';
+    }
+    return null;
   }
 
   void clearError(String field) {
@@ -215,10 +263,17 @@ class EmergencyContactDraft extends ChangeNotifier {
   /// Checks the fields; returns the contact, or null (errors shown).
   EmergencyContact? validate() {
     final n = name.text.trim();
-    final r = relationship.text.trim();
+    final other = relationship.text.trim();
+    final r = relationshipChoice == 'Other' ? other : (relationshipChoice ?? '');
     final p = cleanPhone(phone.text);
     nameError = n.isEmpty ? 'Enter the name of your Emergency Contact.' : null;
-    relationshipError = r.isEmpty ? 'Enter how you know them, e.g. Mother.' : null;
+    relationshipError = relationshipChoice == null
+        ? 'Please choose a Relationship.'
+        : relationshipChoice == 'Other' && other.isEmpty
+        ? 'Please type the Relationship.'
+        : other.length > 30 && relationshipChoice == 'Other'
+        ? 'Relationship can be up to 30 characters.'
+        : null;
     phoneError = !isValidMyPhone(p)
         ? 'Enter a valid Malaysian number, e.g. 019-876 5432.'
         : (myPhone != null && cleanPhone(myPhone!) == p)
@@ -231,7 +286,7 @@ class EmergencyContactDraft extends ChangeNotifier {
     return EmergencyContact(
       nxTitleCase(n),
       p,
-      relationship: nxTitleCase(r),
+      relationship: relationshipChoice == 'Other' ? nxTitleCase(r) : r,
     );
   }
 
@@ -326,14 +381,7 @@ class EmergencyContactCard extends StatelessWidget {
             children: [
               Expanded(
                 flex: 10,
-                child: _field(
-                  'Relationship',
-                  draft.relationship,
-                  draft.relationshipError,
-                  hint: 'e.g. Mother',
-                  onChanged: () => draft.clearError('relationship'),
-                  caps: TextCapitalization.words,
-                ),
+                child: _relationshipDropdown(),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -349,6 +397,18 @@ class EmergencyContactCard extends StatelessWidget {
               ),
             ],
           ),
+          if (draft.relationshipChoice == 'Other') ...[
+            const SizedBox(height: 10),
+            _field(
+              'Type the Relationship',
+              draft.relationship,
+              draft.relationshipChoice == 'Other' ? draft.relationshipError : null,
+              hint: 'e.g. Aunt',
+              onChanged: () => draft.clearError('relationship'),
+              caps: TextCapitalization.words,
+              maxLength: 30,
+            ),
+          ],
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(10),
@@ -375,6 +435,61 @@ class EmergencyContactCard extends StatelessWidget {
     ),
   );
 
+  Widget _relationshipDropdown() {
+    final err = draft.relationshipChoice == 'Other' ? null : draft.relationshipError;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Relationship',
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF3F3F46),
+          ),
+        ),
+        const SizedBox(height: 4),
+        DropdownButtonFormField<String>(
+          // Rebuilt when the saved contact loads, so the old value shows.
+          key: ValueKey('rel-${draft.relationshipChoice}'),
+          initialValue: draft.relationshipChoice,
+          isExpanded: true,
+          hint: const Text('Choose', style: TextStyle(fontSize: 14)),
+          items: [
+            for (final o in kRelationships)
+              DropdownMenuItem(value: o, child: Text(o, style: const TextStyle(fontSize: 14))),
+          ],
+          onChanged: draft.chooseRelationship,
+          style: const TextStyle(fontSize: 14, color: Nx.ink),
+          decoration: InputDecoration(
+            errorText: err,
+            errorMaxLines: 3,
+            isDense: true,
+            filled: true,
+            fillColor: Colors.white,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: Color(0xFFE4E4E7), width: 1.5),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: Nx.purple, width: 1.5),
+            ),
+            errorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: Color(0xFFDC2626), width: 1.5),
+            ),
+            focusedErrorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: Color(0xFFDC2626), width: 1.5),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _field(
     String label,
     TextEditingController c,
@@ -383,6 +498,7 @@ class EmergencyContactCard extends StatelessWidget {
     required VoidCallback onChanged,
     TextCapitalization caps = TextCapitalization.none,
     TextInputType? keyboard,
+    int? maxLength,
   }) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -399,6 +515,7 @@ class EmergencyContactCard extends StatelessWidget {
         controller: c,
         keyboardType: keyboard,
         textCapitalization: caps,
+        maxLength: maxLength,
         onChanged: (_) => onChanged(),
         onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),
         style: const TextStyle(fontSize: 14),
@@ -470,7 +587,7 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
     if (_saving) return;
     final c = _draft.validate();
     if (c == null) {
-      nxError(context, 'Please complete your Emergency Contact.');
+      nxError(context, _draft.popupMessage ?? 'Please complete your Emergency Contact.');
       return;
     }
     setState(() => _saving = true);
@@ -479,7 +596,7 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
       if (!mounted) return;
       await askSmsPermissionForSos(context);
       if (!mounted) return;
-      showAppSnack(context, 'Emergency contact saved successfully.');
+      showAppSnack(context, 'Emergency Contact Saved.');
       Navigator.of(context).pop(true);
     } catch (e) {
       debugPrint('Save emergency contact failed: $e');
@@ -887,11 +1004,9 @@ class _SosSheetState extends State<_SosSheet> {
       }
       final ride = m['ride_code'] == null
           ? ''
-          : ', Driver ${m['driver'] ?? '-'}, ${m['car'] ?? '-'} · ${m['plate'] ?? '-'}, Ride ${m['ride_code']} (${m['route'] ?? '-'})';
+          : ' · Ride ${m['ride_code']}';
       return _box(Nx.greenSoft, Nx.green, const Icon(Icons.check_circle_rounded, color: Nx.green, size: 20),
-          'Alert sent to $who by SMS and to NexRide Admin. Sent automatically: your Location when SOS was pressed '
-          '(${m['pressed_at'] ?? '-'}), Live Location link, Last Known Location$ride. '
-          'Phone numbers are sent to NexRide Admin only. Live Location keeps sharing until you are safe.');
+          'Alert sent to $who by SMS and to NexRide Admin$ride.$live');
     }
     if (_s.smsAppOpened) {
       return _box(Nx.amberSoft, Nx.amber, const Icon(Icons.sms_outlined, color: Nx.amber, size: 20),
@@ -930,7 +1045,13 @@ class _SosSheetState extends State<_SosSheet> {
               'Emergency Help',
               style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Nx.red),
             ),
-            const SizedBox(height: 10),
+            const RulesInfo(
+              'Sends SMS To Your Emergency Contact',
+              topic: RuleTopic.sos,
+              driver: false,
+              color: Nx.subtle,
+            ),
+            const SizedBox(height: 6),
             _banner(),
             const SizedBox(height: 12),
             _SosOption(

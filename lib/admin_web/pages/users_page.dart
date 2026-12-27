@@ -345,14 +345,12 @@ class _UsersPageState extends State<UsersPage> {
   }
 }
 
-/// The Matric No. at the start of a UPSI email
-/// (d20231077777@siswa.upsi.edu.my -> D20231077777), or '' when the email
-/// doesn't start with one.
+/// The Matric No. of a UPSI siswa email: the part before "@", uppercased
+/// (d20231077777@siswa.upsi.edu.my -> D20231077777). '' for other emails.
 String matricFromUpsi(String? email) {
   final e = (email ?? '').trim();
-  if (!e.contains('@')) return '';
-  final m = e.split('@').first.toUpperCase();
-  return RegExp(r'^[A-Z][0-9]{6,12}$').hasMatch(m) ? m : '';
+  if (!e.toLowerCase().endsWith('@siswa.upsi.edu.my')) return '';
+  return e.substring(0, e.indexOf('@')).toUpperCase();
 }
 
 /// Status chip in the canvas colours (Users list + details).
@@ -806,7 +804,6 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
                           .where((x) => x != null && '$x'.isNotEmpty)
                           .join(' '),
                       vehicle['registration_number'],
-                      if (vehicle['seat_capacity'] != null) '${vehicle['seat_capacity']} Seats',
                     ].where((x) => x != null && '$x'.isNotEmpty).join(' · '),
             ),
             CTile('Eco Badge', isDriver ? _ecoText(eco) : '-'),

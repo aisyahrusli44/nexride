@@ -23,6 +23,30 @@ class CampusDetector {
   /// How close (in metres) counts as "at" a campus.
   static const double _radiusMetres = 1500;
 
+  /// The phone's position, or null (GPS off, permission denied, timeout).
+  /// Asks for permission once if needed. Never throws.
+  static Future<Position?> currentPosition() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return null;
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        return null;
+      }
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 8),
+        ),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 'KSAS', 'KSAJS', or null. Used by the weather screen.
   static Future<String?> detect() async => (await locate()).campus;
 

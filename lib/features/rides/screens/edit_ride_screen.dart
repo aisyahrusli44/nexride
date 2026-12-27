@@ -35,7 +35,11 @@ class _EditRideScreenState extends State<EditRideScreen> {
   late DateTime _date;
   late TimeOfDay _time;
   int _seats = 1;
-  int _capacity = 4;
+  /// Seats a ride can offer (chosen per ride, not saved with the car).
+  static const _capacity = 6;
+
+  /// Seats as last saved, to put back when a change is refused.
+  int _savedSeats = 1;
   int _wait = 0;
 
   RouteDistance? _distance;
@@ -52,7 +56,8 @@ class _EditRideScreenState extends State<EditRideScreen> {
         DateTime.now().add(const Duration(hours: 1));
     _date = DateTime(dep.year, dep.month, dep.day);
     _time = TimeOfDay(hour: dep.hour, minute: dep.minute);
-    _seats = (widget.ride['available_seats'] as num?)?.toInt() ?? 1;
+    // Seats offered for this ride (free + accepted).
+    _seats = ((widget.ride['seats_offered'] ?? widget.ride['available_seats']) as num?)?.toInt() ?? 1;
     _wait = (widget.ride['wait_minutes'] as num?)?.toInt() ?? 0;
     _notesController.text = widget.ride['notes']?.toString() ?? '';
     _load();
@@ -76,22 +81,12 @@ class _EditRideScreenState extends State<EditRideScreen> {
         return null;
       }
 
-      // Extra columns (wait, distance) and seat capacity of the car.
+      // Extra columns (wait, distance, seats offered).
       final extra = await _supabase
           .from('rides')
-          .select('wait_minutes, distance_km, vehicle_id')
+          .select('wait_minutes, distance_km, seats_offered, available_seats')
           .eq('id', widget.ride['id'])
           .maybeSingle();
-      int capacity = 4;
-      final vehicleId = extra?['vehicle_id'] ?? widget.ride['vehicle_id'];
-      if (vehicleId != null) {
-        final v = await _supabase
-            .from('vehicles')
-            .select('seat_capacity')
-            .eq('id', vehicleId)
-            .maybeSingle();
-        capacity = ((v?['seat_capacity'] as num?)?.toInt() ?? 4).clamp(1, 8);
-      }
 
       final rules = await FareRules.load();
       if (!mounted) return;
@@ -108,8 +103,10 @@ class _EditRideScreenState extends State<EditRideScreen> {
             fromGoogle: true,
           );
         }
-        _capacity = capacity;
+        final offered = (extra?['seats_offered'] as num?)?.toInt();
+        if (offered != null) _seats = offered;
         _seats = _seats.clamp(1, _capacity);
+        _savedSeats = _seats;
         _loading = false;
       });
     } catch (e) {
@@ -216,12 +213,38 @@ class _EditRideScreenState extends State<EditRideScreen> {
 
     setState(() => _saving = true);
     try {
+      // Seats first (1–6, never fewer than accepted Passengers, not after
+      // Start Trip). If that fails nothing else is changed.
+      final rideId = widget.ride['id'].toString();
+      final taken = await _supabase
+          .from('bookings')
+          .select('id')
+          .eq('ride_id', rideId)
+          .eq('status', 'accepted');
+      final accepted = (taken as List).length;
+      if (_seats < accepted) {
+        setState(() {
+          _seats = _savedSeats;
+          _saving = false;
+        });
+        return _toast(
+          "You already accepted $accepted Passenger${accepted == 1 ? '' : 's'}. Seats can't be fewer than that.",
+          error: true,
+        );
+      }
+      final seatRes = await _supabase.rpc('set_ride_seats', params: {
+        'p_ride': rideId,
+        'p_seats': _seats,
+      });
+      final free = ((seatRes as Map)['available_seats'] as num?)?.toInt() ?? (_seats - accepted);
+      _savedSeats = _seats;
+
       await _rideService.updateRide(
-        rideId: widget.ride['id'].toString(),
+        rideId: rideId,
         pickupLocationId: _pickup!['id'].toString(),
         destinationLocationId: _destination!['id'].toString(),
         departureTime: departure,
-        availableSeats: _seats,
+        availableSeats: free,
         fare: Fare.of(_distance!.km, 1, _rules).eachPays,
         notes: _notesController.text.trim().isEmpty
             ? null
@@ -239,6 +262,7 @@ class _EditRideScreenState extends State<EditRideScreen> {
       Navigator.of(context).pop(true);
     } on PostgrestException catch (e) {
       debugPrint('Edit ride failed: ${e.message}');
+      if (mounted && e.message.contains('Seats')) setState(() => _seats = _savedSeats);
       _toast(e.hint == 'nexride_user' ? e.message : 'Could not update the ride. Please try again.', error: true);
     } catch (e) {
       debugPrint('Edit ride save failed: $e');
@@ -400,10 +424,10 @@ class _EditRideScreenState extends State<EditRideScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    _label('Available passenger seats'),
-                                    Text(
-                                      'Max $_capacity for this vehicle',
-                                      style: const TextStyle(
+                                    _label('Seats for This Ride'),
+                                    const Text(
+                                      '1 to $_capacity Seats · Never fewer than accepted Passengers',
+                                      style: TextStyle(
                                         fontSize: 12,
                                         color: Nx.muted,
                                       ),
@@ -453,7 +477,7 @@ class _EditRideScreenState extends State<EditRideScreen> {
                             const SizedBox(height: 8),
                             Text(
                               '${_distance!.km.toStringAsFixed(1)} KM → ${Fare.of(_distance!.km, 1, _rules).kmRounded} KM × ${_rules.perKmLabel} per KM. '
-                              'Fixed: Drivers can\'t change the fare. Each Pays = (Trip Fare + ${_rules.perKmLabel} × (Passengers − 1)) ÷ Passengers, Rounded Up to RM 0.50. No Surge Pricing.',
+                              'Fixed: Drivers can\'t change the fare. Each Pays = (Trip Fare + ${_rules.perKmLabel} × (Passengers − 1)) ÷ Passengers (by route segment for Passengers who get off earlier). No Surge Pricing.',
                               style: const TextStyle(
                                 fontSize: 12,
                                 color: Nx.muted,

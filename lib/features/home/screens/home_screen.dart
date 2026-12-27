@@ -18,7 +18,6 @@ import '../../notifications/screens/notifications_screen.dart';
 import '../../notifications/services/notification_service.dart';
 import '../../profile/screens/profile_screen.dart';
 import '../../rides/screens/booking_requests_screen.dart';
-import '../../rides/screens/destination_search_screen.dart';
 import '../../rides/screens/find_ride_screen.dart';
 import '../../rides/services/booking_request_count.dart';
 import '../../sustainability/screens/eco_driver_badge_screen.dart';
@@ -529,7 +528,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             shadowColor: Colors.black26,
             child: InkWell(
               borderRadius: BorderRadius.circular(14),
-              onTap: () => _push(const DestinationSearchScreen()),
+              onTap: () => _push(const FindRideScreen(fromHome: true)),
               child: const SizedBox(
                 height: 52,
                 child: Padding(
@@ -539,7 +538,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       Icon(Icons.search_rounded, color: Nx.purple, size: 22),
                       SizedBox(width: 12),
                       Text(
-                        'Where are you going?',
+                        'Where Are You Going?',
                         style: TextStyle(fontSize: 15, color: Nx.subtle),
                       ),
                     ],

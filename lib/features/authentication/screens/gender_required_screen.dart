@@ -91,26 +91,19 @@ Future<ProfileStep> nextProfileStep() async {
     }
   }
 
-  // 2. Matric No. (Item 54c): typed at Register. Google Sign In (or an
-  //    older account) gets it from the UPSI email. No extra page: if the
-  //    server refuses it (e.g. already registered) the student goes on and
-  //    NexRide Admin can fix it.
-  try {
-    final row = await db.from('profiles').select('matric_no').eq('id', user.id).maybeSingle();
-    final has = (row?['matric_no']?.toString().trim() ?? '').isNotEmpty;
-    if (!has) {
-      final meta = normaliseMatric((user.userMetadata ?? {})['matric_no']?.toString());
-      final matric = meta.isNotEmpty ? meta : matricFromUpsiEmail(user.email);
-      if (matric.isNotEmpty) {
-        try {
-          await db.rpc('set_my_matric', params: {'p_matric': matric});
-        } catch (e) {
-          debugPrint('Matric from email: $e');
-        }
+  // 2. Matric No. = the part of the siswa email before "@" (uppercased),
+  //    saved automatically. No page, no format check; never blocks Home.
+  //    Staff emails (@upsi.edu.my) don't need one.
+  final matric = matricFromUpsiEmail(user.email);
+  if (matric.isNotEmpty) {
+    try {
+      final row = await db.from('profiles').select('matric_no').eq('id', user.id).maybeSingle();
+      if ((row?['matric_no']?.toString().trim() ?? '').isEmpty) {
+        await db.rpc('set_my_matric', params: {'p_matric': matric});
       }
+    } catch (e) {
+      debugPrint('Matric from email not saved: $e'); // tried again next time
     }
-  } catch (e) {
-    debugPrint('Matric step: $e');
   }
 
   // 3. Gender + Emergency Contact.
@@ -210,7 +203,10 @@ class _GenderRequiredScreenState extends State<GenderRequiredScreen> {
       return;
     }
     if (contact == null) {
-      nxError(context, 'Please add your Emergency Contact to continue.');
+      nxError(
+        context,
+        _contact.relationshipError ?? 'Please add your Emergency Contact to continue.',
+      );
       return;
     }
     final uid = _db.auth.currentUser?.id;

@@ -205,7 +205,8 @@ class RideService {
       pickupLocation: pickup,
       destination: dropoff,
       departureTime: departureTime,
-      availableSeats: availableSeats,
+      // A full ride (0 free seats) can still be edited; seats are checked by set_ride_seats.
+      availableSeats: availableSeats < 1 ? 1 : availableSeats,
       fare: fare,
       notes: notes,
     );
@@ -225,7 +226,7 @@ class RideService {
         })
         .eq('id', rideId.trim())
         .eq('driver_id', userId)
-        .eq('status', 'available')
+        .inFilter('status', ['available', 'full'])
         .select()
         .maybeSingle();
 

@@ -25,7 +25,8 @@ class _AddEditVehicleScreenState extends State<AddEditVehicleScreen> {
 
   final VehicleService _vehicleService = VehicleService();
 
-  int _seatCapacity = 4;
+  /// Seats are chosen for each ride (Offer a Ride), not saved with the car.
+  static const int _seatCapacity = 6;
   bool _isSaving = false;
 
   bool get _isEditing => widget.vehicle != null;
@@ -43,12 +44,6 @@ class _AddEditVehicleScreenState extends State<AddEditVehicleScreen> {
           vehicle['registration_number']?.toString() ?? '';
 
       _colorController.text = vehicle['color']?.toString() ?? '';
-
-      final capacity = vehicle['seat_capacity'];
-
-      if (capacity is int && capacity >= 1 && capacity <= 8) {
-        _seatCapacity = capacity;
-      }
     }
   }
 
@@ -292,28 +287,7 @@ class _AddEditVehicleScreenState extends State<AddEditVehicleScreen> {
               ),
               const SizedBox(height: 12),
 
-              DropdownButtonFormField<int>(
-                initialValue: _seatCapacity,
-                decoration: _inputDecoration(
-                  label: 'Passenger capacity',
-                  icon: Icons.event_seat_outlined,
-                ),
-                items: List.generate(
-                  8,
-                  (index) => DropdownMenuItem<int>(
-                    value: index + 1,
-                    child: Text('${index + 1} passenger(s)'),
-                  ),
-                ),
-                onChanged: _isSaving
-                    ? null
-                    : (value) {
-                        if (value != null) {
-                          setState(() => _seatCapacity = value);
-                        }
-                      },
-              ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 6),
 
               Container(
                 padding: const EdgeInsets.all(14),
