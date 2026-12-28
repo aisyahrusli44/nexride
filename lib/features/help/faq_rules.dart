@@ -43,10 +43,9 @@ const List<RuleSection> kDriverRules = [
     'Fare is Fixed. Drivers cannot change the price.',
   ]),
   RuleSection(RuleTopic.sharedFare, '3. Shared Fare', [
-    'Share More, Pay Less: each Passenger pays less when sharing, and you earn more.',
-    'Each part of the route costs KM × RM1 + RM1 for each extra Passenger, split equally among the Passengers in the car for that part.',
+    'The fare is split equally among the Passengers in the car, rounded up to the nearest RM0.50, so you never earn less than a solo trip.',
     'Passengers who get off earlier only pay for the part they ride.',
-    'Example: A rides KHAR → PT (6 KM), B rides KHAR → ZUS (4 KM). A pays RM4.50, B pays RM2.50, and you earn RM7.00.',
+    'Example: 9 KM trip: 1 Passenger RM9.00, 2 Passengers RM4.50 each, 4 Passengers RM2.50 each (you earn RM10.00).',
   ]),
   RuleSection(RuleTopic.seats, '4. Seats', [
     'Choose the number of Seats each time you offer a ride (1–6).',
@@ -116,10 +115,9 @@ const List<RuleSection> kPassengerRules = [
     'You only pay for the part of the route you ride.',
   ]),
   RuleSection(RuleTopic.sharedFare, '4. Shared Fare', [
-    'Share More, Pay Less: the more Passengers sharing the ride, the less each person pays.',
-    'Each part of the route costs KM × RM1 + RM1 for each extra Passenger, split equally among the Passengers for that part.',
-    'Example: A rides KHAR → PT (6 KM), B rides KHAR → ZUS (4 KM). A pays RM4.50 instead of RM6, B pays RM2.50 instead of RM4.',
-    'Your fare may change when other Passengers join or cancel, and is locked once the trip starts.',
+    'The more Passengers share the ride, the less each person pays.',
+    'Example: 9 KM trip: alone RM9.00, with 1 other Passenger RM4.50, with 3 others RM2.50.',
+    'Your fare can only go down, never up, after you book. It is locked once the trip starts.',
   ]),
   RuleSection(RuleTopic.safeRide, '5. Safe Ride Rules', [
     'Female Passengers are only matched with female Drivers, or with male Drivers carrying more than one female Passenger.',

@@ -47,7 +47,6 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
 
   Map<String, dynamic> _ride = {};
   List<Map<String, dynamic>> _people = [];
-  final Set<String> _here = {}; // passengers the driver marked "Here"
   LatLng? _pickup;
   LatLng? _dest;
   List<LatLng> _route = const [];
@@ -538,8 +537,8 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
         'Waiting at Pickup',
         _carWrong
             ? 'A Passenger said this is not the right car. The trip can\'t start. NexRide Admin was alerted.'
-            : 'Start when everyone is in the car and has tapped Correct Car. '
-                  '${_carChecks.values.where((v) => v == 'correct').length} of ${_carChecks.length} checked.',
+            : 'Tap Start Trip When Every Passenger Has Tapped Correct Car. '
+                  '${_carChecks.values.where((v) => v == 'correct').length} of ${_carChecks.length} In Car.',
       ),
       TripStage.started => (
         _eta == null ? 'Heading to $_destName' : 'Destination in ${_eta!.minutes} min',
@@ -665,26 +664,22 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
     }
   }
 
-  /// Every Passenger who is not a No-show tapped Correct Car.
+  /// Every accepted Passenger tapped Correct Car.
   bool get _allCarsChecked =>
       _carChecks.isNotEmpty && _carChecks.values.every((v) => v == 'correct');
   bool get _carWrong => _carChecks.values.any((v) => v == 'wrong');
 
   Widget _passengerRow(Map<String, dynamic> p) {
-    final row = _passengerMain(p);
-    final noShow = p['booking_status']?.toString() == 'no_show';
-    return noShow ? Opacity(opacity: 0.55, child: row) : row;
-  }
-
-  Widget _passengerMain(Map<String, dynamic> p) {
-    final uid = p['passenger_id'].toString();
     final name = p['name']?.toString() ?? 'Passenger';
-    final noShow = p['booking_status']?.toString() == 'no_show';
-    final (chip, fg, bg) = noShow ? ('No-show', Nx.red, Nx.redSoft) : switch (_stage) {
+    // At the pickup the chip follows the Passenger's own Check the Car answer.
+    final check = _carChecks[p['booking_id']?.toString()];
+    final (chip, fg, bg) = switch (_stage) {
       TripStage.started || TripStage.completed => ('On Board', Nx.green, Nx.greenSoft),
-      TripStage.arrived => _here.contains(uid)
-          ? ('Here', Nx.green, Nx.greenSoft)
-          : ('Coming', Nx.amber, Nx.amberSoft),
+      TripStage.arrived => switch (check) {
+          'correct' => ('In Car ✓', Nx.green, Nx.greenSoft),
+          'wrong' => ('Not This Car', Nx.red, Nx.redSoft),
+          _ => ('Coming', Nx.amber, Nx.amberSoft),
+        },
       _ => ('Pickup', Nx.purple, Nx.purpleSoft),
     };
     final chipWidget = NxPill(chip, color: fg, background: bg);
@@ -723,19 +718,7 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
             ),
           ),
           const SizedBox(width: 6),
-          _stage == TripStage.arrived && !noShow
-              ? Semantics(
-                  button: true,
-                  label: 'Mark $name as ${_here.contains(uid) ? 'coming' : 'here'}',
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => setState(() {
-                      _here.contains(uid) ? _here.remove(uid) : _here.add(uid);
-                    }),
-                    child: chipWidget,
-                  ),
-                )
-              : chipWidget,
+          chipWidget,
           IconButton(
             tooltip: 'Chat with $name',
             icon: const Icon(Icons.chat_bubble_outline_rounded, color: Nx.pink, size: 20),
