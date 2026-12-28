@@ -1227,7 +1227,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          const RulesInfo('Share More, Pay Less: Fare Split Equally (Rounded Up To RM0.50)', topic: RuleTopic.sharedFare),
+          const RulesInfo('Share More, Pay Less: Your Part + RM1 Shared Ride Fee', topic: RuleTopic.sharedFare),
           const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),

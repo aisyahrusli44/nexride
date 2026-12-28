@@ -477,7 +477,7 @@ class _EditRideScreenState extends State<EditRideScreen> {
                             const SizedBox(height: 8),
                             Text(
                               '${_distance!.km.toStringAsFixed(1)} KM → ${Fare.of(_distance!.km, 1, _rules).kmRounded} KM × ${_rules.perKmLabel} per KM. '
-                              'Fixed: Drivers can\'t change the fare. Each Pays = Trip Fare ÷ Passengers, Rounded Up to RM 0.50 (by route segment for Passengers who get off earlier). No Surge Pricing.',
+                              'Fixed: Drivers can\'t change the fare. Each Pays = Your Part + RM 1 Shared Ride Fee (2+ Passengers), Rounded Up to RM 0.50 (by route segment for Passengers who get off earlier). No Surge Pricing.',
                               style: const TextStyle(
                                 fontSize: 12,
                                 color: Nx.muted,

@@ -456,19 +456,19 @@ class _FareSettingsPageState extends State<FareSettingsPage> {
       ),
       Text('• Trip Fare = KM × Fare per KM.'),
       Text(
-        '• Everyone on the whole route: Each Pays = Trip Fare ÷ Passengers, Rounded Up to RM 0.50, and never more than riding alone.',
+        '• Everyone on the whole route: Each Pays = Trip Fare ÷ Passengers + RM 1 Shared Ride Fee (2 or more Passengers), Rounded Up to RM 0.50, and never more than riding alone.',
       ),
       Text(
-        '• Example: 9 KM trip · 1 Passenger RM 9.00 · 2 Passengers RM 4.50 each · 4 Passengers RM 2.50 each (Driver RM 10.00).',
+        '• Example: 9 KM trip · 1 Passenger RM 9.00 · 2 Passengers RM 5.50 each (Driver RM 11.00) · 4 Passengers RM 3.50 each (Driver RM 14.00).',
       ),
       Text(
-        '• Fare by Route Segment: the route is cut where each Passenger gets on or off (whole KM). Each part costs part KM × Fare per KM, split equally among the Passengers in it, then each fare is Rounded Up to RM 0.50. Example: 6 KM trip, A to the end, B gets off at 4 KM: A RM 4.00, B RM 2.00, Driver RM 6.00.',
+        '• Fare by Route Segment: the route is cut where each Passenger gets on or off (whole KM). Each part costs part KM × Fare per KM, split equally among the Passengers in it, plus the RM 1 Shared Ride Fee, then each fare is Rounded Up to RM 0.50. Example: 8 KM trip, A and B to the end, C gets off at 3 KM: A RM 4.50, B RM 4.50, C RM 2.00, Driver RM 11.00.',
       ),
       Text(
         '• No Surge Pricing: the fare never changes with time, rain or demand.',
       ),
       Text(
-        '• A share is recalculated when Passengers join or leave, but never goes above the share shown when booking.',
+        '• A share is recalculated when Passengers join or leave (it can go back up after a cancel), but never goes above the share shown when booking.',
       ),
       Text('• The share is locked when booking closes.'),
     ],

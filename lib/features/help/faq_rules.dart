@@ -43,9 +43,8 @@ const List<RuleSection> kDriverRules = [
     'Fare is Fixed. Drivers cannot change the price.',
   ]),
   RuleSection(RuleTopic.sharedFare, '3. Shared Fare', [
-    'The fare is split equally among the Passengers in the car, rounded up to the nearest RM0.50, so you never earn less than a solo trip.',
-    'Passengers who get off earlier only pay for the part they ride.',
-    'Example: 9 KM trip: 1 Passenger RM9.00, 2 Passengers RM4.50 each, 4 Passengers RM2.50 each (you earn RM10.00).',
+    'Each Passenger pays their part of the route plus a RM1 Shared Ride Fee, so every extra Passenger adds RM1 to your earnings.',
+    'Example (9 KM): 1 Passenger RM9.00 · 2 Passengers RM5.50 each (you earn RM11.00) · 4 Passengers RM3.50 each (you earn RM14.00).',
   ]),
   RuleSection(RuleTopic.seats, '4. Seats', [
     'Choose the number of Seats each time you offer a ride (1–6).',
@@ -115,9 +114,9 @@ const List<RuleSection> kPassengerRules = [
     'You only pay for the part of the route you ride.',
   ]),
   RuleSection(RuleTopic.sharedFare, '4. Shared Fare', [
-    'The more Passengers share the ride, the less each person pays.',
-    'Example: 9 KM trip: alone RM9.00, with 1 other Passenger RM4.50, with 3 others RM2.50.',
-    'Your fare can only go down, never up, after you book. It is locked once the trip starts.',
+    'You pay only your part of the route plus a RM1 Shared Ride Fee. The more Passengers share, the less you pay.',
+    'Example (9 KM): alone RM9.00 · with 1 other Passenger RM5.50 · with 3 others RM3.50.',
+    'Your fare will never be higher than what you saw when you booked. It is locked once the trip starts.',
   ]),
   RuleSection(RuleTopic.safeRide, '5. Safe Ride Rules', [
     'Female Passengers are only matched with female Drivers, or with male Drivers carrying more than one female Passenger.',
