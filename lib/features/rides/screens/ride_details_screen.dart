@@ -9,6 +9,7 @@ import '../../drivers/screens/driver_profile_screen.dart';
 import '../../sustainability/widgets/eco_verified_badge.dart';
 import '../../intelligent_features/smart_matching/smart_matching_service.dart';
 import '../../../core/widgets/nx_snackbar.dart';
+import '../../../core/widgets/safe_ride_dialog.dart';
 import '../widgets/location_picker.dart' show nxTimeLabel;
 
 class RideDetailsScreen extends StatefulWidget {
@@ -165,6 +166,29 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
       return;
     }
 
+    // Safe Ride Rules (Item 65). The database checks these too.
+    final g = _gender;
+    final maleDriver = g?['driver_gender'] == 'male';
+    final iAmFemale = g?['my_gender'] == 'female';
+    final iAmMale = g?['my_gender'] == 'male';
+    final offered = (g?['seats_offered'] as num?)?.toInt() ??
+        (_ride['seats_offered'] as num?)?.toInt();
+    if (maleDriver && iAmFemale && offered != null && offered <= 1) {
+      _showMessage('Safe Ride Rule: This Ride Has Only 1 Seat.', error: true);
+      return;
+    }
+    if (maleDriver && iAmMale && g?['someone_waiting'] == true && seats <= 1) {
+      _showMessage(
+        'The Last Seat Is Reserved For A Female Passenger (Safe Ride Rule).',
+        error: true,
+      );
+      return;
+    }
+    // She would be the only woman with a Male Driver.
+    final firstWoman = maleDriver &&
+        iAmFemale &&
+        ((g?['female_passengers'] as num?)?.toInt() ?? 0) == 0;
+
     setState(() => _isBooking = true);
     try {
       final existing = await _supabase
@@ -189,6 +213,15 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
       });
 
       if (!mounted) return;
+      if (firstWoman) {
+        await showSafeRideDialog(
+          context,
+          'Safe Ride Rule: This Driver Is Male. Your Booking Will Be Confirmed When '
+          'Another Female Passenger Joins. If No One Joins Before Start Trip, Your '
+          'Booking Is Cancelled For Free.',
+        );
+        if (!mounted) return;
+      }
       _showMessage(
         'Request sent! You will be notified when the driver accepts.',
       );

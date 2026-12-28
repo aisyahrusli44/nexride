@@ -702,20 +702,37 @@ const String kUpsiSecurityLabel = '05-450 6810 · Campus security office';
 
 const MethodChannel _smsChannel = MethodChannel('nexride/sms');
 
-/// Sends an SMS straight from the phone (needs SEND_SMS). False when the
-/// permission is missing or sending failed.
-Future<bool> _sendSmsDirect(String phone, String text) async {
+/// Malaysian number in +60 format for SmsManager: "019-552 3410" → "+60195523410".
+String smsPhone(String s) {
+  final c = cleanPhone(s);
+  if (c.startsWith('+')) return c;
+  if (c.startsWith('60')) return '+$c';
+  if (c.startsWith('0')) return '+6$c';
+  return c;
+}
+
+/// Sends an SMS straight from the phone (needs SEND_SMS) and waits for
+/// Android's real "sent" result. Asks for the permission here if it is still
+/// off (e.g. accounts that skipped Complete Your Profile).
+/// Returns (sent, error); error 'permission' = not allowed.
+Future<(bool, String?)> _sendSmsDirect(String phone, String text) async {
   try {
-    final granted = await Permission.sms.isGranted;
-    if (!granted) return false;
-    final ok = await _smsChannel.invokeMethod<bool>('send', {
-      'phone': cleanPhone(phone),
+    var granted = await Permission.sms.isGranted;
+    if (!granted) granted = (await Permission.sms.request()).isGranted;
+    if (!granted) return (false, 'permission');
+    final r = await _smsChannel.invokeMethod<Object?>('send', {
+      'phone': smsPhone(phone),
       'text': text,
-    });
-    return ok == true;
+    }).timeout(const Duration(seconds: 30));
+    if (r is Map) {
+      final ok = r['ok'] == true;
+      final err = r['error']?.toString();
+      return (ok, ok ? null : (err == null || err.isEmpty ? 'Unknown error' : err));
+    }
+    return (r == true, r == true ? null : 'Unknown error');
   } catch (e) {
     debugPrint('SOS SMS failed: $e');
-    return false;
+    return (false, e.toString());
   }
 }
 
@@ -723,7 +740,7 @@ Future<bool> _sendSmsDirect(String phone, String text) async {
 Future<bool> _openSmsApp(String phone, String text) async {
   try {
     return await launchUrl(
-      Uri(scheme: 'sms', path: cleanPhone(phone), queryParameters: {'body': text}),
+      Uri(scheme: 'sms', path: smsPhone(phone), queryParameters: {'body': text}),
     );
   } catch (_) {
     return false;
@@ -748,11 +765,18 @@ class SosSession extends ChangeNotifier {
   Map<String, dynamic> summary = const {};
   bool smsSent = false;
   bool smsAppOpened = false;
+  /// Why the direct SMS failed (shown in red), e.g. "No mobile signal".
+  String? smsError;
   String? error;
   Timer? _timer;
 
   bool get active => id != null || starting;
   String get contactPhone => (contact['phone'] ?? '').toString();
+  /// "Rahman bin Ismail" (or the relationship when there is no name).
+  String get contactName {
+    final name = (contact['name'] ?? '').toString().trim();
+    return name.isEmpty ? contactLabel : name;
+  }
   String get contactLabel {
     final rel = (contact['relationship'] ?? '').toString().trim();
     if (rel.isNotEmpty) return '${rel[0].toUpperCase()}${rel.substring(1)}';
@@ -780,20 +804,23 @@ class SosSession extends ChangeNotifier {
     }
   }
 
-  /// SMS by the phone; if not allowed, the SMS app pre-filled.
+  /// SMS by the phone; if not allowed or it fails, the SMS app pre-filled.
   Future<void> _sms(String text, String kind) async {
     final phone = contactPhone;
     if (phone.isEmpty) return;
-    if (await _sendSmsDirect(phone, text)) {
+    final (sent, err) = await _sendSmsDirect(phone, text);
+    if (sent) {
       if (kind == 'alert') smsSent = true;
       await _record('sms', 'sent', null, kind);
       return;
     }
+    if (kind == 'alert') smsError = err == 'permission' ? 'SMS permission is off' : err;
+    final reason = err == 'permission' ? 'SMS permission off' : 'Sending failed: $err';
     if (await _openSmsApp(phone, text)) {
       if (kind == 'alert') smsAppOpened = true;
-      await _record('sms', 'opened', 'SMS app opened with the message (permission off or sending failed)', kind);
+      await _record('sms', 'opened', 'SMS app opened with the message ($reason)', kind);
     } else {
-      await _record('sms', 'failed', 'Could not send or open SMS', kind);
+      await _record('sms', 'failed', 'Could not send or open SMS ($reason)', kind);
     }
   }
 
@@ -803,6 +830,7 @@ class SosSession extends ChangeNotifier {
     error = null;
     smsSent = false;
     smsAppOpened = false;
+    smsError = null;
     adminOk = false;
     notifyListeners();
 
@@ -898,7 +926,11 @@ class SosSession extends ChangeNotifier {
 /// Opens the SOS sheet. The first tap sends the alerts straight away.
 Future<void> startSos(BuildContext context, {String? rideId}) async {
   final s = SosSession.instance;
-  if (!s.active) unawaited(s.start(rideId));
+  if (!s.active) {
+    unawaited(s.start(rideId).then((_) {
+      if (context.mounted) _sosResultSnack(context);
+    }));
+  }
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -908,6 +940,21 @@ Future<void> startSos(BuildContext context, {String? rideId}) async {
     ),
     builder: (sheetContext) => _SosSheet(rideId: rideId, parent: context),
   );
+}
+
+/// Green / red popup with the SMS result (also shown in the SOS sheet).
+void _sosResultSnack(BuildContext context) {
+  if (!context.mounted) return;
+  final s = SosSession.instance;
+  if (s.contactPhone.isEmpty) {
+    nxError(context, 'No Emergency Contact saved, so no SMS was sent.');
+  } else if (s.smsSent) {
+    nxSuccess(context, 'SOS Sent To ${s.contactName}');
+  } else if (s.smsAppOpened) {
+    nxError(context, 'Tap Send To Alert Your Emergency Contact.');
+  } else {
+    nxError(context, 'SMS Could Not Be Sent To ${s.contactName}. Call them now.');
+  }
 }
 
 class _SosSheet extends StatefulWidget {
@@ -996,24 +1043,21 @@ class _SosSheetState extends State<_SosSheet> {
       return _box(Nx.redSoft, Nx.red, const Icon(Icons.error_rounded, color: Nx.red, size: 20),
           'No Emergency Contact saved, so no SMS was sent. Add one in Profile.$admin$live');
     }
+    final name = _s.contactName;
+    final rel = name == who ? '' : ' ($who)';
     if (_s.smsSent) {
       final m = _s.summary;
-      if (m.isEmpty) {
-        return _box(Nx.greenSoft, Nx.green, const Icon(Icons.check_circle_rounded, color: Nx.green, size: 20),
-            'Alert sent to $who by SMS.$admin$live');
-      }
-      final ride = m['ride_code'] == null
-          ? ''
-          : ' · Ride ${m['ride_code']}';
+      final ride = m['ride_code'] == null ? '' : ' Ride ${m['ride_code']}.';
       return _box(Nx.greenSoft, Nx.green, const Icon(Icons.check_circle_rounded, color: Nx.green, size: 20),
-          'Alert sent to $who by SMS and to NexRide Admin$ride.$live');
+          'SOS Sent To $name$rel by SMS.$admin$ride$live');
     }
     if (_s.smsAppOpened) {
       return _box(Nx.amberSoft, Nx.amber, const Icon(Icons.sms_outlined, color: Nx.amber, size: 20),
-          'SMS to $who is ready: tap Send in your SMS app.$admin$live');
+          'Tap Send To Alert Your Emergency Contact. The SMS to $name is ready in your SMS app.$admin$live');
     }
+    final why = _s.smsError == null ? '' : ' (${_s.smsError})';
     return _box(Nx.redSoft, Nx.red, const Icon(Icons.error_rounded, color: Nx.red, size: 20),
-        'SMS to $who failed. Call them or use Share Live Location below.$admin$live');
+        'SMS Could Not Be Sent To $name$why. Call them or use Share Live Location below.$admin$live');
   }
 
   Widget _box(Color bg, Color fg, Widget icon, String text) => Container(
