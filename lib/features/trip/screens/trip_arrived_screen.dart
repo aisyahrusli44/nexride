@@ -1,4 +1,5 @@
 import '../../../core/utils/fare.dart';
+import '../../../core/services/booking_watch.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/nexride_ui.dart';
@@ -49,8 +50,13 @@ class _TripArrivedScreenState extends State<TripArrivedScreen> {
     _load();
   }
 
+  late final _watch = BookingWatch(() {
+    if (mounted) _load();
+  });
+
   @override
   void dispose() {
+    _watch.stop();
     _comment.dispose();
     super.dispose();
   }
@@ -66,6 +72,7 @@ class _TripArrivedScreenState extends State<TripArrivedScreen> {
         return;
       }
       _booking = b;
+      _watch.watch('id', b['id']?.toString() ?? '');
       _ride = b['ride_details'] is Map
           ? Map<String, dynamic>.from(b['ride_details'] as Map)
           : {};
@@ -130,7 +137,7 @@ class _TripArrivedScreenState extends State<TripArrivedScreen> {
       context,
       lines: [
         ('Booking ID', bookingCode(widget.bookingId)),
-        ('Route', '${chatPlace(_ride['pickup_location']?.toString())} → ${chatPlace(_ride['destination']?.toString())}'),
+        ('Route', '${chatPlace(bookingPickup(_booking, _ride))} → ${chatPlace(bookingDrop(_booking, _ride))}'),
         if (dep != null) ('Date', nxFriendlyDateTime(dep)),
         if (km != null) ('Distance', '${km.toStringAsFixed(1)} KM'),
         ('Driver', _driverName),
@@ -212,7 +219,7 @@ class _TripArrivedScreenState extends State<TripArrivedScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const TripLabel('Trip Summary'),
-            TripRow('Route', '${chatPlace(_ride['pickup_location']?.toString())} → ${chatPlace(_ride['destination']?.toString())}'),
+            TripRow('Route', '${chatPlace(bookingPickup(_booking, _ride))} → ${chatPlace(bookingDrop(_booking, _ride))}'),
             if (dep != null) TripRow('Departed', nxFriendlyDateTime(dep)),
             if (done != null) TripRow('Arrived', chatTime(done)),
             if (km != null) TripRow('Distance', '${km.toStringAsFixed(1)} KM'),

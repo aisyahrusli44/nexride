@@ -193,3 +193,15 @@ double bookingShare(Map<String, dynamic>? booking, Map<String, dynamic>? ride) {
   if (locked != null && locked > 0) return locked;
   return (ride?['fare'] as num?)?.toDouble() ?? 0;
 }
+
+/// This Passenger's own Pickup (Join Request / On Your Way) or the ride start.
+String bookingPickup(Map<String, dynamic>? booking, Map<String, dynamic>? ride) {
+  final own = booking?['pickup_name']?.toString().trim() ?? '';
+  return own.isNotEmpty ? own : (ride?['pickup_location']?.toString() ?? '');
+}
+
+/// This Passenger's own Drop or the ride destination.
+String bookingDrop(Map<String, dynamic>? booking, Map<String, dynamic>? ride) {
+  final own = booking?['drop_name']?.toString().trim() ?? '';
+  return own.isNotEmpty ? own : (ride?['destination']?.toString() ?? '');
+}

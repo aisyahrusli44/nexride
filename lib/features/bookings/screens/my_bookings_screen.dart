@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/booking_watch.dart';
+import '../../../core/utils/fare.dart';
 import '../../../core/services/time_rules.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -38,11 +40,19 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   /// Stars I gave: ride id → ratee id → stars.
   Map<String, Map<String, int>> _myRatings = {};
 
+  late final _watch = BookingWatch(() {
+    if (mounted) _loadBookings();
+  });
+
   @override
   void initState() {
     super.initState();
     _loadBookings();
     ratingsChanged.addListener(_onRatingsChanged);
+    _watch.watch(
+      'passenger_id',
+      Supabase.instance.client.auth.currentUser?.id ?? '',
+    );
   }
 
   void _onRatingsChanged() {
@@ -52,6 +62,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   @override
   void dispose() {
     ratingsChanged.removeListener(_onRatingsChanged);
+    _watch.stop();
     super.dispose();
   }
 
@@ -397,8 +408,8 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
               : null,
           children: [
             ActivityRoute(
-              pickup: ride['pickup_location']?.toString() ?? '-',
-              destination: ride['destination']?.toString() ?? '-',
+              pickup: _orDash(bookingPickup(booking, ride)),
+              destination: _orDash(bookingDrop(booking, ride)),
             ),
           ],
         ),
@@ -562,8 +573,8 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         ],
         const SizedBox(height: 12),
         ActivityRoute(
-          pickup: ride['pickup_location']?.toString() ?? '-',
-          destination: ride['destination']?.toString() ?? '-',
+          pickup: _orDash(bookingPickup(booking, ride)),
+          destination: _orDash(bookingDrop(booking, ride)),
           fare: fare,
           fareLabel: 'Your Fare',
         ),
@@ -887,3 +898,5 @@ class _RequestsLink extends StatelessWidget {
     );
   }
 }
+
+String _orDash(String v) => v.trim().isEmpty ? '-' : v;

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/utils/fare.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/theme/nexride_ui.dart';
@@ -71,7 +72,7 @@ class _BookingRequestsScreenState extends State<BookingRequestsScreen> {
         final bookings = List<Map<String, dynamic>>.from(
           await _supabase
               .from('bookings')
-              .select('id, ride_id, passenger_id, status, created_at')
+              .select('*')
               .inFilter('ride_id', ids)
               .inFilter('status', ['pending', 'accepted', 'rejected'])
               .order('created_at'),
@@ -365,7 +366,7 @@ class _BookingRequestsScreenState extends State<BookingRequestsScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Pickup: ${chatPlace(ride['pickup_location']?.toString())}',
+                    'Pickup: ${chatPlace(bookingPickup(b, ride))}',
                     style: const TextStyle(
                       fontSize: 13,
                       color: Color(0xFF3F3F46),

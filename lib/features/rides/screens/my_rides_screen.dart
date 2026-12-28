@@ -757,7 +757,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
                 icon: Icons.payments_outlined,
                 svg: allPaid ? NxIcons.check : NxIcons.cash,
                 text: allPaid
-                    ? 'All paid · RM ${((fare ?? 0) * accepted).toStringAsFixed(2)} received'
+                    ? 'All paid · RM ${((ride['total_collect'] as num?)?.toDouble() ?? (fare ?? 0) * accepted).toStringAsFixed(2)} received'
                     : 'Payments · ${c['paidMarked']! + c['paidConfirmed']!} of $accepted marked paid',
                 color: allPaid ? Nx.green : Nx.amber,
                 background: allPaid ? Nx.greenSoft : Nx.amberSoft,
@@ -977,7 +977,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
             icon: Icons.payments_outlined,
             svg: c['paidConfirmed'] == accepted ? NxIcons.check : NxIcons.cash,
             text: c['paidConfirmed'] == accepted
-                ? 'All paid · RM ${((fare ?? 0) * accepted).toStringAsFixed(2)} received'
+                ? 'All paid · RM ${((ride['total_collect'] as num?)?.toDouble() ?? (fare ?? 0) * accepted).toStringAsFixed(2)} received'
                 : 'Payments · ${c['paidMarked']! + c['paidConfirmed']!} of $accepted marked paid',
             color: c['paidConfirmed'] == accepted ? Nx.green : Nx.amber,
             background: c['paidConfirmed'] == accepted

@@ -1,4 +1,5 @@
 import '../../../core/utils/fare.dart';
+import '../../../core/services/booking_watch.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -65,6 +66,19 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
     _loadGps();
   }
 
+  late final _watch = BookingWatch(() async {
+    try {
+      final people = await _trip.passengers(widget.rideId);
+      if (mounted) setState(() => _people = people);
+    } catch (_) {}
+  });
+
+  @override
+  void dispose() {
+    _watch.stop();
+    super.dispose();
+  }
+
   /// GPS Verified box (hidden unless app_settings.trip_checks_enabled).
   Map<String, dynamic>? _gps;
 
@@ -119,6 +133,7 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
       _ride = r;
       _rules = await FareRules.load();
       _people = await _trip.passengers(widget.rideId);
+      _watch.watch('ride_id', widget.rideId);
       try {
         _rated = await _ratings.alreadyRated(widget.rideId);
       } catch (_) {}

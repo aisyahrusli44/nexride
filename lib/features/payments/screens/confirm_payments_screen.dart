@@ -1,3 +1,4 @@
+import '../../../core/utils/fare.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/nexride_ui.dart';
@@ -23,7 +24,8 @@ class _ConfirmPaymentsScreenState extends State<ConfirmPaymentsScreen> {
   List<Map<String, dynamic>> _riders = [];
   final Set<String> _busy = {};
 
-  double get _fare => (widget.ride['fare'] as num?)?.toDouble() ?? 0;
+  /// Each Passenger's own fare (bookings.fare_locked), else the ride fare.
+  double _fareOf(Map<String, dynamic> r) => bookingShare(r, widget.ride);
 
   @override
   void initState() {
@@ -162,7 +164,9 @@ class _ConfirmPaymentsScreenState extends State<ConfirmPaymentsScreen> {
       widget.ride['departure_time']?.toString() ?? '',
     )?.toLocal();
     final received =
-        _riders.where((r) => r['payment_status'] == 'confirmed').length * _fare;
+        _riders
+        .where((r) => r['payment_status'] == 'confirmed')
+        .fold<double>(0, (a, r) => a + _fareOf(r));
 
     return Scaffold(
       backgroundColor: Nx.page,
@@ -192,7 +196,7 @@ class _ConfirmPaymentsScreenState extends State<ConfirmPaymentsScreen> {
                           if (t != null) _kv('Date', nxFriendlyDateTime(t)),
                           _kv(
                             'Expected',
-                            'RM ${(_fare * _riders.length).toStringAsFixed(2)} from ${_riders.length} passenger${_riders.length == 1 ? '' : 's'}',
+                            'RM ${_riders.fold<double>(0, (a, r) => a + _fareOf(r)).toStringAsFixed(2)} from ${_riders.length} passenger${_riders.length == 1 ? '' : 's'}',
                           ),
                         ],
                       ),
@@ -303,7 +307,7 @@ class _ConfirmPaymentsScreenState extends State<ConfirmPaymentsScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'RM ${_fare.toStringAsFixed(2)} · $method',
+                      'RM ${_fareOf(r).toStringAsFixed(2)} · $method',
                       style: const TextStyle(fontSize: 12.5, color: Nx.muted),
                     ),
                   ],

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../../core/services/booking_watch.dart';
 import '../../../core/services/time_rules.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
@@ -80,8 +81,19 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
     });
   }
 
+  /// Someone joined or cancelled: reload each Passenger's own fare / Pickup.
+  late final _watch = BookingWatch(() async {
+    try {
+      final people = await _trip.passengers(widget.rideId);
+      if (mounted) setState(() => _people = people);
+    } catch (e) {
+      debugPrint('Trip passengers live: $e');
+    }
+  });
+
   @override
   void dispose() {
+    _watch.stop();
     _sharer.lastPosition.removeListener(_onMove);
     _rideSub?.cancel();
     _clock?.cancel();
@@ -109,6 +121,7 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
       }
       if (!mounted) return;
       setState(() => _loading = false);
+      _watch.watch('ride_id', widget.rideId);
       _loadRoute();
       _rideSub = _trip.watchRide(widget.rideId).listen((row) {
         if (row == null || !mounted) return;
@@ -695,7 +708,9 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
                   children: [
                     Flexible(
                       child: Text(
-                        _pickupName,
+                        (p['pickup_name']?.toString().trim().isNotEmpty ?? false)
+                            ? chatPlace(p['pickup_name'].toString())
+                            : _pickupName,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 12, color: Nx.muted),
                       ),

@@ -1,3 +1,4 @@
+import '../../../core/utils/fare.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -41,7 +42,8 @@ class _PayDriverScreenState extends State<PayDriverScreen> {
   String get _driverName =>
       widget.booking['driver_name']?.toString() ?? 'Driver';
   String get _firstName => _driverName.split(' ').first;
-  double get _fare => (_ride['fare'] as num?)?.toDouble() ?? 0;
+  // This Passenger's own shared fare (bookings.fare_locked), else the ride fare.
+  double get _fare => bookingShare(widget.booking, _ride);
   String get _fareText => 'RM ${_fare.toStringAsFixed(2)}';
   bool get _hasQr => _qrUrl != null;
 

@@ -70,7 +70,7 @@ class PaymentService {
     final rows = await _supabase
         .from('bookings')
         .select(
-          'id, passenger_id, payment_status, payment_method, payment_proof_path, paid_marked_at',
+          '*',
         )
         .eq('ride_id', rideId)
         .eq('status', 'accepted')

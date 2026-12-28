@@ -1,4 +1,5 @@
 import '../../../core/utils/fare.dart';
+import '../../../core/services/booking_watch.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -49,10 +50,20 @@ class _BookingConfirmedScreenState extends State<BookingConfirmedScreen> {
   TripStage get _stage => tripStageOf(_ride);
   double get _fare => bookingShare(_booking, _ride);
 
+  late final _watch = BookingWatch(() {
+    if (mounted) _load();
+  });
+
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _watch.stop();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -66,6 +77,7 @@ class _BookingConfirmedScreenState extends State<BookingConfirmedScreen> {
         return;
       }
       _booking = b;
+      _watch.watch('ride_id', b['ride_id']?.toString() ?? '');
       _ride = b['ride_details'] is Map
           ? Map<String, dynamic>.from(b['ride_details'] as Map)
           : {};
@@ -188,8 +200,8 @@ class _BookingConfirmedScreenState extends State<BookingConfirmedScreen> {
 
   List<Widget> _content(String code) {
     final dep = DateTime.tryParse(_ride['departure_time']?.toString() ?? '')?.toLocal();
-    final pickup = chatPlace(_ride['pickup_location']?.toString());
-    final dest = chatPlace(_ride['destination']?.toString());
+    final pickup = chatPlace(bookingPickup(_booking, _ride));
+    final dest = chatPlace(bookingDrop(_booking, _ride));
     final status = _booking['payment_status']?.toString();
     final n = _people.isEmpty ? 1 : _people.length;
     final km = (_ride['distance_km'] as num?)?.toDouble();

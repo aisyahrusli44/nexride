@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../core/services/booking_watch.dart';
 import '../../../core/services/time_rules.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -266,8 +267,24 @@ class _TrackRideScreenState extends State<TrackRideScreen>
     );
   }
 
+  late final _watch = BookingWatch(_refreshMine);
+
+  /// My fare / Pickup / Drop changed (someone joined or cancelled).
+  Future<void> _refreshMine() async {
+    try {
+      final info = await _service.trackInfo(widget.bookingId);
+      if (!mounted || info.isEmpty) return;
+      setState(() => _info = {
+            ..._info,
+            for (final k in const ['fare', 'pickup', 'destination'])
+              if (info[k] != null) k: info[k],
+          });
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
+    _watch.stop();
     _sub?.cancel();
     _rideSub?.cancel();
     _ticker?.cancel();
@@ -292,6 +309,7 @@ class _TrackRideScreenState extends State<TrackRideScreen>
         _info = info;
         _loading = false;
       });
+      _watch.watch('id', widget.bookingId);
       final rideId = info['ride_id']?.toString();
       if (rideId != null) {
         await _trail.load(rideId);

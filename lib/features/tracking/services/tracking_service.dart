@@ -19,17 +19,32 @@ class TrackingService {
     );
     if (r == null) return {};
     final info = nxTidyCar(Map<String, dynamic>.from(r as Map));
-    // Fare v2: show this Passenger's own fare (locked share), not the
-    // ride's next-seat fare.
+    // This Passenger's own fare (locked share) and own Pickup / Drop, not
+    // the ride's next-seat fare or the Driver's start / end.
     try {
       final b = await _supabase
           .from('bookings')
-          .select('fare_locked')
+          .select('fare_locked, pickup_name, drop_name')
           .eq('id', bookingId)
           .maybeSingle();
       final locked = b?['fare_locked'];
       if (locked is num) info['fare'] = locked;
-    } catch (_) {}
+      final pu = b?['pickup_name']?.toString().trim() ?? '';
+      final dr = b?['drop_name']?.toString().trim() ?? '';
+      if (pu.isNotEmpty) info['pickup'] = pu;
+      if (dr.isNotEmpty) info['destination'] = dr;
+    } catch (e) {
+      // pickup_name / drop_name missing until the 56e SQL runs.
+      try {
+        final b = await _supabase
+            .from('bookings')
+            .select('fare_locked')
+            .eq('id', bookingId)
+            .maybeSingle();
+        final locked = b?['fare_locked'];
+        if (locked is num) info['fare'] = locked;
+      } catch (_) {}
+    }
     return info;
   }
 
