@@ -18,7 +18,7 @@ const List<(String, String, String)> kTerms = [
     'More Passengers = cheaper for you, RM 1 more for the Driver.',
     'Each Pays = (Trip Fare + RM 1 × extra Passengers) ÷ Passengers. Example '
         'RM 6 trip: alone RM 6.00, 2 Passengers RM 3.50 each, 3 Passengers '
-        'RM 2.67 each. Never more than the fare shown when I book. Recalculated '
+        'RM 2.70 each (Rounded Up to RM 0.10). Never more than the fare shown when I book. Recalculated '
         'when a Passenger joins or cancels, locked when the trip starts.',
   ),
   (

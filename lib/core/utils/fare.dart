@@ -48,7 +48,7 @@ class FareRules {
 /// One fare calculation, same rules as public.calc_fare() / nx_share():
 ///  * Trip Fare = KM rounded normally (4.6 → 5, 5.4 → 5) × Fare per KM.
 ///  * Everyone on the whole route: Each Pays = (Trip Fare + Fare per KM × (n − 1)) ÷ n,
-///    to the sen. RM 6 trip: 1 → RM 6.00, 2 → RM 3.50, 3 → RM 2.67.
+///    rounded up to RM 0.10. RM 6 trip: 1 → RM 6.00, 2 → RM 3.50, 3 → RM 2.70.
 ///  * Passengers who get off earlier pay by route segment (server: nx_seg_fares):
 ///    each part costs part KM (rounded) × Fare per KM + Fare per KM × (Passengers in it − 1),
 ///    split equally among the Passengers in the car for that part.
@@ -96,8 +96,8 @@ class Fare {
     final n = passengers < 1 ? 1 : passengers;
     final ownC = (ownFare * 100).round();
     final rawC = ownC + (rules.perKm * 100).round() * (n - 1);
-    // rawC / n to the nearest sen (half up), never more than riding alone.
-    final c = (2 * rawC + n) ~/ (2 * n);
+    // rawC / n rounded UP to the next RM 0.10, never more than riding alone.
+    final c = ((rawC + 10 * n - 1) ~/ (10 * n)) * 10;
     return (c < ownC ? c : ownC) / 100;
   }
 
@@ -105,7 +105,7 @@ class Fare {
   /// [riders] = (get-on KM, get-off KM) along a ride [rideKm] KM long.
   /// The route is cut at every get-on / get-off point; each part costs
   /// part KM (rounded) × Fare per KM + Fare per KM × (Passengers in it − 1),
-  /// split equally. Returns each rider's fare, to the sen, never more than
+  /// split equally. Returns each rider's fare, rounded up to RM 0.10, never more than
   /// riding alone.
   static List<double> segmentFares(
     List<(double, double)> riders,
@@ -140,7 +140,9 @@ class Fare {
       for (var j = 0; j < riders.length; j++)
         () {
           final alone = tripFareFor(ee[j] - ss[j], rules);
-          var f = (acc[j] * 100).round() / 100;
+          // Rounded UP to the next RM 0.10 (4.67 → 4.70), like nx_up10.
+          final c4 = (acc[j] * 10000).round();
+          var f = ((c4 + 999) ~/ 1000) / 10;
           if (f > alone) f = alone;
           if (f < rules.perKm) f = rules.perKm;
           return f;

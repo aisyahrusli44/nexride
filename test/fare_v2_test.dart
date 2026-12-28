@@ -9,11 +9,12 @@ void main() {
     expect(Fare.of(5.5, 1).tripFare, 6);
   });
 
-  test('Each Pays: everyone on the whole route (to the sen)', () {
+  test('Each Pays: everyone on the whole route (rounded up to RM 0.10)', () {
     expect(Fare.of(6, 1).eachPays, 6.00);
     expect(Fare.of(6, 2).eachPays, 3.50);
     expect(Fare.of(6, 2).driverCollects, 7.00);
-    expect(Fare.of(6, 3).eachPays, 2.67);
+    expect(Fare.of(6, 3).eachPays, 2.70);
+    expect(Fare.of(6, 3).driverCollects, 8.10);
     expect(Fare.share(1, 4), 1.00); // never more than riding alone
   });
 
@@ -26,8 +27,10 @@ void main() {
     expect(Fare.segmentFares([(0, 6)], 6), [6.00]);
     // 2 Passengers both to PT = RM 3.50 each
     expect(Fare.segmentFares([(0, 6), (0, 6)], 6), [3.50, 3.50]);
-    // 3 Passengers all to PT = RM 2.67 each
-    expect(Fare.segmentFares([(0, 6), (0, 6), (0, 6)], 6), [2.67, 2.67, 2.67]);
+    // 3 Passengers all to PT = RM 2.67 → RM 2.70 each
+    expect(Fare.segmentFares([(0, 6), (0, 6), (0, 6)], 6), [2.70, 2.70, 2.70]);
+    // 8 KM ride: A, B full route + C first 3 KM → 4.67 / 1.67 rounded up
+    expect(Fare.segmentFares([(0, 8), (0, 8), (0, 3)], 8), [4.70, 4.70, 1.70]);
     // A Passenger who gets on later only pays the parts they ride.
     expect(Fare.segmentFares([(0, 6), (2, 6)], 6), [4.50, 2.50]);
   });
