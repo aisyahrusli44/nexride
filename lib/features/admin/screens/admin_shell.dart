@@ -13,6 +13,7 @@ import 'admin_account_screen.dart';
 import 'admin_drivers_screens.dart';
 import 'admin_locations_screen.dart';
 import 'admin_reports_screens.dart';
+import 'admin_safety_screen.dart';
 import 'admin_sos_screen.dart';
 
 /// Admin app: Dashboard · Drivers · Reports · Account
@@ -285,6 +286,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   ({int rides, double? avg})? _thisWeek;
   ({int rides, double? avg})? _lastWeek;
   List<Map<String, dynamic>> _sos = [];
+  int _safety = 0;
   int? _places;
   Timer? _sosTimer;
 
@@ -307,6 +309,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       final list = await _service.listSos();
       if (mounted) setState(() => _sos = list);
     } catch (_) {}
+    try {
+      final s = await _service.safetyAlerts();
+      final n = s.where((a) => a['reviewed_at'] == null).length;
+      if (mounted) setState(() => _safety = n);
+    } catch (_) {}
+  }
+
+  Future<void> _openSafety() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const AdminSafetyAlertsScreen()),
+    );
+    await _loadSos();
   }
 
   Future<void> _openSos(Map<String, dynamic> a) async {
@@ -550,7 +564,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     required int open,
     required int urgent,
   }) {
-    final total = pending + open;
+    final total = pending + open + _safety;
     return Container(
       decoration: Nx.cardBox(),
       clipBehavior: Clip.antiAlias,
@@ -618,6 +632,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 : (urgent == 0 ? 'None urgent' : '$urgent marked as urgent'),
             count: open,
             onTap: widget.onOpenReports,
+          ),
+          const Divider(height: 1, color: Nx.line),
+          _attentionRow(
+            icon: NxIcons.shield,
+            color: Nx.red,
+            bg: Nx.pinkSoft,
+            title: 'Safety Alerts',
+            sub: _safety == 0
+                ? 'No new alerts'
+                : '1 male + 1 female left in a car after a cancellation',
+            count: _safety,
+            onTap: _openSafety,
           ),
         ],
       ),

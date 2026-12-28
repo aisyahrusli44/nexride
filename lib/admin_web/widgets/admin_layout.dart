@@ -22,6 +22,7 @@ abstract final class AdminRoutes {
   static const users = '/users';
   static const walletTopups = '/wallet-topups';
   static const fareSettings = '/fare-commission';
+  static const safetyAlerts = '/safety-alerts';
   static String sos(String id) => '/sos/$id';
   static String user(String id) => '/users/$id';
   static String driver(String id) => '/drivers/$id';
@@ -379,6 +380,15 @@ class AdminSidebar extends StatelessWidget {
                           AdminRoutes.sosList,
                           color: W.red,
                           count: s.sos.length,
+                          countRed: true,
+                        ),
+                        _item(
+                          context,
+                          Icons.shield_outlined,
+                          'Safety alerts',
+                          AdminRoutes.safetyAlerts,
+                          color: const Color(0xFFEC4899),
+                          count: s.newSafetyAlerts,
                           countRed: true,
                         ),
                         _item(

@@ -14,6 +14,7 @@ import 'common.dart';
   'driver_verification' => (Icons.verified_user_outlined, W.warnBg, W.warn),
   'report' => (Icons.flag_outlined, W.dangerBg, W.danger),
   'payment' => (Icons.payments_outlined, W.infoBg, W.info),
+  'safety' => (Icons.shield_outlined, W.dangerBg, W.danger),
   _ => (Icons.campaign_outlined, W.neutralBg, W.neutral),
 };
 

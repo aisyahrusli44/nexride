@@ -411,6 +411,17 @@ class AdminService {
   }
 
   /// SOS alerts with student, ride, driver and car. status: active | handled
+  /// Safety Alerts: a cancellation left one male and one female in a car.
+  Future<List<Map<String, dynamic>>> safetyAlerts() async {
+    final res = await _supabase.rpc('admin_list_safety_alerts');
+    return (res as List? ?? const [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+  }
+
+  Future<void> reviewSafetyAlert(String id) =>
+      _supabase.rpc('admin_review_safety_alert', params: {'p_id': id});
+
   Future<List<Map<String, dynamic>>> listSos({String status = 'active'}) async {
     final r = await _supabase.rpc(
       'admin_list_sos',

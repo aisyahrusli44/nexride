@@ -99,8 +99,36 @@ class AdminSession extends ChangeNotifier {
         )
         .subscribe();
   }
+  /// Safety Alerts (admin_list_safety_alerts): a cancellation left one male
+  /// and one female in a car. Badge = alerts not reviewed yet.
+  List<Map<String, dynamic>> safetyAlerts = [];
+  RealtimeChannel? _safetyChannel;
+  int get newSafetyAlerts =>
+      safetyAlerts.where((a) => a['reviewed_at'] == null).length;
+
+  Future<List<Map<String, dynamic>>> loadSafetyAlerts() async {
+    safetyAlerts = await service.safetyAlerts();
+    notifyListeners();
+    return safetyAlerts;
+  }
+
+  void _listenSafety() {
+    _safetyChannel?.unsubscribe();
+    _safetyChannel = _db
+        .channel('admin-safety-alerts')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'safety_alerts',
+          callback: (_) =>
+              loadSafetyAlerts().catchError((_) => safetyAlerts),
+        )
+        .subscribe();
+  }
+
   int get students => (stats['students'] as num?)?.toInt() ?? 0;
-  bool get hasNews => sos.isNotEmpty || pending > 0 || openReports > 0;
+  bool get hasNews =>
+      sos.isNotEmpty || pending > 0 || openReports > 0 || newSafetyAlerts > 0;
 
   /// Signed in with a UPSI email that has been verified.
   bool get verifiedUpsi {
@@ -140,6 +168,7 @@ class AdminSession extends ChangeNotifier {
     } catch (_) {}
     await refresh();
     _listenReports();
+    _listenSafety();
     AdminNotifications.instance.start();
     AdminPush.instance.start();
     _timer?.cancel();
@@ -160,6 +189,9 @@ class AdminSession extends ChangeNotifier {
       await loadReports();
     } catch (_) {}
     try {
+      await loadSafetyAlerts();
+    } catch (_) {}
+    try {
       final c = await _db.rpc('admin_commission_summary');
       if (c is Map) commission = Map<String, dynamic>.from(c);
     } catch (_) {}
@@ -171,6 +203,9 @@ class AdminSession extends ChangeNotifier {
     _timer?.cancel();
     _reportsChannel?.unsubscribe();
     _reportsChannel = null;
+    _safetyChannel?.unsubscribe();
+    _safetyChannel = null;
+    safetyAlerts = [];
     AdminNotifications.instance.stop();
     reports = [];
     reportsLoaded = false;

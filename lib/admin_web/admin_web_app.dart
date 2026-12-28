@@ -16,6 +16,7 @@ import 'pages/login_page.dart';
 import 'pages/places_page.dart';
 import 'pages/reports_page.dart';
 import 'pages/reset_password_page.dart';
+import 'pages/safety_alerts_page.dart';
 import 'pages/sos_list_page.dart';
 import 'pages/sos_live_page.dart';
 import 'pages/sos_page.dart';
@@ -100,6 +101,8 @@ class _AdminWebAppState extends State<AdminWebApp> {
       page = const NotificationsPage();
     } else if (path == AdminRoutes.sosList) {
       page = const SosListPage();
+    } else if (path == AdminRoutes.safetyAlerts) {
+      page = const SafetyAlertsPage();
     } else if (uri.pathSegments.length == 2 &&
         uri.pathSegments[0] == 'sos' &&
         SosLivePage.isToken(uri.pathSegments[1])) {

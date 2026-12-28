@@ -59,6 +59,7 @@ const List<RuleSection> kDriverRules = [
     'Male Drivers carrying female Passengers must have more than one female Passenger.',
     'A man and a woman can never be alone in the car.',
     'These rules are applied automatically.',
+    'If A Cancellation Leaves One Male And One Female In The Car, Admin Is Alerted Automatically For Safety.',
   ]),
   RuleSection(RuleTopic.wallet, '6. Driver Wallet & Commission', [
     'NexRide charges a 10% Commission for each completed trip.',
@@ -125,6 +126,7 @@ const List<RuleSection> kPassengerRules = [
     'A man and a woman can never be alone in the car.',
     'Turn on Women-Only in Ride Preferences to see women-only rides.',
     'These rules are applied automatically.',
+    'If A Cancellation Leaves One Male And One Female In The Car, Admin Is Alerted Automatically For Safety.',
   ]),
   RuleSection(RuleTopic.joining, '6. Joining & Cancelling', [
     'Send a Request to Join. The Driver will Accept or Reject it.',
