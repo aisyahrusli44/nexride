@@ -259,7 +259,7 @@ class _AdminSosScreenState extends State<AdminSosScreen> {
           driverPhone.isEmpty ? driverName : '$driverName · $driverPhone',
         ),
       if (car.isNotEmpty) ('Car', car),
-      ('Emergency contact', contact.isEmpty ? 'None saved' : contact),
+      ('Emergency Contact', contact.isEmpty ? 'None saved' : contact),
       (
         'Location',
         lat == null || lng == null
@@ -376,9 +376,38 @@ class _AdminSosScreenState extends State<AdminSosScreen> {
                         onPressed: phone.isEmpty ? null : () => _call(phone),
                         style: nxPrimaryButton(background: Nx.purple),
                         icon: const Icon(Icons.call_rounded, size: 20),
-                        label: const Text('Call student'),
+                        label: const Text('Call Passenger'),
                       ),
                     ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 52,
+                      child: ElevatedButton.icon(
+                        onPressed: _s(a['contact_phone']).isEmpty
+                            ? null
+                            : () => _call(_s(a['contact_phone'])),
+                        style: nxPrimaryButton(background: Nx.red),
+                        icon: const Icon(Icons.contact_phone_rounded, size: 20),
+                        label: Text(_s(a['contact_name']).isEmpty
+                            ? 'Call Emergency Contact'
+                            : 'Call Emergency Contact · ${_s(a['contact_name'])}',
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                    if (a['safe_at'] != null) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Nx.greenSoft,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          'Passenger Marked Safe ${adminAgo(a['safe_at']).toLowerCase()}. Write a note and Mark as Handled.',
+                          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Nx.green),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     Row(
                       children: [
@@ -504,9 +533,8 @@ class _AdminSosScreenState extends State<AdminSosScreen> {
                         borderRadius: BorderRadius.circular(14),
                       ),
                       child: Text(
-                        _s(a['admin_note']).isEmpty
-                            ? 'Handled ${adminAgo(a['handled_at']).toLowerCase()}.'
-                            : 'Handled ${adminAgo(a['handled_at']).toLowerCase()} · ${_s(a['admin_note'])}',
+                        '${a['safe_at'] != null ? 'Passenger Marked Safe · ' : ''}'
+                        '${_s(a['admin_note']).isEmpty ? 'Handled ${adminAgo(a['handled_at']).toLowerCase()}.' : 'Handled ${adminAgo(a['handled_at']).toLowerCase()} · ${_s(a['admin_note'])}'}',
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,

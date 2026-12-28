@@ -1,10 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../help/faq_rules.dart';
-import 'package:flutter/services.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -21,10 +18,10 @@ import '../../core/utils/text_format.dart';
 // (table emergency_contacts, supabase/migrations/2026_12_24_b_*.sql)
 // ===========================================================================
 
-/// SOS alerts reach the Emergency Contact by SMS only (sent from the phone).
-const kSosSmsNote =
-    'SOS Alerts are sent by SMS from your phone automatically. It works '
-    'without internet. Allow SMS permission when asked.';
+/// SOS alerts NexRide Admin over the internet (Item 66).
+const kSosNote =
+    'SOS Alerts NexRide Admin instantly. Admin will contact you and your '
+    'Emergency Contact.';
 
 class EmergencyContact {
   const EmergencyContact(
@@ -36,11 +33,10 @@ class EmergencyContact {
   final String phone;
   final String relationship;
 
-  /// "Mother · 019-876 5432 · SMS" (Profile row).
+  /// "Mother · 019-876 5432" (Profile row).
   String get summary => [
     if (relationship.trim().isNotEmpty) relationship.trim(),
     nxPhone(phone),
-    'SMS',
   ].join(' · ');
 }
 
@@ -141,45 +137,7 @@ Future<void> ensureEmergencyContact(BuildContext context) async {
 }
 
 // ===========================================================================
-// SMS permission (Android): asked with a clear reason before the system
-// dialog. SOS sends the SMS automatically (item 55).
-// ===========================================================================
-
-Future<void> askSmsPermissionForSos(BuildContext context) async {
-  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
-  try {
-    if (await Permission.sms.isGranted) return;
-    if (!context.mounted) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        icon: const Icon(Icons.sms_outlined, color: Nx.purple, size: 32),
-        title: const Text('Allow SMS for SOS'),
-        content: const Text(
-          'Used only to alert your Emergency Contact when you press SOS. '
-          'NexRide never reads your messages.',
-          textAlign: TextAlign.center,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(d, false),
-            child: const Text('Not Now'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(d, true),
-            child: const Text('Allow'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) await Permission.sms.request();
-  } catch (e) {
-    debugPrint('SMS permission: $e');
-  }
-}
-
-// ===========================================================================
-// The form: Name, Relationship, Phone Number (SOS is sent by SMS)
+// The form: Name, Relationship, Phone Number
 // Used by Complete Your Profile and Profile → Emergency Contact.
 // ===========================================================================
 
@@ -318,7 +276,7 @@ class EmergencyContactDraft extends ChangeNotifier {
   }
 }
 
-/// White card: "Emergency Contact (Required)" + fields + the SMS note.
+/// White card: "Emergency Contact (Required)" + fields + the SOS note.
 class EmergencyContactCard extends StatelessWidget {
   const EmergencyContactCard({
     super.key,
@@ -419,11 +377,11 @@ class EmergencyContactCard extends StatelessWidget {
             child: const Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.sms_outlined, size: 18, color: Nx.purple),
+                Icon(Icons.campaign_outlined, size: 18, color: Nx.purple),
                 SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    kSosSmsNote,
+                    kSosNote,
                     style: TextStyle(fontSize: 12, color: Color(0xFF3F3F46), height: 1.45),
                   ),
                 ),
@@ -594,8 +552,6 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
     try {
       await saveEmergencyContact(c);
       if (!mounted) return;
-      await askSmsPermissionForSos(context);
-      if (!mounted) return;
       showAppSnack(context, 'Emergency Contact Saved.');
       Navigator.of(context).pop(true);
     } catch (e) {
@@ -688,10 +644,11 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
 }
 
 // ===========================================================================
-// SOS: one tap on the red button sends everything at once (item 52 · Part 5)
-//   · NexRide Admin alert (sos_alerts, bell + push in the web console)
-//   · the Emergency Contact by SMS, sent from this phone (SEND_SMS); if
-//     that is not allowed or fails, the SMS app opens with the message
+// SOS (Item 66): one tap alerts NexRide Admin over the internet only
+//   · sos_alerts row → admin web badge + bell + push to admin accounts,
+//     mobile admin "Needs Your Attention". Works on mobile data or Wi-Fi.
+//   · No SMS / WhatsApp. Admin calls the Passenger and the Emergency Contact.
+//   · No internet → red message, Call 999 / UPSI Security, retry every 8 s.
 //   · live location every 5 s until "I'm Safe" or the admin handles it
 // SQL: supabase/migrations/2026_12_24_g_p5_sos_alerts.sql
 // ===========================================================================
@@ -700,51 +657,17 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
 const String kUpsiSecurityPhone = '+6054506810';
 const String kUpsiSecurityLabel = '05-450 6810 · Campus security office';
 
-const MethodChannel _smsChannel = MethodChannel('nexride/sms');
-
-/// Malaysian number in +60 format for SmsManager: "019-552 3410" → "+60195523410".
-String smsPhone(String s) {
-  final c = cleanPhone(s);
-  if (c.startsWith('+')) return c;
-  if (c.startsWith('60')) return '+$c';
-  if (c.startsWith('0')) return '+6$c';
-  return c;
-}
-
-/// Sends an SMS straight from the phone (needs SEND_SMS) and waits for
-/// Android's real "sent" result. Asks for the permission here if it is still
-/// off (e.g. accounts that skipped Complete Your Profile).
-/// Returns (sent, error); error 'permission' = not allowed.
-Future<(bool, String?)> _sendSmsDirect(String phone, String text) async {
-  try {
-    var granted = await Permission.sms.isGranted;
-    if (!granted) granted = (await Permission.sms.request()).isGranted;
-    if (!granted) return (false, 'permission');
-    final r = await _smsChannel.invokeMethod<Object?>('send', {
-      'phone': smsPhone(phone),
-      'text': text,
-    }).timeout(const Duration(seconds: 30));
-    if (r is Map) {
-      final ok = r['ok'] == true;
-      final err = r['error']?.toString();
-      return (ok, ok ? null : (err == null || err.isEmpty ? 'Unknown error' : err));
-    }
-    return (r == true, r == true ? null : 'Unknown error');
-  } catch (e) {
-    debugPrint('SOS SMS failed: $e');
-    return (false, e.toString());
-  }
-}
-
-/// Opens the SMS app with the message filled in (fallback).
-Future<bool> _openSmsApp(String phone, String text) async {
-  try {
-    return await launchUrl(
-      Uri(scheme: 'sms', path: smsPhone(phone), queryParameters: {'body': text}),
-    );
-  } catch (_) {
-    return false;
-  }
+/// True when the error means the phone has no internet connection.
+bool _looksOffline(Object e) {
+  final t = e.toString().toLowerCase();
+  return t.contains('socketexception') ||
+      t.contains('failed host lookup') ||
+      t.contains('clientexception') ||
+      t.contains('network is unreachable') ||
+      t.contains('connection refused') ||
+      t.contains('connection closed') ||
+      t.contains('timed out') ||
+      t.contains('timeoutexception');
 }
 
 /// The running SOS: one at a time, kept alive when the sheet is closed.
@@ -761,22 +684,24 @@ class SosSession extends ChangeNotifier {
   bool starting = false;
   bool adminOk = false;
 
+  /// Not sent yet: retrying automatically until it reaches NexRide Admin.
+  bool retrying = false;
+  /// The failure was "no internet" (else another error).
+  bool offline = false;
+
   /// What was sent automatically (Item 54): time, Driver, car, plate, Ride.
   Map<String, dynamic> summary = const {};
-  bool smsSent = false;
-  bool smsAppOpened = false;
-  /// Why the direct SMS failed (shown in red), e.g. "No mobile signal".
-  String? smsError;
   String? error;
   Timer? _timer;
+  Timer? _retry;
+  String? _rideId;
+  bool _sending = false;
 
-  bool get active => id != null || starting;
+  /// Called once when a retried SOS finally reaches NexRide Admin.
+  VoidCallback? onLateSent;
+
+  bool get active => id != null || starting || retrying;
   String get contactPhone => (contact['phone'] ?? '').toString();
-  /// "Rahman bin Ismail" (or the relationship when there is no name).
-  String get contactName {
-    final name = (contact['name'] ?? '').toString().trim();
-    return name.isEmpty ? contactLabel : name;
-  }
   String get contactLabel {
     final rel = (contact['relationship'] ?? '').toString().trim();
     if (rel.isNotEmpty) return '${rel[0].toUpperCase()}${rel.substring(1)}';
@@ -784,65 +709,35 @@ class SosSession extends ChangeNotifier {
     return name.isEmpty ? 'your Emergency Contact' : name;
   }
 
-  /// The SMS to the Emergency Contact could not be sent → red banner.
-  bool get smsFailed => !smsSent && !smsAppOpened;
-  bool get allFailed => !adminOk && smsFailed;
-
-  Future<void> _record(String ch, String status, [String? detail, String kind = 'alert']) async {
-    final sid = id;
-    if (sid == null) return;
-    try {
-      await _db.rpc('record_sos_delivery', params: {
-        'p_sos': sid,
-        'p_channel': ch,
-        'p_status': status,
-        'p_detail': detail,
-        'p_kind': kind,
-      });
-    } catch (e) {
-      debugPrint('record_sos_delivery: $e');
-    }
-  }
-
-  /// SMS by the phone; if not allowed or it fails, the SMS app pre-filled.
-  Future<void> _sms(String text, String kind) async {
-    final phone = contactPhone;
-    if (phone.isEmpty) return;
-    final (sent, err) = await _sendSmsDirect(phone, text);
-    if (sent) {
-      if (kind == 'alert') smsSent = true;
-      await _record('sms', 'sent', null, kind);
-      return;
-    }
-    if (kind == 'alert') smsError = err == 'permission' ? 'SMS permission is off' : err;
-    final reason = err == 'permission' ? 'SMS permission off' : 'Sending failed: $err';
-    if (await _openSmsApp(phone, text)) {
-      if (kind == 'alert') smsAppOpened = true;
-      await _record('sms', 'opened', 'SMS app opened with the message ($reason)', kind);
-    } else {
-      await _record('sms', 'failed', 'Could not send or open SMS ($reason)', kind);
-    }
-  }
+  bool get allFailed => !adminOk && !starting;
 
   Future<void> start(String? rideId) async {
     if (active) return;
+    _rideId = rideId;
     starting = true;
     error = null;
-    smsSent = false;
-    smsAppOpened = false;
-    smsError = null;
     adminOk = false;
+    offline = false;
+    retrying = false;
     notifyListeners();
+    await _send();
+  }
 
-    final p = await currentPosition(ask: true)
+  /// One try to reach NexRide Admin. On failure: retry every 8 s.
+  Future<void> _send() async {
+    if (_sending) return;
+    _sending = true;
+    final wasRetrying = retrying;
+    final p = await currentPosition(ask: !wasRetrying)
         .timeout(const Duration(seconds: 8), onTimeout: () => null)
         .catchError((_) => null);
+    Object? failure;
     try {
       final r = await _db.rpc('start_sos', params: {
-        'p_ride': rideId,
+        'p_ride': _rideId,
         'p_lat': p?.latitude,
         'p_lng': p?.longitude,
-      });
+      }).timeout(const Duration(seconds: 15));
       final m = Map<String, dynamic>.from(r as Map);
       id = m['id']?.toString();
       link = m['link']?.toString();
@@ -852,34 +747,43 @@ class SosSession extends ChangeNotifier {
       adminOk = true;
     } catch (e) {
       debugPrint('start_sos failed: $e');
-      // Older database: still alert the admin the old way.
-      try {
-        await TrackingService().sendSos(rideId: rideId, position: p);
-        adminOk = true;
-      } catch (e2) {
-        debugPrint('sendSos failed: $e2');
-      }
-      try {
-        final c = await loadEmergencyContact();
-        if (c != null) {
-          contact = {'name': c.name, 'relationship': c.relationship, 'phone': c.phone};
+      failure = e;
+      if (!_looksOffline(e)) {
+        // Older database: still alert the admin the old way.
+        try {
+          await TrackingService().sendSos(rideId: _rideId, position: p);
+          adminOk = true;
+        } catch (e2) {
+          debugPrint('sendSos failed: $e2');
+          failure = e2;
         }
-      } catch (_) {}
-      message ??= 'NEXRIDE SOS: I need help during my NexRide trip.'
-          '${p == null ? '' : ' Location: https://maps.google.com/?q=${p.latitude},${p.longitude}'}';
+      }
     }
+    _sending = false;
     starting = false;
-    notifyListeners();
 
-    final text = message ?? '';
-    if (contactPhone.isNotEmpty && text.isNotEmpty) await _sms(text, 'alert');
-    if (allFailed) error = 'Alert not sent. Call 999 if you are in danger.';
-    notifyListeners();
-
-    if (id != null) {
-      _timer?.cancel();
-      _timer = Timer.periodic(const Duration(seconds: 5), (_) => _tick());
+    if (adminOk) {
+      offline = false;
+      retrying = false;
+      error = null;
+      _retry?.cancel();
+      _retry = null;
+      if (id != null) {
+        _timer?.cancel();
+        _timer = Timer.periodic(const Duration(seconds: 5), (_) => _tick());
+      }
+      notifyListeners();
+      if (wasRetrying) onLateSent?.call();
+      return;
     }
+
+    offline = failure != null && _looksOffline(failure);
+    retrying = true;
+    error = offline
+        ? 'No Internet. SOS Could Not Reach NexRide Admin. Call For Help Now.'
+        : 'SOS Could Not Reach NexRide Admin. Call For Help Now.';
+    _retry ??= Timer.periodic(const Duration(seconds: 8), (_) => _send());
+    notifyListeners();
   }
 
   Future<void> _tick() async {
@@ -902,23 +806,25 @@ class SosSession extends ChangeNotifier {
   void _clear() {
     _timer?.cancel();
     _timer = null;
+    _retry?.cancel();
+    _retry = null;
+    retrying = false;
+    offline = false;
     id = null;
     link = null;
     message = null;
     notifyListeners();
   }
 
-  /// "I'm Safe · Stop SOS": stops sharing and tells the contact + admins.
+  /// "I'm Safe · Stop SOS": stops sharing; the Admin alert shows
+  /// "Passenger Marked Safe".
   Future<void> imSafe() async {
     final sid = id;
     if (sid == null) {
       _clear();
       return;
     }
-    final r = await _db.rpc('end_sos', params: {'p_sos': sid});
-    final m = Map<String, dynamic>.from(r as Map);
-    final text = (m['message'] ?? 'I am safe now. (NexRide)').toString();
-    if (contactPhone.isNotEmpty) await _sms(text, 'safe');
+    await _db.rpc('end_sos', params: {'p_sos': sid});
     _clear();
   }
 }
@@ -926,6 +832,9 @@ class SosSession extends ChangeNotifier {
 /// Opens the SOS sheet. The first tap sends the alerts straight away.
 Future<void> startSos(BuildContext context, {String? rideId}) async {
   final s = SosSession.instance;
+  s.onLateSent = () {
+    if (context.mounted) nxSuccess(context, kSosSentText);
+  };
   if (!s.active) {
     unawaited(s.start(rideId).then((_) {
       if (context.mounted) _sosResultSnack(context);
@@ -942,18 +851,16 @@ Future<void> startSos(BuildContext context, {String? rideId}) async {
   );
 }
 
-/// Green / red popup with the SMS result (also shown in the SOS sheet).
+const kSosSentText = 'SOS Sent. NexRide Admin Will Contact You And Your Emergency Contact.';
+
+/// Green / red popup with the result (also shown in the SOS sheet).
 void _sosResultSnack(BuildContext context) {
   if (!context.mounted) return;
   final s = SosSession.instance;
-  if (s.contactPhone.isEmpty) {
-    nxError(context, 'No Emergency Contact saved, so no SMS was sent.');
-  } else if (s.smsSent) {
-    nxSuccess(context, 'SOS Sent To ${s.contactName}');
-  } else if (s.smsAppOpened) {
-    nxError(context, 'Tap Send To Alert Your Emergency Contact.');
-  } else {
-    nxError(context, 'SMS Could Not Be Sent To ${s.contactName}. Call them now.');
+  if (s.adminOk) {
+    nxSuccess(context, kSosSentText);
+  } else if (s.retrying) {
+    nxError(context, s.error ?? 'SOS Could Not Reach NexRide Admin. Call For Help Now.');
   }
 }
 
@@ -1029,35 +936,70 @@ class _SosSheetState extends State<_SosSheet> {
           height: 18,
           child: CircularProgressIndicator(strokeWidth: 2, color: Nx.amber),
         ),
-        'Sending your SOS alert…',
+        'Sending your SOS to NexRide Admin…',
       );
     }
-    if (_s.allFailed) {
-      return _box(Nx.redSoft, Nx.red, const Icon(Icons.error_rounded, color: Nx.red, size: 20),
-          _s.error ?? 'Alert not sent. Call 999 if you are in danger.');
-    }
-    final who = _s.contactLabel;
-    final live = _s.id != null ? ' Your Live Location is being shared until you are safe.' : '';
-    final admin = _s.adminOk ? ' NexRide Admin notified.' : '';
-    if (_s.contactPhone.isEmpty) {
-      return _box(Nx.redSoft, Nx.red, const Icon(Icons.error_rounded, color: Nx.red, size: 20),
-          'No Emergency Contact saved, so no SMS was sent. Add one in Profile.$admin$live');
-    }
-    final name = _s.contactName;
-    final rel = name == who ? '' : ' ($who)';
-    if (_s.smsSent) {
-      final m = _s.summary;
-      final ride = m['ride_code'] == null ? '' : ' Ride ${m['ride_code']}.';
+    if (_s.adminOk) {
+      final live = _s.id != null ? ' Your Live Location is being shared until you are safe.' : '';
       return _box(Nx.greenSoft, Nx.green, const Icon(Icons.check_circle_rounded, color: Nx.green, size: 20),
-          'SOS Sent To $name$rel by SMS.$admin$ride$live');
+          '$kSosSentText$live');
     }
-    if (_s.smsAppOpened) {
-      return _box(Nx.amberSoft, Nx.amber, const Icon(Icons.sms_outlined, color: Nx.amber, size: 20),
-          'Tap Send To Alert Your Emergency Contact. The SMS to $name is ready in your SMS app.$admin$live');
-    }
-    final why = _s.smsError == null ? '' : ' (${_s.smsError})';
-    return _box(Nx.redSoft, Nx.red, const Icon(Icons.error_rounded, color: Nx.red, size: 20),
-        'SMS Could Not Be Sent To $name$why. Call them or use Share Live Location below.$admin$live');
+    // Not sent: red, with the two calls right here. Retrying automatically.
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: Nx.redSoft, borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.wifi_off_rounded, color: Nx.red, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '${_s.error ?? 'SOS Could Not Reach NexRide Admin. Call For Help Now.'}'
+                  '${_s.retrying ? ' Trying again automatically…' : ''}',
+                  style: const TextStyle(fontSize: 13, color: Nx.red, fontWeight: FontWeight.w700, height: 1.45),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: () => _dial('999'),
+                  icon: const Icon(Icons.call_rounded, size: 18),
+                  label: const Text('Call 999'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Nx.red,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(42),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _dial(kUpsiSecurityPhone),
+                  icon: const Icon(Icons.local_police_outlined, size: 18),
+                  label: const Text('Call UPSI Security', overflow: TextOverflow.ellipsis),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Nx.red,
+                    side: const BorderSide(color: Nx.red),
+                    minimumSize: const Size.fromHeight(42),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _box(Color bg, Color fg, Widget icon, String text) => Container(
@@ -1090,7 +1032,7 @@ class _SosSheetState extends State<_SosSheet> {
               style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Nx.red),
             ),
             const RulesInfo(
-              'Sends SMS To Your Emergency Contact',
+              'Alerts NexRide Admin Instantly',
               topic: RuleTopic.sos,
               driver: false,
               color: Nx.subtle,
@@ -1101,7 +1043,7 @@ class _SosSheetState extends State<_SosSheet> {
             _SosOption(
               icon: Icons.campaign_rounded,
               title: _s.adminOk ? 'Admin Alerted' : 'Alert NexRide Admin',
-              subtitle: 'Your live location and ride details are with admin.',
+              subtitle: 'Admin will contact you and your Emergency Contact.',
               busy: _s.starting,
               done: _s.adminOk,
               onTap: () {

@@ -161,7 +161,7 @@ class _SosListPageState extends State<SosListPage> {
             const SizedBox(height: 3),
             Text(
               active
-                  ? 'Waiting for admin'
+                  ? (a['safe_at'] != null ? 'Passenger Marked Safe' : 'Waiting for admin')
                   : (note.isEmpty ? 'No note written' : note),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

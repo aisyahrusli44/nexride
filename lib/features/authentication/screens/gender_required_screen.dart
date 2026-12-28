@@ -222,8 +222,6 @@ class _GenderRequiredScreenState extends State<GenderRequiredScreen> {
       }
       await saveEmergencyContact(contact);
       if (!mounted) return;
-      await askSmsPermissionForSos(context);
-      if (!mounted) return;
       nxSuccess(context, 'Profile Saved. Welcome to NexRide!');
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute<void>(builder: (_) => const MainNavigationScreen()),

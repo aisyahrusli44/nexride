@@ -180,7 +180,7 @@ class _SosPageState extends State<SosPage> {
             side: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: W.gap,
-              children: [_contactAlerted(), _calls(a), _security(), _noteCard(a)],
+              children: [_contactAlerted(a), _calls(a), _security(), _noteCard(a)],
             ),
           ),
       ],
@@ -209,7 +209,7 @@ class _SosPageState extends State<SosPage> {
     ].where((x) => x.isNotEmpty).join(' · ');
     final details = <(String, String)>[
       ('SOS sent', sent == null ? '-' : '${wShortDate(sent)} · ${wTime(sent)}'),
-      ('Contact told', contact.isEmpty ? 'No contact saved' : contact),
+      ('Emergency Contact', contact.isEmpty ? 'No contact saved' : contact),
       (
         'Ride status',
         _record?.status ?? (_s(a['ride_id']).isEmpty ? 'No ride' : '-'),
@@ -555,15 +555,16 @@ class _SosPageState extends State<SosPage> {
         : _s(a['driver_phone']);
     return WCard(
       title: 'Emergency calls',
-      subtitle: 'Call the student or driver first',
+      subtitle: 'Call the Passenger or Driver first',
       padding: EdgeInsets.zero,
       child: Column(
         children: [
           _callRow(
-            'Student · $_name',
+            '${_presserIsDriver ? 'Driver' : 'Passenger'} · $_name',
             student.isEmpty ? 'No phone saved' : student,
             () => _open(_tel(student)),
             first: true,
+            label: _presserIsDriver ? 'Call Driver' : 'Call Passenger',
           ),
           if (!_presserIsDriver)
             _callRow(
@@ -588,6 +589,7 @@ class _SosPageState extends State<SosPage> {
     VoidCallback onCall, {
     bool red = false,
     bool first = false,
+    String label = 'Call',
   }) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
     decoration: BoxDecoration(
@@ -598,7 +600,7 @@ class _SosPageState extends State<SosPage> {
         Expanded(child: WTwoLine(title, number)),
         const SizedBox(width: 10),
         WButton(
-          'Call',
+          label,
           icon: Icons.phone_outlined,
           height: 32,
           kind: red ? WButtonKind.red : WButtonKind.secondary,
@@ -671,56 +673,46 @@ class _SosPageState extends State<SosPage> {
   );
 
   // ----------------------------------------------------------- handling note
-  // ------------------------------------------------ Emergency Contact Alerted
-  Widget _contactAlerted() {
+  // ------------------------------------------------------ Emergency Contact
+  // Item 66: no SMS. Admin calls the Emergency Contact.
+  Widget _contactAlerted(Map<String, dynamic> a) {
     final d = _alerted;
-    if (d == null) return const SizedBox.shrink();
-    final c = Map<String, dynamic>.from((d['contact'] as Map?) ?? const {});
-    final list = ((d['deliveries'] as List?) ?? const [])
-        .map((e) => Map<String, dynamic>.from(e as Map))
-        .toList();
-    final alert = Map<String, dynamic>.from((d['alert'] as Map?) ?? const {});
-    final rel = _s(c['relationship']);
-    final who = [_s(c['name']), if (rel.isNotEmpty) rel].where((e) => e.isNotEmpty).join(' · ');
-    final safe = wParse(alert['safe_at']);
+    final c = Map<String, dynamic>.from((d?['contact'] as Map?) ?? const {});
+    final alert = Map<String, dynamic>.from((d?['alert'] as Map?) ?? const {});
+    final name = _s(c['name']).isNotEmpty ? _s(c['name']) : _s(a['contact_name']);
+    final rel = _s(c['relationship']).isNotEmpty ? _s(c['relationship']) : _s(a['contact_relationship']);
+    final phone = _s(c['phone']).isNotEmpty ? _s(c['phone']) : _s(a['contact_phone']);
+    final safe = wParse(alert['safe_at'] ?? a['safe_at']);
     return WCard(
-      title: 'Emergency Contact Alerted',
-      subtitle: who.isEmpty ? 'No Emergency Contact saved' : '$who · by SMS',
+      title: 'Emergency Contact',
+      subtitle: name.isEmpty ? 'No Emergency Contact saved' : 'Call to tell them about the SOS',
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!list.any((x) => _s(x['channel']) != 'admin'))
-            const Text('No SMS recorded yet.', style: TextStyle(color: W.muted, fontSize: 13))
-          else
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final x in list.where((x) => _s(x['channel']) != 'admin'))
-                  Tooltip(
-                    message: _s(x['detail']),
-                    child: WBadge(
-                      '${x['kind'] == 'safe' ? "I'm Safe · " : ''}SMS · ${switch (_s(x['status'])) {
-                        'sent' => 'Sent ${wAgoShort(x['created_at'])}',
-                        'opened' => 'SMS App Opened ${wAgoShort(x['created_at'])}',
-                        _ => 'Failed',
-                      }}',
-                      switch (_s(x['status'])) {
-                        'sent' => Tone.success,
-                        'opened' => Tone.warning,
-                        _ => Tone.danger,
-                      },
-                    ),
-                  ),
-              ],
+          if (name.isNotEmpty) ...[
+            WTwoLine(rel.isEmpty ? name : '$name · $rel', phone.isEmpty ? 'No phone saved' : phone),
+            const SizedBox(height: 10),
+            WButton(
+              'Call Emergency Contact',
+              icon: Icons.phone_outlined,
+              kind: WButtonKind.red,
+              expand: true,
+              onPressed: phone.isEmpty ? null : () => _open(_tel(phone)),
             ),
+          ],
           if (safe != null) ...[
             const SizedBox(height: 10),
-            Text("Student tapped I'm Safe ${wAgoShort(alert['safe_at'])}.",
-                style: const TextStyle(color: W.success, fontSize: 13, fontWeight: FontWeight.w600)),
-          ] else if (_active && wParse(alert['live_at']) != null) ...[
+            Row(
+              children: [
+                WBadge('Passenger Marked Safe', Tone.success),
+                const SizedBox(width: 8),
+                Text(wAgoShort(alert['safe_at'] ?? a['safe_at']),
+                    style: const TextStyle(color: W.text2, fontSize: 12.5)),
+              ],
+            ),
+          ] else if (_active && wParse(alert['live_at'] ?? a['live_at']) != null) ...[
             const SizedBox(height: 10),
-            Text('Live location updated ${wAgoShort(alert['live_at'])}.',
+            Text('Live location updated ${wAgoShort(alert['live_at'] ?? a['live_at'])}.',
                 style: const TextStyle(color: W.text2, fontSize: 13)),
           ],
         ],

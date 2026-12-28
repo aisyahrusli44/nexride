@@ -92,7 +92,7 @@ const List<RuleSection> kDriverRules = [
     'Admin may hide places that are wrong or not suitable.',
   ]),
   RuleSection(RuleTopic.sos, '11. SOS & Safety', [
-    'Press SOS during a ride to send an SMS to your Emergency Contact.',
+    'SOS Alerts NexRide Admin Instantly. Admin Will Contact You And Your Emergency Contact. You Can Also Call 999 Or UPSI Security From The SOS Screen.',
     'The SOS page also lists the UPSI Security Office (Pejabat Keselamatan) numbers.',
     'Every SOS is recorded with the full ride details for safety.',
   ]),
@@ -149,7 +149,7 @@ const List<RuleSection> kPassengerRules = [
     'New places can be used by everyone.',
   ]),
   RuleSection(RuleTopic.sos, '9. SOS & Safety', [
-    'Press SOS during a ride to send an SMS to your Emergency Contact.',
+    'SOS Alerts NexRide Admin Instantly. Admin Will Contact You And Your Emergency Contact. You Can Also Call 999 Or UPSI Security From The SOS Screen.',
     'The SOS page also lists the UPSI Security Office (Pejabat Keselamatan) numbers.',
     'Every SOS is recorded with the full ride details for safety.',
   ]),

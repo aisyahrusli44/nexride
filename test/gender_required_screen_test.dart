@@ -21,7 +21,7 @@ void main() {
     // SMS only: no channel choice, just the note.
     expect(find.text('Send SOS Alert by'), findsNothing);
     expect(find.text('WhatsApp'), findsNothing);
-    expect(find.text(kSosSmsNote), findsOneWidget);
+    expect(find.text(kSosNote), findsOneWidget);
     expect(find.text('Female'), findsOneWidget);
     expect(find.text('Male'), findsOneWidget);
     expect(find.text('Continue'), findsOneWidget);
@@ -51,7 +51,7 @@ void main() {
     await tester.tap(find.text('Continue'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    await tester.ensureVisible(find.text(kSosSmsNote));
+    await tester.ensureVisible(find.text(kSosNote));
     await tester.pump();
     expect(find.text('Enter the name of your Emergency Contact.'), findsOneWidget);
 
