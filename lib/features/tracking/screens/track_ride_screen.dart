@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../core/services/time_rules.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -125,7 +126,7 @@ class _TrackRideScreenState extends State<TrackRideScreen>
   bool get _driverLate {
     if (_stage != TripStage.scheduled && _stage != TripStage.onTheWay) return false;
     final dep = DateTime.tryParse((_ride['departure_time'] ?? _info['departure_time'])?.toString() ?? '')?.toLocal();
-    return dep != null && DateTime.now().isAfter(dep.add(const Duration(minutes: 15)));
+    return TimeRules.driverLate(dep);
   }
 
   Future<void> _lateAction(String action) async {
@@ -216,8 +217,10 @@ class _TrackRideScreenState extends State<TrackRideScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'Driver is more than 15 min late.',
+            Text(
+              TimeRules.isStrict
+                  ? 'Driver is more than 15 min late.'
+                  : 'Driver not here yet?',
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Nx.red),
             ),
             const SizedBox(height: 10),
@@ -629,7 +632,7 @@ class _TrackRideScreenState extends State<TrackRideScreen>
   // ------------------------------------------------------------ actions
 
   String _shareText() {
-    final dep = DateTime.tryParse(_info['departure_time']?.toString() ?? '');
+    final dep = DateTime.tryParse(_info['departure_time']?.toString() ?? '')?.toLocal();
     final car = [_info['vehicle_color'], _info['vehicle_model']]
         .whereType<Object>()
         .map((e) => e.toString())
@@ -1013,7 +1016,7 @@ class _TrackRideScreenState extends State<TrackRideScreen>
   }
 
   Widget _statusCard() {
-    final dep = DateTime.tryParse(_info['departure_time']?.toString() ?? '');
+    final dep = DateTime.tryParse(_info['departure_time']?.toString() ?? '')?.toLocal();
     final car = _driverPoint;
     final target = _toPickup ? _pickupPoint : _destPoint;
     double? metres = _eta?.metres;
@@ -1302,7 +1305,7 @@ class _TrackRideScreenState extends State<TrackRideScreen>
 
   /// Route + fare + paid status + Details → Booking confirmed.
   Widget _summaryCard() {
-    final dep = DateTime.tryParse(_info['departure_time']?.toString() ?? '');
+    final dep = DateTime.tryParse(_info['departure_time']?.toString() ?? '')?.toLocal();
     final fare = (_info['fare'] as num?)?.toDouble();
     return TripCard(
       padding: 14,

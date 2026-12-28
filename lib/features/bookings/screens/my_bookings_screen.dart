@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/time_rules.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/widgets/women_only_icon.dart';
@@ -148,9 +149,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     // Accepted bookings can be cancelled only until 30 min before pickup
     // (the server checks too).
     final dep = _departure(booking);
-    if (status == 'accepted' &&
-        dep != null &&
-        DateTime.now().isAfter(dep.subtract(const Duration(minutes: 30)))) {
+    if (status == 'accepted' && TimeRules.cancelTooLate(dep)) {
       await _tooLateToCancel(booking);
       return;
     }

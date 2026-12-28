@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../core/services/time_rules.dart';
 import 'join_request_screen.dart';
 
 import 'package:flutter/material.dart';
@@ -418,9 +419,7 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     final dep = _departure(ride);
     final hasPax = (_c(ride)['accepted'] ?? 0) > 0;
     String? reason;
-    if (dep != null &&
-        hasPax &&
-        DateTime.now().isAfter(dep.subtract(const Duration(minutes: 30)))) {
+    if (hasPax && TimeRules.cancelTooLate(dep)) {
       reason = await _askCancelReason();
       if (reason == null || !mounted) return;
     }

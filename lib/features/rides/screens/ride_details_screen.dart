@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/time_rules.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/widgets/women_only_icon.dart';
@@ -117,12 +118,10 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
   DateTime? get _departure =>
       DateTime.tryParse(_ride['departure_time']?.toString() ?? '')?.toLocal();
 
-  bool get _closed {
-    final t = _departure;
-    if (t == null) return true;
-    return t.difference(DateTime.now()).inMinutes <
-        SmartMatchingService.bookingCutoffMinutes;
-  }
+  bool get _closed => !TimeRules.bookingOpen(
+    _departure,
+    tripStatus: _ride['trip_status']?.toString(),
+  );
 
   String _hhmm(DateTime t) {
     final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
@@ -229,7 +228,7 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
     if (!female || !maleDriver || (!waiting && count != 0)) return null;
     final close = DateTime.tryParse(g['booking_closes_at']?.toString() ?? '')?.toLocal();
     final closeText = close == null
-        ? 'booking closes'
+        ? 'the time the trip starts'
         : nxTimeLabel(TimeOfDay(hour: close.hour, minute: close.minute));
     return Container(
       padding: const EdgeInsets.all(12),
@@ -393,9 +392,13 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
-                                    _closed
-                                        ? 'Booking closed · it closes 10 min before departure'
-                                        : 'Booking closes ${_hhmm(closesAt)} · 10 min before departure',
+                                    TimeRules.isStrict
+                                        ? (_closed
+                                              ? 'Booking closed · it closes 10 min before departure'
+                                              : 'Booking closes ${_hhmm(closesAt)} · 10 min before departure')
+                                        : (_closed
+                                              ? 'Booking closed · the trip has started'
+                                              : 'Booking Open until the Driver Starts the Trip'),
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w600,

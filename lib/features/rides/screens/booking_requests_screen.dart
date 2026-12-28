@@ -257,7 +257,7 @@ class _BookingRequestsScreenState extends State<BookingRequestsScreen> {
   }
 
   Widget _rideHeader(Map<String, dynamic> r) {
-    final dep = DateTime.tryParse(r['departure_time']?.toString() ?? '');
+    final dep = DateTime.tryParse(r['departure_time']?.toString() ?? '')?.toLocal();
     final booked = _booked[r['id'].toString()] ?? 0;
     final total = booked + ((r['available_seats'] as num?)?.toInt() ?? 0);
     return Container(

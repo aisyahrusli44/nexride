@@ -110,17 +110,20 @@ class TripService {
       .map((rows) => rows.isEmpty ? null : Map<String, dynamic>.from(rows.first));
 
   /// Moves the trip one step forward (only the driver; server checks order).
-  Future<void> setStatus(String rideId, TripStage stage) async {
-    await _db.rpc(
+  /// Returns the server's message when the step did not happen (e.g. the
+  /// single waiting Female Passenger was cancelled at Start Trip and no
+  /// Passengers are left), else null.
+  Future<String?> setStatus(String rideId, TripStage stage) async {
+    final r = await _db.rpc(
       'set_trip_status',
       params: {'p_ride': rideId, 'p_status': stage.db},
     );
+    if (r is Map && r['changed'] == false && r['message'] != null) {
+      return r['message'].toString();
+    }
+    return null;
   }
 
-  /// Driver: passenger didn't come 5 min after Arrived (server checks).
-  Future<void> markNoShow(String bookingId) async {
-    await _db.rpc('mark_no_show', params: {'p_booking': bookingId});
-  }
 
   /// Accepted passengers of a ride (driver sees payment details too).
   Future<List<Map<String, dynamic>>> passengers(String rideId) async {

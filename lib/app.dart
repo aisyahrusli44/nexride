@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'core/widgets/nx_scroll_behavior.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'core/services/time_rules.dart';
 import 'core/theme/app_theme.dart';
 import 'features/authentication/screens/splash_screen.dart';
 import 'features/authentication/screens/reset_password_screen.dart';
@@ -16,7 +17,8 @@ class NexRideApp extends StatefulWidget {
   State<NexRideApp> createState() => _NexRideAppState();
 }
 
-class _NexRideAppState extends State<NexRideApp> {
+class _NexRideAppState extends State<NexRideApp>
+    with WidgetsBindingObserver {
   StreamSubscription<AuthState>? _authSubscription;
 
   // Shared with push notifications (open a screen from a tap).
@@ -27,6 +29,8 @@ class _NexRideAppState extends State<NexRideApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    TimeRules.load();
 
     _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((
       data,
@@ -62,7 +66,13 @@ class _NexRideAppState extends State<NexRideApp> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) TimeRules.load();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _authSubscription?.cancel();
     super.dispose();
   }

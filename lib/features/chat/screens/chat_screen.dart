@@ -581,7 +581,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _rideCard() {
-    final dep = DateTime.tryParse(_ctx['departure_time']?.toString() ?? '');
+    final dep = DateTime.tryParse(_ctx['departure_time']?.toString() ?? '')?.toLocal();
     final fare = (_ctx['fare'] as num?)?.toDouble();
     final status = _ctx['booking_status']?.toString() ?? '';
     final (label, fg, bg) = switch (status) {

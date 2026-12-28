@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/time_rules.dart';
 import '../../help/faq_rules.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -1024,7 +1025,9 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
     final leaves = _wait == 0
         ? 'Leaves ${hm(dep)}'
         : 'Leaves ${hm(dep)} – ${hm(dep.add(Duration(minutes: _wait)))}';
-    return 'Passengers see: $leaves · Booking closes at ${hm(dep.subtract(const Duration(minutes: 10)))}';
+    return TimeRules.isStrict
+        ? 'Passengers see: $leaves · Booking closes at ${hm(dep.subtract(const Duration(minutes: 10)))}'
+        : 'Passengers see: $leaves · Booking open until you Start the Trip';
   }
 
   Widget _seatsAndFareCard() {

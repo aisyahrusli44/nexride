@@ -188,7 +188,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
     final tint = chatTint(name);
     final unread = (c['unread'] as num?)?.toInt() ?? 0;
     final at = DateTime.tryParse(c['last_at']?.toString() ?? '');
-    final dep = DateTime.tryParse(c['departure_time']?.toString() ?? '');
+    final dep = DateTime.tryParse(c['departure_time']?.toString() ?? '')?.toLocal();
     final mine = c['last_sender']?.toString() == _service.currentUserId;
     final last0 = c['last_content']?.toString();
     final preview = last0 == null

@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../authentication/matric.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
@@ -30,6 +30,7 @@ class EditProfileScreen extends StatefulWidget {
 class _EditProfileScreenState extends State<EditProfileScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _imagePicker = ImagePicker();
   final _supabase = Supabase.instance.client;
 
@@ -56,12 +57,20 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     try {
       final row = await _supabase
           .from('profiles')
-          .select('matric_no')
+          .select('matric_no, phone')
           .eq('id', user.id)
           .maybeSingle();
       final m = row?['matric_no']?.toString().trim() ?? '';
+      final ph = row?['phone']?.toString().trim() ?? '';
       if (mounted) {
-        setState(() => _matric = m.isNotEmpty ? m.toUpperCase() : matricFromUpsiEmail(user.email));
+        setState(() {
+          _matric = m.isNotEmpty
+              ? m.toUpperCase()
+              : matricFromUpsiEmail(user.email);
+          if (_phoneController.text.isEmpty) {
+            _phoneController.text = phoneLocalPart(ph);
+          }
+        });
       }
     } catch (e) {
       debugPrint('Load Matric No.: $e');
@@ -69,25 +78,26 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   Widget _readOnly(String label, String value, IconData icon) => Padding(
-        padding: const EdgeInsets.only(top: 14),
-        child: TextFormField(
-          key: ValueKey('$label:$value'),
-          initialValue: value.isEmpty ? '-' : value,
-          readOnly: true,
-          enabled: false,
-          decoration: InputDecoration(
-            labelText: label,
-            helperText: 'Ask NexRide Admin to change this.',
-            prefixIcon: Icon(icon, color: const Color(0xFF6A2C91)),
-            suffixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-        ),
-      );
+    padding: const EdgeInsets.only(top: 14),
+    child: TextFormField(
+      key: ValueKey('$label:$value'),
+      initialValue: value.isEmpty ? '-' : value,
+      readOnly: true,
+      enabled: false,
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: 'Ask NexRide Admin to change this.',
+        prefixIcon: Icon(icon, color: const Color(0xFF6A2C91)),
+        suffixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    ),
+  );
 
   @override
   void dispose() {
     _nameController.dispose();
+    _phoneController.dispose();
     super.dispose();
   }
 
@@ -200,11 +210,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       }
 
       final updatedName = nxTitleCase(_nameController.text);
+      final phone = normaliseMyPhone(_phoneController.text);
 
       await _supabase.from('profiles').upsert({
         'id': user.id,
         'full_name': updatedName,
         'avatar_url': newAvatarUrl,
+        'phone': phone,
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       });
 
@@ -213,6 +225,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       Navigator.of(
         context,
       ).pop({'full_name': updatedName, 'avatar_url': newAvatarUrl});
+    } on PostgrestException catch (e) {
+      debugPrint('Profile save error: $e');
+      if (!mounted) return;
+      showAppSnack(
+        context,
+        e.code == '23505'
+            ? 'This Phone Number Is Already Used by Another Account'
+            : 'Unable to save profile. Please try again.',
+        success: false,
+      );
     } catch (e) {
       if (!mounted) return;
 
@@ -349,6 +371,48 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     return null;
                   },
                 ),
+                const SizedBox(height: 4),
+                TextFormField(
+                  controller: _phoneController,
+                  keyboardType: TextInputType.phone,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(12),
+                  ],
+                  decoration: InputDecoration(
+                    labelText: 'Phone Number',
+                    hintText: '12 345 6789',
+                    prefixIcon: const Icon(
+                      Icons.phone_outlined,
+                      color: Color(0xFF6A2C91),
+                    ),
+                    prefixText: '+60 ',
+                    helperText:
+                        "Only NexRide Admin can see your number. Drivers and Passengers can't.",
+                    helperMaxLines: 2,
+                    helperStyle: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF71717A),
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                        color: Color(0xFF6A2C91),
+                        width: 1.5,
+                      ),
+                    ),
+                  ),
+                  validator: (value) {
+                    final v = (value ?? '').trim();
+                    if (v.isEmpty) return null; // optional, as before
+                    return normaliseMyPhone(v) == null
+                        ? 'Enter a valid Malaysian Phone Number'
+                        : null;
+                  },
+                ),
                 _readOnly('Matric No.', _matric, Icons.badge_outlined),
                 _readOnly(
                   'Email',
@@ -401,4 +465,23 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       ),
     );
   }
+}
+
+/// "0123456789" / "60123456789" / "+60 12-345 6789" / "123456789"
+/// → "+60123456789". Malaysian mobile: starts with 1, 9–10 digits after +60.
+/// Returns null when empty or not a valid number.
+String? normaliseMyPhone(String input) {
+  var d = input.replaceAll(RegExp(r'[^0-9]'), '');
+  if (d.startsWith('60')) d = d.substring(2);
+  if (d.startsWith('0')) d = d.substring(1);
+  if (!RegExp(r'^1[0-9]{8,9}$').hasMatch(d)) return null;
+  return '+60$d';
+}
+
+/// "+60123456789" → "123456789" (shown after the +60 prefix).
+String phoneLocalPart(String saved) {
+  var d = saved.replaceAll(RegExp(r'[^0-9]'), '');
+  if (d.startsWith('60')) d = d.substring(2);
+  if (d.startsWith('0')) d = d.substring(1);
+  return d;
 }

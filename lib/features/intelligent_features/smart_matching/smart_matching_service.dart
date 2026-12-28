@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../../../core/services/time_rules.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/utils/fare.dart';
 import '../../../core/utils/route_geo.dart';
@@ -59,7 +60,7 @@ class SmartMatchingService {
         .from('rides')
         .select(
           'id, driver_id, vehicle_id, pickup_location, destination, '
-          'departure_time, available_seats, fare, notes, status, '
+          'departure_time, available_seats, fare, notes, status, trip_status, '
           'pickup_location_id, destination_location_id, '
           'women_only, wait_minutes, distance_km',
         )
@@ -84,9 +85,10 @@ class SmartMatchingService {
         final diff = departure.difference(preferredDeparture).inMinutes;
         ride['minutes_from_wanted'] = diff;
         ride['in_window'] = diff.abs() <= timeWindowMinutes;
-        ride['booking_closed'] =
-            departure.difference(DateTime.now()).inMinutes <
-            bookingCutoffMinutes;
+        ride['booking_closed'] = !TimeRules.bookingOpen(
+          departure,
+          tripStatus: ride['trip_status']?.toString(),
+        );
         ride['match_score'] =
             (100 -
                     diff.abs() *
@@ -156,7 +158,10 @@ class SmartMatchingService {
       preferredDeparture.month,
       preferredDeparture.day,
     );
-    final earliest = DateTime.now().add(const Duration(minutes: bookingCutoffMinutes));
+    // Demo (strict_time_rules off): booking stays open until the trip starts.
+    final earliest = TimeRules.isStrict
+        ? DateTime.now().add(const Duration(minutes: bookingCutoffMinutes))
+        : dayStart;
     final from = dayStart.isAfter(earliest) ? dayStart : earliest;
     final to = dayStart.add(const Duration(days: 1));
     if (!from.isBefore(to)) return [];
@@ -209,7 +214,7 @@ class SmartMatchingService {
           'scheduled=$scheduled | womenOk=$womenOk | match=$match');
       if (!match) continue;
 
-      final dep = DateTime.tryParse(r['departure_time']?.toString() ?? '');
+      final dep = DateTime.tryParse(r['departure_time']?.toString() ?? '')?.toLocal();
       final ownKm = (hd.alongMeters - hp.alongMeters) / 1000;
       matched.add({
         ...r,
@@ -313,11 +318,13 @@ class SmartMatchingService {
     }
     final destinationIds = await _sameNameIds(destinationLocationId.trim());
 
-    final earliestBookable = DateTime.now().add(
-      const Duration(minutes: bookingCutoffMinutes),
-    );
     var from = wanted.subtract(Duration(minutes: windowMinutes));
-    if (from.isBefore(earliestBookable)) from = earliestBookable;
+    if (TimeRules.isStrict) {
+      final earliestBookable = DateTime.now().add(
+        const Duration(minutes: bookingCutoffMinutes),
+      );
+      if (from.isBefore(earliestBookable)) from = earliestBookable;
+    }
     final to = wanted.add(Duration(minutes: windowMinutes));
     if (!from.isBefore(to)) return [];
 
@@ -325,7 +332,7 @@ class SmartMatchingService {
         .from('rides')
         .select(
           'id, driver_id, vehicle_id, pickup_location, destination, '
-          'departure_time, available_seats, fare, notes, status, '
+          'departure_time, available_seats, fare, notes, status, trip_status, '
           'pickup_location_id, destination_location_id, '
           'women_only, wait_minutes, distance_km',
         )
