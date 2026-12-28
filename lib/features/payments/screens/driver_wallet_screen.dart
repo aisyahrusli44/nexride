@@ -974,7 +974,7 @@ class _DriverWalletScreenState extends State<DriverWalletScreen>
     late final Color fg, bg;
     if (kind == 'commission') {
       icon = '−';
-      title = 'Commission · ${h['route'] ?? 'Trip'}';
+      title = 'Commission · ${h['code'] ?? h['route'] ?? 'Trip'}';
       final rate = _num(h['rate']);
       sub =
           '$whenText · ${rate == rate.roundToDouble() ? rate.toStringAsFixed(0) : rate.toStringAsFixed(1)}% of ${rm(_num(h['collected']))}';
@@ -1037,14 +1037,24 @@ class _DriverWalletScreenState extends State<DriverWalletScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                  ),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (kind == 'commission' && h['auto'] == true) ...[
+                      const SizedBox(width: 6),
+                      const NxPill('Auto', color: Nx.amber, background: Nx.amberSoft),
+                    ],
+                  ],
                 ),
                 Text(
                   sub,

@@ -286,7 +286,7 @@ class _FareSettingsPageState extends State<FareSettingsPage> {
           icon: Icons.info_outline_rounded,
           child: Text(
             'Below the Minimum Wallet Balance a Driver can’t offer new rides and gets a “Wallet Low” reminder. '
-            'The Commission is taken from the Driver’s Wallet at End Trip (no-show Passengers are skipped).',
+            'The Commission is taken from the Driver’s Wallet when the Driver confirms every Payment, or automatically 24 hours after End Trip (no-show Passengers are skipped).',
           ),
         ),
         const WCaption('Rounding Rules'),

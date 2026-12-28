@@ -467,7 +467,7 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
     try {
       final row = await _db
           .from('rides')
-          .select('seats_offered, route_distance_m, distance_km')
+          .select('seats_offered, route_distance_m, distance_km, trip_status, commission_amount, commission_status, commission')
           .eq('id', ride['ride_id'].toString())
           .maybeSingle();
       if (row != null) {
@@ -476,6 +476,9 @@ class _UserDetailsPageState extends State<UserDetailsPage> {
         seatsLine = [
           if (row['seats_offered'] != null) 'Seats Offered: ${row['seats_offered']}',
           if (km != null) '${km.toStringAsFixed(1)} KM',
+          if (row['trip_status'] == 'completed')
+            'Commission: RM ${((row['commission_amount'] as num?) ?? (row['commission'] as num?) ?? 0).toStringAsFixed(2)} · '
+                '${switch (row['commission_status']?.toString()) { 'paid' => 'Paid', 'auto_paid' => 'Auto Paid', _ => 'Pending' }}',
         ].join(' · ');
       }
     } catch (e) {

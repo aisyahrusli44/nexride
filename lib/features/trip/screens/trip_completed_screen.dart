@@ -7,6 +7,7 @@ import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_snackbar.dart';
 import '../../chat/services/chat_service.dart';
 import '../../navigation/ride_actions.dart';
+import '../../payments/screens/driver_wallet_screen.dart';
 import '../../payments/services/payment_service.dart';
 import '../../ratings/services/rating_service.dart';
 import '../../ratings/widgets/rating_widgets.dart';
@@ -41,6 +42,11 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
   final Map<String, Set<String>> _tags = {};
 
   FareRules _rules = const FareRules();
+
+  double? _balance; // Driver Wallet balance (for "Wallet After")
+  bool _paying = false;
+
+  static const _plum = Color(0xFF6B2D6F);
 
   /// Share for one passenger: their locked fare, else the ride's share.
   double _shareOf(Map<String, dynamic> p) => bookingShare(p, _ride);
@@ -138,6 +144,7 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
         _rated = await _ratings.alreadyRated(widget.rideId);
       } catch (_) {}
       _eco = await EcoService().myStats();
+      await _loadBalance();
       if (mounted) setState(() => _loading = false);
     } catch (e) {
       debugPrint('Trip completed load: $e');
@@ -150,10 +157,275 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
     }
   }
 
+  Future<void> _loadBalance() async {
+    try {
+      final w = await Supabase.instance.client.rpc('my_wallet');
+      if (w is Map) _balance = (w['balance'] as num?)?.toDouble();
+    } catch (e) {
+      debugPrint('Wallet balance: $e');
+    }
+  }
+
+  // ---------------------------------------------------------- commission
+
+  List<Map<String, dynamic>> get _riding =>
+      _people.where((p) => p['booking_status']?.toString() != 'no_show').toList();
+  int get _confirmedCount =>
+      _riding.where((p) => p['payment_status']?.toString() == 'confirmed').length;
+  bool get _allConfirmed => _riding.isNotEmpty && _confirmedCount == _riding.length;
+  String get _commissionStatus => _ride['commission_status']?.toString() ?? 'pending';
+  bool get _commissionPending => _commissionStatus == 'pending';
+  double get _tripTotal => _riding.fold<double>(0, (a, p) => a + _shareOf(p));
+
+  /// Commission of the full Trip Total (the server's amount once it is saved).
+  double get _commissionAmount =>
+      (_ride['commission_amount'] as num?)?.toDouble() ??
+      (_tripTotal * _rules.commissionRate).round() / 100;
+
+  DateTime? get _autoAt {
+    final end = DateTime.tryParse(
+      (_ride['ended_at'] ?? _ride['completed_at'])?.toString() ?? '',
+    )?.toLocal();
+    return end?.add(const Duration(hours: 24));
+  }
+
+  static String _whenText(DateTime t) {
+    final now = DateTime.now();
+    final days = DateTime(t.year, t.month, t.day).difference(DateTime(now.year, now.month, now.day)).inDays;
+    final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+    final time = '$h:${t.minute.toString().padLeft(2, '0')} ${t.hour < 12 ? 'AM' : 'PM'}';
+    if (days == 0) return '$time today';
+    if (days == 1) return '$time tomorrow';
+    return '$time, ${t.day}/${t.month}/${t.year}';
+  }
+
+  Future<void> _payCommission() async {
+    if (_paying) return;
+    setState(() => _paying = true);
+    try {
+      final r = await Supabase.instance.client.rpc(
+        'pay_ride_commission',
+        params: {'p_ride_id': widget.rideId},
+      );
+      final m = r is Map ? Map<String, dynamic>.from(r) : <String, dynamic>{};
+      final amount = (m['amount'] as num?)?.toDouble() ?? _commissionAmount;
+      if (!mounted) return;
+      nxSuccess(
+        context,
+        m['status'] == 'already_paid' ? 'Commission Already Paid' : 'Commission Paid · ${rm(amount)}',
+      );
+      final ride = await _trip.ride(widget.rideId);
+      await _loadBalance();
+      if (mounted) setState(() => _ride = ride ?? _ride);
+    } on PostgrestException catch (e) {
+      debugPrint('Pay commission: ${e.message}');
+      if (mounted) {
+        nxError(context, e.hint == 'nexride_user' ? e.message : 'Could not pay the Commission. Please try again.');
+      }
+    } catch (e) {
+      debugPrint('Pay commission: $e');
+      if (mounted) nxError(context, 'Could not pay the Commission. Please try again.');
+    } finally {
+      if (mounted) setState(() => _paying = false);
+    }
+  }
+
+  /// "All Payments Received" popup: Confirm & Pay Commission / Later.
+  Future<void> _showCommissionPopup() async {
+    if (!_commissionPending || !_allConfirmed) return;
+    final total = _tripTotal;
+    final comm = _commissionAmount;
+    final after = _balance == null ? null : _balance! - comm;
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (d) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 22, 20, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: const BoxDecoration(color: Nx.purpleSoft, shape: BoxShape.circle),
+                alignment: Alignment.center,
+                child: const Icon(Icons.account_balance_wallet_rounded, color: Nx.purple, size: 28),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'All Payments Received',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Nx.ink),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(color: const Color(0xFFF6F6F7), borderRadius: BorderRadius.circular(12)),
+                child: Column(
+                  children: [
+                    _popupRow('Trip Total', rm(total)),
+                    _popupRow('NexRide Commission (${_rules.commissionLabel})', '− ${rm(comm)}', color: Nx.red),
+                    if (after != null) _popupRow('Wallet After', rm(after), bold: true),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                "${rm(comm)} will be deducted from your Wallet. If you don't confirm, "
+                'it is deducted automatically 24 hours after End Trip.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12.5, color: Nx.muted, height: 1.4),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _plum,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  onPressed: () => Navigator.pop(d, true),
+                  child: const Text('Confirm & Pay Commission'),
+                ),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(d, false),
+                child: const Text('Later', style: TextStyle(color: Nx.muted, fontWeight: FontWeight.w700)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (go == true && mounted) await _payCommission();
+  }
+
+  Widget _popupRow(String k, String v, {Color? color, bool bold = false}) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      children: [
+        Expanded(child: Text(k, style: const TextStyle(fontSize: 13, color: Nx.subtle))),
+        Text(
+          v,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: bold ? FontWeight.w800 : FontWeight.w700,
+            color: color ?? Nx.ink,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  /// Amber "Commission Pending" box, or green "deducted" box.
+  Widget _commissionBox() {
+    final comm = _commissionAmount;
+    if (!_commissionPending) {
+      return Container(
+        margin: const EdgeInsets.only(top: 12),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: const Color(0xFFE9F6EC), borderRadius: BorderRadius.circular(12)),
+        child: Row(
+          children: [
+            const Icon(Icons.check_circle_rounded, color: Nx.green, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${rm(comm)} Commission deducted from your Wallet.'
+                    '${_balance == null ? '' : ' Balance: ${rm(_balance!)}'}',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF14532D)),
+                  ),
+                  if (_commissionStatus == 'auto_paid')
+                    const Text(
+                      'Deducted automatically 24 hours after End Trip.',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF14532D)),
+                    ),
+                  const SizedBox(height: 4),
+                  InkWell(
+                    onTap: () async {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const DriverWalletScreen()),
+                      );
+                      await _loadBalance();
+                      if (mounted) setState(() {});
+                    },
+                    child: const Text(
+                      'View Wallet',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Nx.purple),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    final rode = _riding.length;
+    final auto = _autoAt;
+    final ready = _allConfirmed;
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF6E0),
+        border: Border.all(color: const Color(0xFFFDE68A)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Commission Pending · ${rm(comm)}',
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: Nx.amber),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            ready
+                ? 'All $rode Payments received. Tap below to pay. Auto deducted 24 hours after End Trip.'
+                : 'Confirm all Payments ($_confirmedCount of $rode), then pay. Auto deducted 24 hours after End Trip'
+                      '${auto == null ? '' : ' (${_whenText(auto)})'}.',
+            style: const TextStyle(fontSize: 12.5, color: Color(0xFF78350F), height: 1.4),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 46,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _plum,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: const Color(0xFFD4D4D8),
+                disabledForegroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+              onPressed: ready && !_paying ? _showCommissionPopup : null,
+              child: _paying
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
+                    )
+                  : Text('Pay Commission · ${rm(comm)}'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _confirm(Map<String, dynamic> p, bool received) async {
     final id = p['booking_id'].toString();
     setState(() => _busy.add(id));
     try {
+      final wasAll = _allConfirmed;
       await _pay.confirmPayment(id, received: received);
       if (!mounted) return;
       nxSuccess(
@@ -161,6 +433,10 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
         received ? 'Payment confirmed successfully.' : 'Marked as not received.',
       );
       await _load();
+      // Last Payment confirmed → "All Payments Received" popup.
+      if (mounted && received && !wasAll && _allConfirmed && _commissionPending) {
+        await _showCommissionPopup();
+      }
     } on PostgrestException catch (e) {
       debugPrint('Confirm payment: ${e.message}');
       if (mounted) nxError(context, 'Could not update payment. Please try again.');
@@ -288,7 +564,7 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
             TripLabel(
               'Payments',
               trailing: Text(
-                '${rm(received)} of ${rm(collect)}',
+                '$_confirmedCount of $n Confirmed',
                 style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Nx.teal),
               ),
             ),
@@ -321,6 +597,7 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
             TripRow('Total', rm(collect)),
             TripRow('Commission (${_rules.commissionLabel})', '− ${rm(commission)}', color: Nx.red),
             TripRow('You Earn', rm(collect - commission), bold: true, color: Nx.teal),
+            if (n > 0) _commissionBox(),
           ],
         ),
       ),
@@ -455,8 +732,12 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
 
     final Widget chip = noShow
         ? const NxPill('No-show', color: Nx.subtle, background: Color(0xFFF4F4F5))
+        : status == 'confirmed'
+        ? const NxPill('Paid', color: Nx.green, background: Nx.greenSoft)
         : waiting && cash
-        ? const NxPill('Cash', color: Nx.blue, background: Nx.blueSoft)
+        ? const NxPill('Cash', color: Nx.amber, background: Nx.amberSoft)
+        : waiting
+        ? const NxPill('Waiting', color: Nx.blue, background: Nx.blueSoft)
         : PayChip(status);
 
     return Padding(

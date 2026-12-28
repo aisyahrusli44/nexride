@@ -991,6 +991,31 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
             onTap: () => _openPayments(ride),
           ),
         ],
+        if (status == 'completed' &&
+            accepted > 0 &&
+            ride['commission_status']?.toString() == 'pending') ...[
+          const SizedBox(height: 8),
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => _openPayments(ride),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  const Icon(Icons.account_balance_wallet_outlined, size: 15, color: Nx.amber),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Commission Pending · RM ${((ride['commission_amount'] as num?)?.toDouble() ?? ((ride['commission'] as num?)?.toDouble() ?? 0)).toStringAsFixed(2)}',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Nx.amber),
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right, size: 16, color: Nx.amber),
+                ],
+              ),
+            ),
+          ),
+        ],
         if (_ratedStars(ride) case final avg?) ...[
           const SizedBox(height: 10),
           RatedLine(stars: avg),

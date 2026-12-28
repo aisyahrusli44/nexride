@@ -262,7 +262,8 @@ class _WalletTopupsPageState extends State<WalletTopupsPage> {
         _kpiCard('Approved this week', _rm(_kpi['approved_week']),
             'Added to Wallets', Icons.check_circle_outline_rounded, Tone.success),
         _kpiCard('Commission this week', _rm(_kpi['commission_week']),
-            'Taken at End Trip', Icons.percent_rounded, Tone.plum),
+            '${_kpi['commission_pending_count'] ?? 0} Pending (${_rm(_kpi['commission_pending_amount'])}) · '
+            '${_kpi['commission_auto_week'] ?? 0} Auto Paid', Icons.percent_rounded, Tone.plum),
         _kpiCard('Low Wallets', '${_kpi['low_wallets'] ?? 0}',
             "Drivers who can't offer rides", Icons.account_balance_wallet_outlined, Tone.danger),
       ],
