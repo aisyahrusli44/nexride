@@ -74,7 +74,8 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
     _clock = Timer.periodic(const Duration(seconds: 1), (t) {
       if (mounted && _stage == TripStage.arrived) {
         setState(() {});
-        if (t.tick % 5 == 0) _loadCarChecks();
+        // Every 2 s: Start Trip turns on soon after the last Correct Car.
+        if (t.tick % 2 == 0) _loadCarChecks();
       }
     });
   }
@@ -745,9 +746,14 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
       TripStage.started => ('End Trip', Icons.flag_rounded),
       _ => ('Trip Ended', Icons.check_rounded),
     };
+    // Start Trip is blue; the other steps stay purple.
+    final isStart =
+        _stage == TripStage.scheduled || _stage == TripStage.arrived;
     return NxBottomBar(
       child: ElevatedButton.icon(
-        style: nxPrimaryButton(),
+        style: nxPrimaryButton(
+          background: isStart ? const Color(0xFF2563EB) : Nx.purple,
+        ),
         onPressed: _busy ||
                 _stage.isOver ||
                 (_stage == TripStage.arrived && (!_allCarsChecked || _carWrong))
