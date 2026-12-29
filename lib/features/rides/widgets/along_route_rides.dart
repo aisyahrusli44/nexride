@@ -19,7 +19,11 @@ class AlongRouteRides extends StatefulWidget {
     required this.destinationId,
     required this.pickupName,
     required this.destinationName,
+    this.labels = const {},
   });
+
+  /// Safe Ride labels per ride id (Item 67), e.g. "Male Passengers Only (1 Seat)".
+  final Map<String, String> labels;
 
   /// Already filtered and sorted by the Available Rides page.
   final List<Map<String, dynamic>> rides;
@@ -238,6 +242,13 @@ class _AlongRouteRidesState extends State<AlongRouteRides> {
           // 5. Driver row
           _driverRow(r),
           const SizedBox(height: 10),
+          if (widget.labels[r['id']?.toString()] case final label?) ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: _chip(label, Nx.red, Nx.redSoft),
+            ),
+            const SizedBox(height: 8),
+          ],
           // 6. Request to Join
           SizedBox(
             height: 44,

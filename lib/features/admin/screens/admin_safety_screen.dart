@@ -126,6 +126,8 @@ class _AdminSafetyAlertsScreenState extends State<AdminSafetyAlertsScreen> {
       'no_show' => 'Marked No-show',
       'declined' => 'Declined',
       'removed' => 'Removed',
+      'continued_alone' => 'Continued Alone (No Other Rides)',
+      'start_backup' => 'Trip Started With 1 Male + 1 Female',
       _ => 'Cancelled',
     };
     String name(String k, String d) => _s(a[k]).isEmpty ? d : _s(a[k]);

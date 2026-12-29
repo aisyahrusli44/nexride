@@ -12,7 +12,6 @@ import '../../../core/config/maps_config.dart';
 import '../../../core/services/route_distance_service.dart';
 import '../../../core/theme/nexride_ui.dart';
 import '../../../core/widgets/nx_snackbar.dart';
-import '../../../core/widgets/safe_ride_dialog.dart';
 import '../../chat/screens/chat_screen.dart';
 import '../../chat/services/chat_service.dart';
 import '../../safety/emergency_contact.dart';
@@ -301,20 +300,6 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
         ),
       );
       if (ok != true || !mounted) return;
-    }
-    if (next == TripStage.started) {
-      await _loadWaiting();
-      if (!mounted) return;
-      if (_waiting.isNotEmpty) {
-        final names = _waiting.values.join(' and ');
-        final go = await showSafeRideDialog(
-          context,
-          "$names's Booking Will Be Cancelled For Free (Safe Ride Rule). Start Trip?",
-          confirmLabel: 'Start Trip',
-          cancelLabel: 'Not Yet',
-        );
-        if (!go || !mounted) return;
-      }
     }
     setState(() => _busy = true);
     try {
@@ -677,38 +662,11 @@ class _DriverLiveTripScreenState extends State<DriverLiveTripScreen> {
     } catch (e) {
       debugPrint('Car checks: $e');
     }
-    await _loadWaiting();
   }
 
-  /// Safe Ride Rule (Item 65): Female Passengers still "Waiting for 2nd Female
-  /// Passenger" (booking id → name). Their booking is cancelled at Start Trip.
-  Map<String, String> _waiting = {};
-
-  Future<void> _loadWaiting() async {
-    try {
-      final rows = await Supabase.instance.client
-          .rpc('ride_gender_waiting', params: {'p_ride': widget.rideId});
-      if (!mounted) return;
-      final list = rows is List ? rows.whereType<Map>() : const <Map>[];
-      final next = {
-        for (final r in list)
-          r['booking_id'].toString(): r['name']?.toString() ?? 'Female Passenger',
-      };
-      if (next.length != _waiting.length || !next.keys.every(_waiting.containsKey)) {
-        setState(() => _waiting = next);
-      }
-    } catch (e) {
-      debugPrint('Safe Ride waiting: $e');
-    }
-  }
-
-  /// Every accepted Passenger tapped Correct Car. A Passenger still Waiting
-  /// (Safe Ride Rule) doesn't count: her booking is cancelled at Start Trip.
-  bool get _allCarsChecked {
-    final checks = _carChecks.entries.where((e) => !_waiting.containsKey(e.key));
-    if (checks.isEmpty) return _carChecks.isNotEmpty && _waiting.isNotEmpty;
-    return checks.every((e) => e.value == 'correct');
-  }
+  /// Every accepted Passenger tapped Correct Car.
+  bool get _allCarsChecked =>
+      _carChecks.isNotEmpty && _carChecks.values.every((v) => v == 'correct');
   bool get _carWrong => _carChecks.values.any((v) => v == 'wrong');
 
   Widget _passengerRow(Map<String, dynamic> p) {

@@ -10,7 +10,6 @@ import '../../sustainability/widgets/eco_verified_badge.dart';
 import '../../intelligent_features/smart_matching/smart_matching_service.dart';
 import '../../../core/widgets/nx_snackbar.dart';
 import '../../../core/widgets/safe_ride_dialog.dart';
-import '../widgets/location_picker.dart' show nxTimeLabel;
 
 class RideDetailsScreen extends StatefulWidget {
   const RideDetailsScreen({super.key, required this.ride});
@@ -166,28 +165,20 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
       return;
     }
 
-    // Safe Ride Rules (Item 65). The database checks these too.
+    // Safe Ride Rules (Items 65 + 67). The database checks these too.
     final g = _gender;
-    final maleDriver = g?['driver_gender'] == 'male';
-    final iAmFemale = g?['my_gender'] == 'female';
-    final iAmMale = g?['my_gender'] == 'male';
-    final offered = (g?['seats_offered'] as num?)?.toInt() ??
-        (_ride['seats_offered'] as num?)?.toInt();
-    if (maleDriver && iAmFemale && offered != null && offered <= 1) {
-      _showMessage('Safe Ride Rule: This Ride Has Only 1 Seat.', error: true);
+    final blocked = g?['blocked_msg']?.toString();
+    if (blocked != null && blocked.isNotEmpty) {
+      _showMessage(blocked, error: true);
       return;
     }
-    if (maleDriver && iAmMale && g?['someone_waiting'] == true && seats <= 1) {
-      _showMessage(
-        'The Last Seat Is Reserved For A Female Passenger (Safe Ride Rule).',
-        error: true,
-      );
-      return;
-    }
-    // She would be the only woman with a Male Driver.
-    final firstWoman = maleDriver &&
-        iAmFemale &&
-        ((g?['female_passengers'] as num?)?.toInt() ?? 0) == 0;
+    // She would be the only woman with a Male Driver: request stays pending.
+    final firstWoman = g?['driver_gender'] == 'male' &&
+        g?['my_gender'] == 'female' &&
+        ((g?['female_others'] as num?)?.toInt() ??
+                (g?['female_passengers'] as num?)?.toInt() ??
+                0) ==
+            0;
 
     setState(() => _isBooking = true);
     try {
@@ -216,9 +207,8 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
       if (firstWoman) {
         await showSafeRideDialog(
           context,
-          'Safe Ride Rule: This Driver Is Male. Your Booking Will Be Confirmed When '
-          'Another Female Passenger Joins. If No One Joins Before Start Trip, Your '
-          'Booking Is Cancelled For Free.',
+          'Safe Ride Rule: This Driver Is Male. Your Request Stays Pending Until '
+          'Another Female Passenger Requests This Ride.',
         );
         if (!mounted) return;
       }
@@ -254,48 +244,55 @@ class _RideDetailsScreenState extends State<RideDetailsScreen> {
   Widget? _genderWaitBox() {
     final g = _gender;
     if (g == null) return null;
+    final label = g['safe_label']?.toString();
+    if (label != null && label.isNotEmpty) {
+      return _pinkBox(
+        label,
+        label.startsWith('Male')
+            ? 'Safe Ride Rule: a Male Driver with only 1 Seat can only take Male Passengers.'
+            : 'A Female Passenger is waiting for a 2nd Female Passenger, so the last seat is kept for a Female Passenger.',
+      );
+    }
     final female = g['my_gender'] == 'female';
     final maleDriver = g['driver_gender'] == 'male';
-    final count = (g['female_passengers'] as num?)?.toInt() ?? 0;
-    final waiting = g['my_wait'] == true;
-    if (!female || !maleDriver || (!waiting && count != 0)) return null;
-    final close = DateTime.tryParse(g['booking_closes_at']?.toString() ?? '')?.toLocal();
-    final closeText = close == null
-        ? 'the time the trip starts'
-        : nxTimeLabel(TimeOfDay(hour: close.hour, minute: close.minute));
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Nx.pinkSoft,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFF9A8D4)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.shield_outlined, color: Nx.pink, size: 20),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  waiting ? 'Waiting for 2nd Female Passenger' : 'Gender Safety Rule · Male Driver',
-                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: Nx.pink),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '${waiting ? 'You are' : 'You would be'} the 1st Female Passenger. Your seat is confirmed when 1 more '
-                  'Female Passenger books (by $closeText). If not, it cancels for free and we show you other rides.',
-                  style: const TextStyle(fontSize: 12.5, color: Nx.ink, height: 1.35),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    final others = (g['female_others'] as num?)?.toInt() ??
+        (g['female_passengers'] as num?)?.toInt() ??
+        0;
+    final hold = g['my_hold'] == true;
+    if (!female || !maleDriver || (!hold && others != 0)) return null;
+    return _pinkBox(
+      hold ? 'Pending · Waiting for 2nd Female Passenger' : 'Safe Ride Rule · Male Driver',
+      'Your request stays Pending until another Female Passenger requests this ride. '
+      'The Driver can accept you then.',
     );
   }
+
+  Widget _pinkBox(String title, String body) => Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Nx.pinkSoft,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFF9A8D4)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.shield_outlined, color: Nx.pink, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title,
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: Nx.pink)),
+                  const SizedBox(height: 4),
+                  Text(body, style: const TextStyle(fontSize: 12.5, color: Nx.ink, height: 1.35)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {

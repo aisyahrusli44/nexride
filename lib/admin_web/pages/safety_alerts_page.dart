@@ -164,6 +164,8 @@ class _SafetyAlertsPageState extends State<SafetyAlertsPage> {
       'no_show' => 'Marked No-show',
       'declined' => 'Declined',
       'removed' => 'Removed',
+      'continued_alone' => 'Continued Alone (No Other Rides)',
+      'start_backup' => 'Trip Started With 1 Male + 1 Female',
       _ => 'Cancelled',
     };
     final id = a['id'].toString();

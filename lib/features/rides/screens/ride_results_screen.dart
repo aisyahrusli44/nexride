@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../widgets/along_route_rides.dart';
@@ -58,6 +60,7 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
   void dispose() {
     // Eco medal levels are cached only while this screen is open.
     EcoMedalAvatar.clearCache();
+    _labelTimer?.cancel();
     super.dispose();
   }
 
@@ -68,10 +71,43 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
   /// only for a Female Passenger). Null = not loaded / not needed.
   Map<String, int>? _femalePax;
 
+  /// Safe Ride labels per ride for me (Item 67), e.g. "Male Passengers Only
+  /// (1 Seat)". Refreshed every 15 s so they follow seat changes.
+  Map<String, String> _labels = {};
+  Timer? _labelTimer;
+
   @override
   void initState() {
     super.initState();
     if (widget.canFilterWomen) _loadFemalePax();
+    _loadLabels();
+    _labelTimer = Timer.periodic(const Duration(seconds: 15), (_) => _loadLabels());
+  }
+
+  Future<void> _loadLabels() async {
+    final ids = {
+      for (final r in [...widget.rides, ...?widget.alongRides])
+        if (r['id'] != null) r['id'].toString(),
+    }.toList();
+    if (ids.isEmpty) return;
+    try {
+      final rows = await Supabase.instance.client
+          .rpc('ride_safe_labels', params: {'p_rides': ids});
+      if (!mounted) return;
+      final next = <String, String>{
+        for (final r in (rows as List))
+          if (r['label'] != null) r['ride_id'].toString(): r['label'].toString(),
+      };
+      if (next.toString() != _labels.toString()) setState(() => _labels = next);
+    } catch (e) {
+      debugPrint('ride_safe_labels: $e'); // needs the item 67 SQL
+    }
+  }
+
+  Widget? _labelFor(Map<String, dynamic> r) {
+    final l = _labels[r['id']?.toString()];
+    if (l == null) return null;
+    return NxPill(l, color: Nx.red, background: Nx.redSoft);
   }
 
   Future<void> _loadFemalePax() async {
@@ -244,7 +280,7 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
         ride: r,
         best: top,
         hhmm: _hhmm,
-        chip: chip,
+        chip: _labelFor(r) ?? chip,
         onTap: () => _open(r),
       );
     }
@@ -466,6 +502,7 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
                               ride: best[i],
                               best: i == 0 && _sort == _Sort.match,
                               hhmm: _hhmm,
+                              chip: _labelFor(best[i]),
                               onTap: () => _open(best[i]),
                             ),
                     if (others.isNotEmpty) ...[
@@ -487,6 +524,7 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
                                 ride: r,
                                 best: false,
                                 hhmm: _hhmm,
+                                chip: _labelFor(r),
                                 onTap: () => _open(r),
                               ),
                     ],
@@ -498,6 +536,7 @@ class _RideResultsScreenState extends State<RideResultsScreen> {
                       rides: passing,
                       pickupId: widget.pickupId!,
                       destinationId: widget.destinationId!,
+                      labels: _labels,
                       pickupName: widget.pickupName,
                       destinationName: widget.destinationName,
                     ),

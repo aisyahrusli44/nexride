@@ -398,7 +398,29 @@ class _BookingRequestsScreenState extends State<BookingRequestsScreen> {
                 ),
               ),
             )
-          else
+          else ...[
+            if (b['safe_ride_hold'] == true) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: Nx.pinkSoft,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.shield_outlined, color: Nx.pink, size: 18),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Waiting For A 2nd Female Passenger',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Nx.pink),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             Row(
               children: [
                 Expanded(
@@ -425,7 +447,10 @@ class _BookingRequestsScreenState extends State<BookingRequestsScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: ElevatedButton(
-                    onPressed: busy ? null : () => _decide(b, true),
+                    // Safe Ride Rule: can't accept a lone Female Passenger yet.
+                    onPressed: busy || b['safe_ride_hold'] == true
+                        ? null
+                        : () => _decide(b, true),
                     style: nxPrimaryButton().copyWith(
                       minimumSize: const WidgetStatePropertyAll(
                         Size.fromHeight(46),
@@ -453,6 +478,7 @@ class _BookingRequestsScreenState extends State<BookingRequestsScreen> {
                 ),
               ],
             ),
+          ],
         ],
       ),
     );

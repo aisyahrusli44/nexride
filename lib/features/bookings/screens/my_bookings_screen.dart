@@ -90,6 +90,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         _myRatings = mine;
         _isLoading = false;
       });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _askAloneOnce());
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -147,6 +148,66 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   }
 
   // ------------------------------------------------------------ actions
+
+  /// Safe Ride Rule (Item 67): she must choose Continue or Cancel.
+  bool _needsAnswer(Map<String, dynamic> b) =>
+      b['status'] == 'pending' && b['alone_prompt_at'] != null && b['alone_ok'] != true;
+
+  final Set<String> _askedAlone = {};
+
+  /// Shows the Continue / Cancel popup once per booking when the list loads.
+  Future<void> _askAloneOnce() async {
+    for (final b in _bookings) {
+      final id = b['id']?.toString() ?? '';
+      if (!_needsAnswer(b) || _askedAlone.contains(id)) continue;
+      _askedAlone.add(id);
+      if (!mounted) return;
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          icon: const Icon(Icons.shield_outlined, color: Nx.pink, size: 30),
+          title: const Text('Safe Ride Rule', textAlign: TextAlign.center),
+          content: const Text(
+            'No 2nd Female Passenger And No Other Rides Available. Continue With This Ride Or Cancel?',
+            textAlign: TextAlign.center,
+          ),
+          actionsAlignment: MainAxisAlignment.center,
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel For Free')),
+            TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Continue')),
+          ],
+        ),
+      );
+      if (go != null) await _answerAlone(b, go);
+      return;
+    }
+  }
+
+  Future<void> _answerAlone(Map<String, dynamic> b, bool go) async {
+    final id = b['id']?.toString() ?? '';
+    if (id.isEmpty || _processing.contains(id)) return;
+    setState(() => _processing.add(id));
+    try {
+      await Supabase.instance.client.rpc(
+        go ? 'safe_ride_continue' : 'safe_ride_cancel',
+        params: {'p_booking': id},
+      );
+      if (!mounted) return;
+      showAppSnack(
+        context,
+        go
+            ? 'You Chose To Continue. The Driver Can Accept You Now. NexRide Admin Has Been Notified.'
+            : 'Request Cancelled For Free.',
+      );
+      await _loadBookings();
+    } on PostgrestException catch (e) {
+      if (mounted) showAppSnack(context, e.message, success: false);
+    } catch (e) {
+      if (mounted) showAppSnack(context, 'Could not save your choice. Please try again.', success: false);
+    } finally {
+      if (mounted) setState(() => _processing.remove(id));
+    }
+  }
 
   Future<void> _cancelBooking(Map<String, dynamic> booking) async {
     final bookingId = booking['id']?.toString();
@@ -502,6 +563,22 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         color: Nx.green,
         background: Nx.greenSoft,
       );
+    } else if (status == 'pending' && isUpcoming && _needsAnswer(booking)) {
+      // Safe Ride Rule: no 2nd Female Passenger and no other rides.
+      pill = const NxPill(
+        'Continue Or Cancel?',
+        color: Nx.pink,
+        background: Nx.pinkSoft,
+      );
+      reason = 'No 2nd Female Passenger And No Other Rides Available.';
+    } else if (status == 'pending' && isUpcoming && booking['safe_ride_hold'] == true) {
+      // Safe Ride Rule: lone Female Passenger with a Male Driver.
+      pill = const NxPill(
+        'Pending · Waiting for 2nd Female Passenger',
+        color: Nx.pink,
+        background: Nx.pinkSoft,
+      );
+      reason = 'The Driver can accept you when another Female Passenger requests this ride.';
     } else if (status == 'pending' && isUpcoming) {
       pill = const NxPill(
         'Waiting for Driver',
@@ -661,7 +738,24 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
             onPressed: () => _openRate(booking),
           ),
         ],
-        if (canCancel) ...[
+        if (status == 'pending' && isUpcoming && _needsAnswer(booking)) ...[
+          const SizedBox(height: 12),
+          ActivityButton(
+            label: 'Continue With This Ride',
+            icon: Icons.check_rounded,
+            primary: true,
+            busy: busy,
+            onPressed: () => _answerAlone(booking, true),
+          ),
+          const SizedBox(height: 8),
+          ActivityButton(
+            label: 'Cancel For Free',
+            icon: Icons.close_rounded,
+            danger: true,
+            busy: busy,
+            onPressed: () => _answerAlone(booking, false),
+          ),
+        ] else if (canCancel) ...[
           const SizedBox(height: 12),
           ActivityButton(
             label: busy ? 'Cancelling…' : 'Cancel Booking',
